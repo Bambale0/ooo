@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16-alpine
+        image: docker.io/library/postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
         env:
           POSTGRES_USER: neironych
           POSTGRES_PASSWORD: neironych # pragma: allowlist secret
@@ -28,7 +28,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
       redis:
-        image: redis:7-alpine
+        image: docker.io/library/redis:7-alpine@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
         ports:
           - 6379:6379
         options: >-
@@ -79,8 +79,12 @@ jobs:
 
       - name: Secret scan
         run: |
-          # Exact public catalog revision, not a credential; other revisions still require review.
-          detect-secrets scan app ops .github Dockerfile docker-compose.yml .env.example --exclude-secrets '^5ce662ba88c3d07f$' --exclude-files 'ops/load/README\\.md' > /tmp/secrets.json
+          # Exact public catalog revisions, not credentials; other values still require review.
+          # Seedream source revision verified from argolink.io/api/catalog/v1/models on 2026-10-31.
+          # GPT Image 2.6 source revision verified from the same public API on 2026-11-05.
+          # Kling 4 source revision verified from the same public API on 2026-11-08.
+          # Seed additions source revision verified from ArgoLink public API on 2026-11-16.
+          detect-secrets scan app ops .github Dockerfile docker-compose.yml .env.example --exclude-secrets '^(5ce662ba88c3d07f|5cf5790b965e2bad|61d65a9a72ed9a1f|8b23c784088bce6f|49f58eaa02e8be8e)$' --exclude-files 'ops/load/README\\.md' > /tmp/secrets.json
           python - <<'PY'
           import json
           import sys
@@ -98,6 +102,10 @@ jobs:
                   print(f"{path}:{item.get('line_number')}: {item.get('type')}")
           sys.exit(1 if findings else 0)
           PY
+          if grep -RInE 'sk-asale-[A-Za-z0-9_-]{20,}'             app ops docs .github *.md Dockerfile docker-compose*.yml .env.example; then
+            echo "Asale API key pattern detected in repository content" >&2
+            exit 1
+          fi
 
       - name: Apply migrations
         run: alembic upgrade head
@@ -142,14 +150,38 @@ jobs:
             -out "$cert_dir/fullchain.pem" \
             -subj "/CN=localhost" \
             -days 1 >/dev/null 2>&1
-          docker run --rm \
+          # Public ECR sometimes throttles anonymous pulls. Verify the
+          # unmodified config with a signed Ubuntu nginx package if the
+          # pinned official container cannot be fetched.
+          if docker run --rm \
             --add-host app:127.0.0.1 \
             -v "$PWD/nginx/production.conf:/etc/nginx/conf.d/default.conf:ro" \
             -v "$cert_dir:/etc/nginx/ssl:ro" \
-            nginx:stable-alpine nginx -t
+            public.ecr.aws/docker/library/nginx:stable-alpine@sha256:0985e772fb9f729e6fa0980da05fca5d9c468e870eed43071545afa9d2e27d94 nginx -t; then
+            :
+          else
+            nginx_docker_status=$?
+            # Exit code 1 means nginx itself rejected the configuration.
+            # Only CLI/pull failure (125) is eligible for an alternate validator.
+            if [ "$nginx_docker_status" -ne 125 ]; then exit "$nginx_docker_status"; fi
+            sudo apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx
+            sudo install -D -m 644 "$cert_dir/fullchain.pem" /etc/nginx/ssl/fullchain.pem
+            sudo install -D -m 600 "$cert_dir/privkey.pem" /etc/nginx/ssl/privkey.pem
+            printf '127.0.0.1 app\n' | sudo tee -a /etc/hosts >/dev/null
+            {
+              printf 'events {}\nhttp {\n'
+              printf '  include /etc/nginx/mime.types;\n'
+              printf '  include %s/nginx/production.conf;\n' "$PWD"
+              printf '}\n'
+            } > "$cert_dir/nginx-ci.conf"
+            sudo nginx -t -c "$cert_dir/nginx-ci.conf"
+          fi
           rm -rf "$cert_dir"
 
       - name: Build production image
         env:
           IMAGE_TAG: neironych-ci:${{ github.sha }}
-        run: docker build --tag "$IMAGE_TAG" .
+        run: |
+          docker build --tag "$IMAGE_TAG" .
+          docker run --rm --entrypoint python "$IMAGE_TAG" -m app.providers.infai_export --help

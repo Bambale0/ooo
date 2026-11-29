@@ -198,6 +198,34 @@
         ]
       }
     },
+    "seedance-2.5-flash": {
+      "category": "video",
+      "endpoint": "/v1/videos/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "video",
+        "unit": "second",
+        "generation_per_unit": 0.0572,
+        "tiers": [
+          {
+            "label": "480p",
+            "price": 0.0572
+          },
+          {
+            "label": "720p",
+            "price": 0.129
+          }
+        ],
+        "video_input_tiers": {
+          "480p": 0.0351,
+          "720p": 0.0792
+        }
+      },
+      "video_input_mode": "video_input",
+      "checked_at": "2026-11-16",
+      "source": "https://argolink.io/en/models/seedance-2.5-flash",
+      "source_revision": "49f58eaa02e8be8e"
+    },
     "seedance-2.5": {
       "category": "video",
       "endpoint": "/v1/videos/generations",
@@ -205,22 +233,38 @@
         "currency": "USD",
         "billing_mode": "video",
         "unit": "second",
-        "generation_per_unit": 0.078,
+        "generation_per_unit": 0.0874,
         "tiers": [
           {
             "label": "480p",
-            "price": 0.078
+            "price": 0.0874
           },
           {
             "label": "720p",
-            "price": 0.17
+            "price": 0.196
           },
           {
             "label": "1080p",
-            "price": 0.43
+            "price": 0.483
           }
-        ]
-      }
+        ],
+        "video_input_tiers": {
+          "480p": 0.0523,
+          "720p": 0.117,
+          "1080p": 0.289
+        },
+        "extend_tiers": {
+          "480p": 0.0615,
+          "720p": 0.1379,
+          "1080p": 0.3398
+        },
+        "draft_tiers": {
+          "preview_480p": 0.1028,
+          "full_1080p": 0.5682
+        }
+      },
+      "checked_at": "2026-10-28",
+      "source": "https://argolink.io/en/models/seedance-2.5"
     },
     "seedance-2.5-self-developed-nsfw": {
       "category": "video",
@@ -272,6 +316,35 @@
           }
         ]
       }
+    },
+    "kling-4.0": {
+      "category": "video",
+      "endpoint": "/v1/videos/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "video",
+        "unit": "second",
+        "generation_per_unit": 0.1256,
+        "tiers": [
+          {
+            "label": "720p",
+            "price": 0.1256
+          },
+          {
+            "label": "1080p",
+            "price": 0.188
+          }
+        ],
+        "video_input_tiers": {
+          "720p": 0.07536,
+          "1080p": 0.1128
+        }
+      },
+      "video_input_mode": "video_input",
+      "retail_markup_percent": 20,
+      "checked_at": "2026-11-08",
+      "source": "https://argolink.io/api/catalog/v1/models?page_size=100",
+      "source_revision": "8b23c784088bce6f"
     },
     "claude-opus-4-8": {
       "category": "chat",
@@ -524,18 +597,20 @@
         "currency": "USD",
         "billing_mode": "video",
         "unit": "second",
-        "generation_per_unit": 0.044,
+        "generation_per_unit": 0.039,
         "tiers": [
           {
             "label": "768p",
-            "price": 0.044
+            "price": 0.039
           },
           {
             "label": "2k",
-            "price": 0.072
+            "price": 0.064
           }
         ]
-      }
+      },
+      "checked_at": "2026-10-09",
+      "source": "https://argolink.io/en/models/minimax-h3"
     },
     "nano-banana-2": {
       "category": "image",
@@ -572,13 +647,36 @@
           {
             "label": "1K",
             "price": 0.01
+          }
+        ]
+      },
+      "checked_at": "2026-10-03",
+      "source": "https://argolink.io/api/catalog/v1/models?category=image&sort=provider&page_size=100"
+    },
+    "nano-banana-2.1": {
+      "category": "image",
+      "endpoint": "/v1/images/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "image",
+        "unit": "generation",
+        "tiers": [
+          {
+            "label": "1K",
+            "price": 0.02
           },
           {
             "label": "2K",
-            "price": 0.01
+            "price": 0.02
+          },
+          {
+            "label": "4K",
+            "price": 0.025
           }
         ]
-      }
+      },
+      "checked_at": "2026-10-08",
+      "source": "https://argolink.io/en/models/nano-banana-2.1"
     },
     "nano-banana-pro": {
       "category": "image",
@@ -712,22 +810,586 @@
         "currency": "USD",
         "billing_mode": "video",
         "unit": "second",
-        "generation_per_unit": 0.025,
+        "generation_per_unit": 0.038,
         "tiers": [
           {
             "label": "480p",
-            "price": 0.025
+            "price": 0.038
           },
           {
             "label": "720p",
-            "price": 0.05
+            "price": 0.075
           },
           {
             "label": "1080p",
-            "price": 0.1
+            "price": 0.15
           }
         ]
-      }
+      },
+      "checked_at": "2026-10-09",
+      "source": "https://argolink.io/en/models/wan-3"
+    },
+    "wan-3-prime": {
+      "category": "video",
+      "endpoint": "/v1/videos/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "video",
+        "unit": "second",
+        "generation_per_unit": 0.051,
+        "tiers": [
+          {
+            "label": "480p",
+            "price": 0.051
+          },
+          {
+            "label": "720p",
+            "price": 0.11
+          },
+          {
+            "label": "1080p",
+            "price": 0.21
+          }
+        ]
+      },
+      "checked_at": "2026-10-09",
+      "source": "https://argolink.io/en/models/wan-3-prime"
+    },
+    "qwen3.8-max": {
+      "category": "chat",
+      "endpoint": "/v1/chat/completions",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 1.3,
+        "output_per_million": 3.9,
+        "cached_input_per_million": 0.1625,
+        "cache_write_per_million": 1.625
+      },
+      "checked_at": "2026-10-14",
+      "source": "https://argolink.io/en/models/qwen3.8-max"
+    },
+    "seedream-5.5": {
+      "category": "image",
+      "endpoint": "/v1/images/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "image",
+        "unit": "generation",
+        "tiers": [
+          {
+            "label": "1K",
+            "price": 0.02
+          },
+          {
+            "label": "2K",
+            "price": 0.035
+          }
+        ],
+        "reference_image_price": 0.008
+      },
+      "image": {
+        "frame": "aspect_ratio",
+        "resolutions": [
+          "1k",
+          "2k"
+        ],
+        "default_resolution": "2k",
+        "aspect_ratios": [
+          "1:1",
+          "16:9",
+          "9:16",
+          "4:3",
+          "3:4",
+          "3:2",
+          "2:3",
+          "21:9",
+          "2:1",
+          "1:2",
+          "9:21"
+        ],
+        "default_aspect_ratio": "1:1",
+        "edit_frame": "default",
+        "output_sizes": [
+          {
+            "aspect_ratio": "1:1",
+            "pixels": {
+              "1k": "1088x1088",
+              "2k": "1984x1984"
+            }
+          },
+          {
+            "aspect_ratio": "16:9",
+            "pixels": {
+              "1k": "1472x832",
+              "2k": "2656x1504"
+            }
+          },
+          {
+            "aspect_ratio": "9:16",
+            "pixels": {
+              "1k": "832x1472",
+              "2k": "1504x2656"
+            }
+          },
+          {
+            "aspect_ratio": "4:3",
+            "pixels": {
+              "1k": "1280x960",
+              "2k": "2304x1728"
+            }
+          },
+          {
+            "aspect_ratio": "3:4",
+            "pixels": {
+              "1k": "960x1280",
+              "2k": "1728x2304"
+            }
+          },
+          {
+            "aspect_ratio": "3:2",
+            "pixels": {
+              "1k": "1344x896",
+              "2k": "2464x1632"
+            }
+          },
+          {
+            "aspect_ratio": "2:3",
+            "pixels": {
+              "1k": "896x1344",
+              "2k": "1632x2464"
+            }
+          },
+          {
+            "aspect_ratio": "21:9",
+            "pixels": {
+              "1k": "1664x704",
+              "2k": "3040x1312"
+            }
+          },
+          {
+            "aspect_ratio": "2:1",
+            "pixels": {
+              "1k": "1536x768",
+              "2k": "2816x1408"
+            }
+          },
+          {
+            "aspect_ratio": "1:2",
+            "pixels": {
+              "1k": "768x1536",
+              "2k": "1408x2816"
+            }
+          },
+          {
+            "aspect_ratio": "9:21",
+            "pixels": {
+              "1k": "704x1664",
+              "2k": "1312x3040"
+            }
+          }
+        ],
+        "max_outputs": 1,
+        "max_references": 8,
+        "max_reference_mb": 48,
+        "response_formats": [
+          "b64_json",
+          "url"
+        ],
+        "request_fields": [
+          "model",
+          "prompt",
+          "aspect_ratio",
+          "resolution",
+          "n",
+          "response_format",
+          "images"
+        ],
+        "output_format": "PNG"
+      },
+      "checked_at": "2026-11-16",
+      "source": "https://argolink.io/ru/models/seedream-5.5",
+      "source_revision": "49f58eaa02e8be8e"
+    },
+    "seedream-5.0-pro": {
+      "category": "image",
+      "endpoint": "/v1/images/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "image",
+        "unit": "generation",
+        "tiers": [
+          {
+            "label": "1K",
+            "price": 0.03
+          },
+          {
+            "label": "2K",
+            "price": 0.03
+          }
+        ]
+      },
+      "image": {
+        "frame": "aspect_ratio",
+        "resolutions": [
+          "1k",
+          "2k"
+        ],
+        "default_resolution": "2k",
+        "aspect_ratios": [
+          "1:1",
+          "16:9",
+          "9:16",
+          "4:3",
+          "3:4",
+          "3:2",
+          "2:3",
+          "21:9",
+          "2:1",
+          "1:2",
+          "9:21"
+        ],
+        "default_aspect_ratio": "1:1",
+        "edit_frame": "default",
+        "output_sizes": [
+          {
+            "aspect_ratio": "1:1",
+            "pixels": {
+              "1k": "1088x1088",
+              "2k": "1984x1984"
+            }
+          },
+          {
+            "aspect_ratio": "16:9",
+            "pixels": {
+              "1k": "1472x832",
+              "2k": "2656x1504"
+            }
+          },
+          {
+            "aspect_ratio": "9:16",
+            "pixels": {
+              "1k": "832x1472",
+              "2k": "1504x2656"
+            }
+          },
+          {
+            "aspect_ratio": "4:3",
+            "pixels": {
+              "1k": "1280x960",
+              "2k": "2304x1728"
+            }
+          },
+          {
+            "aspect_ratio": "3:4",
+            "pixels": {
+              "1k": "960x1280",
+              "2k": "1728x2304"
+            }
+          },
+          {
+            "aspect_ratio": "3:2",
+            "pixels": {
+              "1k": "1344x896",
+              "2k": "2464x1632"
+            }
+          },
+          {
+            "aspect_ratio": "2:3",
+            "pixels": {
+              "1k": "896x1344",
+              "2k": "1632x2464"
+            }
+          },
+          {
+            "aspect_ratio": "21:9",
+            "pixels": {
+              "1k": "1664x704",
+              "2k": "3040x1312"
+            }
+          },
+          {
+            "aspect_ratio": "2:1",
+            "pixels": {
+              "1k": "1536x768",
+              "2k": "2816x1408"
+            }
+          },
+          {
+            "aspect_ratio": "1:2",
+            "pixels": {
+              "1k": "768x1536",
+              "2k": "1408x2816"
+            }
+          },
+          {
+            "aspect_ratio": "9:21",
+            "pixels": {
+              "1k": "704x1664",
+              "2k": "1312x3040"
+            }
+          }
+        ],
+        "max_outputs": 1,
+        "max_references": 8,
+        "max_reference_mb": 48,
+        "response_formats": [
+          "b64_json",
+          "url"
+        ],
+        "request_fields": [
+          "model",
+          "prompt",
+          "aspect_ratio",
+          "resolution",
+          "n",
+          "response_format",
+          "images"
+        ],
+        "output_format": "JPEG"
+      },
+      "checked_at": "2026-10-31",
+      "source": "https://argolink.io/en/models/seedream-5.0-pro",
+      "source_revision": "5cf5790b965e2bad"
+    },
+    "gpt-image-2.6-flare": {
+      "category": "image",
+      "endpoint": "/v1/images/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "image",
+        "unit": "generation",
+        "tiers": [
+          {
+            "label": "1K",
+            "price": 0.015
+          },
+          {
+            "label": "2K",
+            "price": 0.015
+          }
+        ]
+      },
+      "image": {
+        "frame": "size",
+        "resolutions": [
+          "1k",
+          "2k"
+        ],
+        "sizes": [
+          {
+            "aspect_ratio": "1:1",
+            "pixels": {
+              "1k": "1024x1024",
+              "2k": "1440x1440"
+            }
+          },
+          {
+            "aspect_ratio": "3:4",
+            "pixels": {
+              "1k": "768x1024",
+              "2k": "1440x1920"
+            }
+          },
+          {
+            "aspect_ratio": "4:3",
+            "pixels": {
+              "1k": "1024x768",
+              "2k": "1920x1440"
+            }
+          },
+          {
+            "aspect_ratio": "2:3",
+            "pixels": {
+              "1k": "682x1024",
+              "2k": "1152x1728"
+            }
+          },
+          {
+            "aspect_ratio": "3:2",
+            "pixels": {
+              "1k": "1024x682",
+              "2k": "1728x1152"
+            }
+          },
+          {
+            "aspect_ratio": "9:16",
+            "pixels": {
+              "1k": "576x1024",
+              "2k": "1152x2048"
+            }
+          },
+          {
+            "aspect_ratio": "16:9",
+            "pixels": {
+              "1k": "1024x576",
+              "2k": "2048x1152"
+            }
+          },
+          {
+            "aspect_ratio": "21:9",
+            "pixels": {
+              "1k": "1024x439",
+              "2k": "2048x878"
+            }
+          },
+          {
+            "aspect_ratio": "5:2",
+            "pixels": {
+              "1k": "1024x410",
+              "2k": "2048x819"
+            }
+          }
+        ],
+        "quality": [
+          "auto",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default_quality": "auto",
+        "max_outputs": 7,
+        "max_references": 16,
+        "response_formats": [
+          "url",
+          "b64_json"
+        ],
+        "max_size_edge": 2048,
+        "request_fields": [
+          "model",
+          "prompt",
+          "size",
+          "quality",
+          "n",
+          "response_format",
+          "images"
+        ]
+      },
+      "checked_at": "2026-11-05",
+      "source": "https://argolink.io/api/catalog/v1/models?page_size=100",
+      "source_revision": "61d65a9a72ed9a1f"
+    },
+    "gpt-image-2.6-sunburst": {
+      "category": "image",
+      "endpoint": "/v1/images/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "image",
+        "unit": "generation",
+        "tiers": [
+          {
+            "label": "1K",
+            "price": 0.015
+          },
+          {
+            "label": "2K",
+            "price": 0.015
+          }
+        ]
+      },
+      "image": {
+        "frame": "size",
+        "resolutions": [
+          "1k",
+          "2k"
+        ],
+        "sizes": [
+          {
+            "aspect_ratio": "1:1",
+            "pixels": {
+              "1k": "1024x1024",
+              "2k": "1440x1440"
+            }
+          },
+          {
+            "aspect_ratio": "3:4",
+            "pixels": {
+              "1k": "768x1024",
+              "2k": "1440x1920"
+            }
+          },
+          {
+            "aspect_ratio": "4:3",
+            "pixels": {
+              "1k": "1024x768",
+              "2k": "1920x1440"
+            }
+          },
+          {
+            "aspect_ratio": "2:3",
+            "pixels": {
+              "1k": "682x1024",
+              "2k": "1152x1728"
+            }
+          },
+          {
+            "aspect_ratio": "3:2",
+            "pixels": {
+              "1k": "1024x682",
+              "2k": "1728x1152"
+            }
+          },
+          {
+            "aspect_ratio": "9:16",
+            "pixels": {
+              "1k": "576x1024",
+              "2k": "1152x2048"
+            }
+          },
+          {
+            "aspect_ratio": "16:9",
+            "pixels": {
+              "1k": "1024x576",
+              "2k": "2048x1152"
+            }
+          },
+          {
+            "aspect_ratio": "21:9",
+            "pixels": {
+              "1k": "1024x439",
+              "2k": "2048x878"
+            }
+          },
+          {
+            "aspect_ratio": "5:2",
+            "pixels": {
+              "1k": "1024x410",
+              "2k": "2048x819"
+            }
+          }
+        ],
+        "quality": [
+          "auto",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default_quality": "auto",
+        "max_outputs": 7,
+        "max_references": 16,
+        "response_formats": [
+          "url",
+          "b64_json"
+        ],
+        "max_size_edge": 2048,
+        "request_fields": [
+          "model",
+          "prompt",
+          "size",
+          "quality",
+          "n",
+          "response_format",
+          "images"
+        ]
+      },
+      "checked_at": "2026-11-05",
+      "source": "https://argolink.io/api/catalog/v1/models?page_size=100",
+      "source_revision": "61d65a9a72ed9a1f"
     }
   }
 }

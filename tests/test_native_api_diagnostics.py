@@ -57,12 +57,13 @@ async def test_native_524_preserves_diagnostics_without_replaying_or_exposing_pr
     response = await client.post("/v1/images/edits", headers=headers, json=body)
     assert response.status_code == 503
     result = response.json()
-    assert result["error"]["type"] == "submission_outcome_unknown"
+    assert result["error"]["type"] == "provider_temporarily_unavailable"
     generation = await db_session.get(Generation, result["request_id"])
     attempt = (
         await db_session.execute(select(ProviderAttempt).where(ProviderAttempt.generation_id == generation.id))
     ).scalar_one()
-    assert generation.status == attempt.status == "reconciliation_required"
+    assert generation.status == "failed" and generation.billing_status == "not_chargeable"
+    assert attempt.status == "reconciliation_required" and attempt.cost_status == "unknown"
     assert attempt.provider_task_id is None
     assert json.loads(calls[0].content) == body
     assert calls[0].extensions["timeout"]["read"] == 600
@@ -80,10 +81,10 @@ async def test_native_524_preserves_diagnostics_without_replaying_or_exposing_pr
     assert "0123456789abcdef-FRA" not in response.text
     assert "argolink" not in response.text
     duplicate = await client.post("/v1/images/edits", headers=headers, json=body)
-    assert duplicate.status_code == 409 and duplicate.json()["request_id"] == generation.id
+    assert duplicate.status_code == 503 and duplicate.json() == response.json()
     assert len(calls) == 1
     await db_session.refresh(partner)
-    assert partner.balance_rub == Decimal("999990")
+    assert partner.balance_rub == Decimal("1000000")
     assert any(getattr(r, "generation_id", None) == generation.id for r in caplog.records)
     await upstream.aclose()
 
@@ -222,9 +223,9 @@ async def test_body_read_failure_is_distinguished_from_connect_or_header_timeout
 @pytest.mark.parametrize(
     "exception, expected_state, expected_balance",
     [
-        (httpx.ReadTimeout, "reconciliation_required", Decimal("999990")),
-        (httpx.WriteTimeout, "reconciliation_required", Decimal("999990")),
-        (httpx.RemoteProtocolError, "reconciliation_required", Decimal("999990")),
+        (httpx.ReadTimeout, "reconciliation_required", Decimal("1000000")),
+        (httpx.WriteTimeout, "reconciliation_required", Decimal("1000000")),
+        (httpx.RemoteProtocolError, "reconciliation_required", Decimal("1000000")),
         (httpx.ConnectTimeout, "failed", Decimal("1000000")),
         (httpx.PoolTimeout, "failed", Decimal("1000000")),
         (httpx.ConnectError, "failed", Decimal("1000000")),
@@ -258,5 +259,99 @@ async def test_transport_failure_category_is_retained_without_secret_or_paid_rep
     assert partner.balance_rub == expected_balance
     assert "PRIVATE_TRANSPORT_MESSAGE_DO_NOT_LOG" not in attempt.raw_error + caplog.text + response.text
     duplicate = await client.post("/v1/images/edits", headers=headers, json=nano_body())
-    assert duplicate.status_code == 409 and len(calls) == 1
+    assert duplicate.status_code == 503 and duplicate.json() == response.json() and len(calls) == 1
+    await upstream.aclose()
+
+
+async def test_validation_rejection_logs_partner_key_and_stage(client, db_session, monkeypatch, caplog):
+    import logging
+
+    from app.accounts.models import ApiKey
+
+    partner, headers, upstream = await nano_setup(
+        db_session,
+        monkeypatch,
+        lambda request: (_ for _ in ()).throw(AssertionError("invalid request must not reach provider")),
+    )
+    await db_session.refresh(partner)
+    partner_id = partner.id
+    key = (await db_session.execute(select(ApiKey).where(ApiKey.partner_id == partner_id))).scalar_one()
+    key_id = key.id
+    caplog.set_level(logging.WARNING, logger="app.inference.diagnostics")
+    response = await client.post("/v1/images/edits", headers=headers, json={**nano_body(), "n": 0})
+    assert response.status_code == 422
+    events = [record for record in caplog.records if record.getMessage() == "native_inference_rejected"]
+    assert len(events) == 1
+    event = events[0]
+    assert event.partner_id == partner_id
+    assert event.api_key_id == key_id
+    assert event.failure_stage == "request_validation"
+    assert event.error_code == "invalid_request_contract"
+    assert event.http_status == 422
+    assert event.protocol == "images/edits"
+    assert "partner-native-key" not in caplog.text
+    await upstream.aclose()
+
+
+async def test_balance_rejection_logs_exact_stage_and_key(client, db_session, monkeypatch, caplog):
+    import logging
+
+    from app.accounts.models import ApiKey
+
+    def handler(request):
+        raise AssertionError("insufficient balance must not reach provider")
+
+    partner, headers, upstream = await nano_setup(db_session, monkeypatch, handler)
+    await db_session.refresh(partner)
+    partner_id = partner.id
+    key = (await db_session.execute(select(ApiKey).where(ApiKey.partner_id == partner_id))).scalar_one()
+    key_id = key.id
+    partner.balance_rub = Decimal("0")
+    await db_session.commit()
+    caplog.set_level(logging.WARNING, logger="app.inference.diagnostics")
+    response = await client.post("/v1/images/edits", headers=headers, json=nano_body())
+    assert response.status_code == 402
+    event = next(record for record in caplog.records if record.getMessage() == "native_inference_rejected")
+    assert event.partner_id == partner_id
+    assert event.api_key_id == key_id
+    assert event.failure_stage == "balance"
+    assert event.error_code == "insufficient_balance"
+    assert event.http_status == 402
+    await upstream.aclose()
+
+
+async def test_provider_rejection_logs_provider_stage_without_body_or_secret(
+    client,
+    db_session,
+    monkeypatch,
+    caplog,
+):
+    import logging
+
+    from app.accounts.models import ApiKey
+
+    sensitive = "PRIVATE_PROVIDER_BODY_MUST_NOT_LOG"
+
+    def handler(request):
+        return httpx.Response(400, json={"error": sensitive})
+
+    partner, headers, upstream = await nano_setup(db_session, monkeypatch, handler)
+    await db_session.refresh(partner)
+    partner_id = partner.id
+    key = (await db_session.execute(select(ApiKey).where(ApiKey.partner_id == partner_id))).scalar_one()
+    key_id = key.id
+    caplog.set_level(logging.WARNING, logger="app.inference.diagnostics")
+    response = await client.post("/v1/images/edits", headers=headers, json=nano_body())
+    assert response.status_code == 422
+    events = [record for record in caplog.records if record.getMessage() == "native_inference_rejected"]
+    assert len(events) == 1
+    event = events[0]
+    assert event.partner_id == partner_id
+    assert event.api_key_id == key_id
+    assert event.failure_stage == "provider_response"
+    assert event.error_code == "provider_rejected_request"
+    assert event.upstream_status == 400
+    assert event.generation_id
+    assert sensitive not in caplog.text
+    assert "partner-native-key" not in caplog.text
     await upstream.aclose()

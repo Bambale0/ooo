@@ -6,11 +6,12 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.accounts.models import Partner, ProfitWithdrawal
-from app.billing.capital import capital_state, require_current_capital
+from app.billing.capital import capital_state, provider_capital_state, require_current_capital
 from app.billing.capital import wallet_balance as actual_wallet_balance
 from app.billing.models import WalletSnapshot
 from app.billing.safe_to_withdraw import record_profit_withdrawal
 from app.catalog.models import Model, PartnerPrice
+from app.generations.models import Generation
 from app.infrastructure.config import get_settings
 from app.infrastructure.retry import utc_now
 from app.payments.crypto_pay import CryptoPayError
@@ -67,6 +68,42 @@ async def test_wallet_stale_fallback_is_visible_and_cannot_fund_new_requests(db_
     assert state["safe"] == Decimal("17.12")
     with pytest.raises(HTTPException):
         await require_current_capital(db_session, Decimal(".01"))
+
+
+async def test_terminal_unknown_provider_cost_hold_reduces_safe_to_withdraw(db_session, monkeypatch):
+    monkeypatch.setattr(get_settings(), "opening_working_capital_usdt", Decimal("100"))
+
+    async def wallet(db):
+        return Decimal("100"), 0, "fresh"
+
+    monkeypatch.setattr("app.billing.capital.wallet_balance", wallet)
+    partner = Partner(telegram_id="held-cost", company_name="Held", project_name="Held")
+    db_session.add(partner)
+    await db_session.flush()
+    db_session.add(
+        Generation(
+            partner_id=partner.id,
+            model_id="held-cost-model",
+            model_slug="seedance-2.5",
+            mode="videos/generations",
+            resolution="720p",
+            status="completed",
+            idempotency_key="held-cost",
+            partner_price_rub=Decimal("100"),
+            provider_cost_usdt_snapshot=Decimal("2"),
+            provider_cost_reserve_usdt=Decimal("5"),
+            provider_cost_reserve_rub=Decimal("425"),
+            provider_cost_hold_usdt=Decimal("2"),
+            provider_cost_hold_rub=Decimal("170"),
+            actual_provider_cost_usdt=Decimal("3"),
+            prompt="test",
+        )
+    )
+    await db_session.flush()
+
+    state = await capital_state(db_session)
+    assert state["safe"] == Decimal("95")
+    assert state["components"]["unresolved_provider_cost_hold_usdt"] == Decimal("2")
 
 
 async def test_withdrawals_idempotent_override_and_partial_compensations(db_session, monkeypatch):
@@ -168,3 +205,56 @@ async def test_postgres_serializes_cash_reservations_across_partners(monkeypatch
             await db.execute(delete(Partner).where(Partner.id.in_(ids)))
             await db.commit()
         await engine.dispose()
+
+
+async def test_provider_capital_expires_stale_uncertain_reserves(db_session, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "required_provider_float_usdt", Decimal("0"))
+    monkeypatch.setattr(settings, "worker_provider_processing_timeout_seconds", 30 * 60)
+
+    partner = Partner(telegram_id="provider-capital", company_name="Provider Capital", project_name="Provider Capital")
+    db_session.add(partner)
+    await db_session.flush()
+
+    async def prepaid_balance():
+        return Decimal("10")
+
+    class Adapter:
+        async def prepaid_balance_usdt(self):
+            return await prepaid_balance()
+
+    async def get_adapter(db, partner_id, provider):
+        return Adapter()
+
+    monkeypatch.setattr("app.billing.capital.get_partner_provider_adapter", get_adapter)
+
+    def generation(status, reserve, age_minutes, suffix):
+        return Generation(
+            partner_id=partner.id,
+            model_id=f"provider-capital-{suffix}",
+            model_slug="seedance-2.5",
+            mode="default",
+            resolution="480p",
+            status=status,
+            idempotency_key=f"provider-capital-{suffix}",
+            partner_price_rub=Decimal("100"),
+            provider_cost_usdt_snapshot=Decimal(str(reserve)),
+            provider_cost_reserve_usdt=Decimal(str(reserve)),
+            prompt="test",
+            created_at=utc_now() - timedelta(minutes=age_minutes),
+        )
+
+    db_session.add_all(
+        [
+            generation("processing", "3", 5, "processing"),
+            generation("reconciliation_required", "2", 5, "fresh-reconciliation"),
+            generation("reconciliation_required", "7", 120, "stale-reconciliation"),
+            generation("timeout", "5", 120, "stale-timeout"),
+        ]
+    )
+    await db_session.flush()
+
+    state = await provider_capital_state(db_session, partner.id)
+    assert state["balance"] == Decimal("10")
+    assert state["active"] == Decimal("5")
+    assert state["available"] == Decimal("5")

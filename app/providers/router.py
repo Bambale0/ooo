@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy import select, update
 
 from app.accounts.models import Partner, PartnerApplication
@@ -6,7 +7,7 @@ from app.api.dependencies import DbSession, require_admin
 from app.catalog.models import Model
 from app.infrastructure.config import get_settings
 from app.infrastructure.security import encrypt_secret, hash_secret
-from app.providers.models import ProviderCredential, ProviderModelCapability
+from app.providers.models import ProviderCredential, ProviderKeyPoolItem, ProviderModelCapability
 from app.providers.registry import get_provider_adapter
 from app.providers.schemas import (
     ProviderCapabilityRead,
@@ -16,6 +17,18 @@ from app.providers.schemas import (
 )
 
 router = APIRouter()
+
+
+@router.get("/infai/catalog", dependencies=[Depends(require_admin)])
+async def infai_catalog(db: DbSession):
+    from decimal import Decimal
+
+    from app.providers.infai import InfaiError, catalog_with_retail
+
+    try:
+        return jsonable_encoder(await catalog_with_retail(db), custom_encoder={Decimal: str})
+    except InfaiError as exc:
+        raise HTTPException(exc.status, exc.code) from None
 
 
 @router.post(
@@ -35,17 +48,27 @@ async def create_provider_credential(
             detail="provider_credentials_encryption_not_configured",
         )
 
+    registration_telegram_id = None
     if payload.partner_application_id is not None:
         application = await db.get(PartnerApplication, payload.partner_application_id)
         if application is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="application_not_found")
         if application.status != "pending":
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="application_not_pending")
+        registration_telegram_id = application.telegram_id
 
     if payload.partner_id is not None:
         partner = await db.get(Partner, payload.partner_id)
         if partner is None or partner.status == "deleted":
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="partner_not_found")
+        registration_telegram_id = partner.telegram_id
+
+    key_hash = hash_secret(payload.api_key)
+    from app.providers.key_pool import lock_key_hashes
+
+    await lock_key_hashes(db, [key_hash])
+    if await db.scalar(select(ProviderKeyPoolItem.id).where(ProviderKeyPoolItem.key_hash == key_hash)):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="provider_key_pool_duplicate")
 
     adapter = get_provider_adapter(payload.provider, api_key=payload.api_key)
     if not await adapter.validate_key(payload.api_key):
@@ -70,11 +93,12 @@ async def create_provider_credential(
     credential = ProviderCredential(
         provider=payload.provider,
         label=payload.label,
-        key_hash=hash_secret(payload.api_key),
+        key_hash=key_hash,
         key_prefix=payload.api_key[:8],
         encrypted_api_key=encrypt_secret(payload.api_key, settings.provider_credentials_master_key),
         partner_application_id=payload.partner_application_id,
         partner_id=payload.partner_id,
+        registration_telegram_id=registration_telegram_id,
     )
     db.add(credential)
     await db.flush()
@@ -139,10 +163,14 @@ async def upsert_provider_capability(
             mode=payload.mode,
             resolution=payload.resolution,
             is_active=payload.is_active,
+            provider_cost_ceiling_usdt=payload.provider_cost_ceiling_usdt,
+            billing_unit=payload.billing_unit,
         )
         db.add(capability)
     else:
         capability.is_active = payload.is_active
+        capability.provider_cost_ceiling_usdt = payload.provider_cost_ceiling_usdt
+        capability.billing_unit = payload.billing_unit
     await db.flush()
     await db.refresh(capability)
     return capability

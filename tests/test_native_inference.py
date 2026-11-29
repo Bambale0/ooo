@@ -2,6 +2,7 @@ import base64
 import io
 import json
 from decimal import Decimal
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -197,11 +198,11 @@ async def test_native_actual_usage_and_duplicate_never_resubmits(client, db_sess
     await db_session.refresh(partner)
     assert partner.balance_rub == Decimal("999999.97")
     again = await client.post("/v1/responses", json=body, headers=headers)
-    assert again.status_code == 409 and len(calls) == 1
+    assert again.status_code == 200 and again.json() == result and len(calls) == 1
     changed = await client.post("/v1/responses", json={**body, "input": "different"}, headers=headers)
     assert changed.status_code == 409 and changed.json()["detail"] == "idempotency_conflict"
     entries = list((await db_session.execute(select(LedgerEntry))).scalars())
-    assert len(entries) == 2
+    assert len(entries) == 1
     await upstream.aclose()
 
 
@@ -243,7 +244,7 @@ async def test_grok_local_tool_small_balance_and_separate_reasoning_settle_once(
     await db_session.refresh(partner)
     assert partner.balance_rub == Decimal("99.54")
     duplicate = await client.post("/v1/chat/completions", json=body, headers=headers)
-    assert duplicate.status_code == 409
+    assert duplicate.status_code == 200 and duplicate.json() == response.json()
     assert len(calls) == 1
     await db_session.refresh(partner)
     assert partner.balance_rub == Decimal("99.54")
@@ -262,10 +263,16 @@ async def test_native_rejections_and_ambiguous_outcomes(client, db_session, monk
     result = await client.post("/v1/responses", json=body, headers=headers)
     assert "private provider detail" not in result.text
     await db_session.refresh(partner)
-    assert (partner.balance_rub < Decimal("1000000")) is held
+    assert partner.balance_rub == Decimal("1000000")  # Even ambiguous responses have no advance hold
     g = (await db_session.execute(select(Generation))).scalar_one()
-    assert g.status == ("reconciliation_required" if held else "failed")
-    assert (await client.post("/v1/responses", json=body, headers=headers)).status_code == 409
+    assert g.status == "failed" and g.billing_status == "not_chargeable"
+    from app.providers.models import ProviderAttempt
+
+    attempt = await db_session.scalar(select(ProviderAttempt))
+    assert attempt.status == ("reconciliation_required" if held else "failed")
+    assert attempt.cost_status == ("unknown" if held else "confirmed_free")
+    replay = await client.post("/v1/responses", json=body, headers=headers)
+    assert replay.status_code == result.status_code and replay.json() == result.json()
     await upstream.aclose()
 
 
@@ -320,7 +327,7 @@ async def test_sse_usage_split_chunks_and_messages_auth(client, db_session, monk
     await upstream.aclose()
 
 
-async def test_truncated_stream_retains_reserve(client, db_session, monkeypatch):
+async def test_truncated_stream_retains_only_procurement_obligation(client, db_session, monkeypatch):
     def handler(request):
         return httpx.Response(
             200, content=b'data: {"type":"response.created"}\n\n', headers={"Content-Type": "text/event-stream"}
@@ -334,7 +341,8 @@ async def test_truncated_stream_retains_reserve(client, db_session, monkeypatch)
     )
     assert result.status_code == 200
     g = (await db_session.execute(select(Generation))).scalar_one()
-    assert g.status == "reconciliation_required" and g.actual_charge_rub is None
+    assert g.status == "failed" and g.actual_charge_rub is None
+    assert g.billing_status == "not_chargeable" and "stream_interrupted" in result.text
     await upstream.aclose()
 
 
@@ -421,7 +429,7 @@ async def test_nano_pro_fourteen_references_and_4k_settle_once(client, db_sessio
         Decimal("10.00"),
     )
     duplicate = await client.post("/v1/images/edits", headers=headers, **payload)
-    assert duplicate.status_code == 409 and len(submitted) == 1
+    assert duplicate.status_code == 200 and duplicate.json() == response.json() and len(submitted) == 1
     await upstream.aclose()
 
 
@@ -461,7 +469,6 @@ async def test_native_video_reserves_references_and_preserves_controls(client, d
         "resolution": "480p",
         "omni_reference_task_type": "edit",
         "reference_videos": [{"url": "https://public.example/clip.mp4"}],
-        "reference_audios": [{"url": "https://public.example/voice.mp3"}],
     }
     r = await client.post("/v1/videos/generations", headers=headers, json=body)
     assert r.status_code == 202
@@ -476,8 +483,131 @@ async def test_native_video_reserves_references_and_preserves_controls(client, d
     await settle_actual(db_session, g, {"seconds": 9})
     assert g.actual_charge_rub == Decimal("180")
     entries = list((await db_session.execute(select(LedgerEntry))).scalars())
-    assert len(entries) == 2
+    assert len(entries) == 1
     await upstream.aclose()
+
+
+async def test_seedance_draft_completion_resolves_private_provider_task_and_pins_credential(
+    client, db_session, monkeypatch
+):
+    from unittest.mock import AsyncMock
+
+    from app.generations.service import dispatch_generation_to_provider, poll_generation_provider
+
+    submitted = []
+
+    def handler(request):
+        if request.method == "POST":
+            submitted.append(json.loads(request.content))
+            task_id = "private-draft-task" if len(submitted) == 1 else "private-full-task"
+            return httpx.Response(202, json={"request_id": task_id})
+        task_id = request.url.path.rsplit("/", 1)[-1]
+        duration = 7
+        return httpx.Response(
+            200,
+            json={
+                "request_id": task_id,
+                "model": "seedance-2.5",
+                "status": "done",
+                "usage": {
+                    "output_seconds": duration,
+                    "reference_video_seconds": 0,
+                    "billed_seconds": duration,
+                },
+            },
+        )
+
+    partner, headers, upstream = await setup(
+        db_session,
+        monkeypatch,
+        handler,
+        model="seedance-2.5",
+        category="video",
+        rates=[
+            ("default", "480p", "second", Decimal("20"), Decimal(".0874")),
+            ("default", "1080p", "second", Decimal("80"), Decimal(".483")),
+        ],
+    )
+    adapter = ArgoLinkAdapter(api_key="upstream", client=upstream)
+    monkeypatch.setattr(
+        "app.generations.service.get_partner_provider_adapter",
+        AsyncMock(return_value=adapter),
+    )
+    try:
+        preview_body = {
+            "model": "seedance-2.5",
+            "prompt": "Preview this shot",
+            "duration": 7,
+            "draft": True,
+        }
+        preview = await client.post("/v1/videos/generations", headers=headers, json=preview_body)
+        assert preview.status_code == 202, preview.text
+        preview_generation = await db_session.get(Generation, preview.json()["request_id"])
+        preview_attempt = await dispatch_generation_to_provider(db_session, preview_generation)
+        preview_attempt.next_poll_at = None
+        await db_session.commit()
+        await poll_generation_provider(db_session, preview_generation)
+        assert preview_generation.status == "completed"
+
+        completion_body = {
+            "model": "seedance-2.5",
+            "draft_task": {"id": preview_generation.id},
+        }
+        completion = await client.post(
+            "/v1/videos/generations",
+            headers={**headers, "Idempotency-Key": "draft-completion-key"},
+            json=completion_body,
+        )
+        assert completion.status_code == 202, completion.text
+        full = await db_session.get(Generation, completion.json()["request_id"])
+        assert full.resolution == "1080p" and full.duration_seconds == 7
+        assert full.request_payload["native_body"] == completion_body
+        assert full.request_payload["effective_native_body"] == {
+            "model": "seedance-2.5",
+            "draft_task": {"id": "private-draft-task"},
+        }
+        assert full.request_payload["draft_source_credential_id"] == preview_attempt.credential_id
+
+        await dispatch_generation_to_provider(db_session, full)
+        assert submitted == [preview_body, full.request_payload["effective_native_body"]]
+    finally:
+        await upstream.aclose()
+
+
+@pytest.mark.parametrize("media_field", ["reference_audios", "reference_videos"])
+async def test_edit_extra_media_rejected_before_money_or_job(client, db_session, monkeypatch, media_field):
+    def forbidden(request):
+        raise AssertionError("Invalid edit must not contact the provider")
+
+    partner, headers, upstream = await setup(
+        db_session,
+        monkeypatch,
+        forbidden,
+        model="seedance-2.5",
+        category="video",
+        rates=[("default", "480p", "second", Decimal("20"), Decimal(".078"))],
+    )
+    body = {
+        "model": "seedance-2.5",
+        "prompt": "Make the colors warmer",
+        "resolution": "480p",
+        "omni_reference_task_type": "edit",
+        "reference_videos": [{"url": "https://public.example/clip.mp4"}],
+    }
+    if media_field == "reference_videos":
+        body[media_field] *= 2
+    else:
+        body[media_field] = [{"url": "https://public.example/extra-media"}]
+    try:
+        result = await client.post("/v1/videos/generations", headers=headers, json=body)
+        assert result.status_code == 422
+        assert result.json()["detail"] == "invalid_request_contract"
+        await db_session.refresh(partner)
+        assert partner.balance_rub == Decimal("1000000")
+        assert list((await db_session.scalars(select(Generation))).all()) == []
+        assert list((await db_session.scalars(select(LedgerEntry))).all()) == []
+    finally:
+        await upstream.aclose()
 
 
 @pytest.mark.parametrize(
@@ -524,10 +654,14 @@ async def test_seedance_reference_queue_content_and_settlement_are_idempotent(cl
     for target in ("app.generations.service", "app.media.router"):
         monkeypatch.setattr(target + ".get_partner_provider_adapter", AsyncMock(return_value=adapter))
     body = {"model": "seedance-2.5", "prompt": "Animate the poster", "duration": 4, "resolution": "480p", **media}
+    client_request_id = "8223eceb-447e-42a1-b9d3-3722293e9df9"
+    headers = {**headers, "Idempotency-Key": f"generation:{client_request_id}:provider:0"}
     response = await client.post("/v1/videos/generations", headers=headers, json=body)
     assert response.status_code == 202
+    assert response.json()["client_request_id"] == client_request_id
     identity = response.json()["request_id"]
     generation = await db_session.get(Generation, identity)
+    assert generation.request_payload["client_request_id"] == client_request_id
     assert generation.partner_price_rub == Decimal("80")  # image references add no video seconds
     attempt = await dispatch_generation_to_provider(db_session, generation)
     await db_session.commit()
@@ -539,11 +673,29 @@ async def test_seedance_reference_queue_content_and_settlement_are_idempotent(cl
     await poll_generation_provider(db_session, generation)
     duplicate = await client.post("/v1/videos/generations", headers=headers, json=body)
     assert duplicate.json()["request_id"] == identity and submitted == [body]
+    conflict = await client.post(
+        "/v1/videos/generations",
+        headers={**headers, "X-Client-Request-Id": "different-client-request-id"},
+        json=body,
+    )
+    assert conflict.status_code == 409 and conflict.json()["detail"] == "idempotency_conflict"
+    await db_session.refresh(generation)
+    await db_session.refresh(partner)
     assert generation.actual_charge_rub == Decimal("80")
     assert generation.actual_provider_cost_usdt == Decimal(".312")
     assert partner.balance_rub == Decimal("999920")
     status = await client.get(f"/v1/videos/{identity}", headers=headers)
     assert status.json()["status"] == "done" and "private-reference-job" not in status.text
+    assert status.json()["client_request_id"] == client_request_id
+    durable = await client.get(f"/api/v1/generations/{identity}", headers=headers)
+    assert durable.status_code == 200 and durable.json()["client_request_id"] == client_request_id
+    by_client_id = await client.get(f"/api/v1/generations/by-client-request-id/{client_request_id}", headers=headers)
+    assert by_client_id.status_code == 200 and by_client_id.json()["id"] == identity
+    video = status.json()["video"]
+    assert video["authenticated_url"] == f"http://localhost:8000/v1/videos/{identity}/content"
+    assert f"/api/v1/media/results/{identity}/" in video["url"]
+    shared = await client.get(urlsplit(video["url"]).path, headers={"Range": "bytes=0-1023"})
+    assert shared.status_code == 206 and shared.content == b"video-fixture"
     content = await client.get(f"/v1/videos/{identity}/content", headers={**headers, "Range": "bytes=0-1023"})
     assert content.status_code == 206 and content.content == b"video-fixture"
     await upstream.aclose()

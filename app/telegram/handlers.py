@@ -4,23 +4,30 @@ from uuid import UUID
 
 from aiogram.types import FSInputFile
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.accounts.models import ApiKey, PartnerApplication
-from app.accounts.router import submit_application, update_partner_api_key_webhook
-from app.accounts.schemas import ApiKeyWebhookUpdate, PartnerApplicationCreate
-from app.billing.models import LedgerEntry
+from app.accounts.router import (
+    auto_activate_application,
+    create_partner_api_key,
+    submit_application,
+    update_partner_api_key_webhook,
+)
+from app.accounts.schemas import ApiKeyCreate, ApiKeyWebhookUpdate, PartnerApplicationCreate
+from app.billing.history import final_generation_charge, partner_transactions
 from app.billing.safe_to_withdraw import calculate_safe_to_withdraw
 from app.generations.models import Generation
 from app.infrastructure.config import get_settings
 from app.payments.crypto_pay import get_crypto_pay_client
 from app.payments.models import PaymentInvoice
-from app.payments.service import apply_paid_provider_invoice, create_or_resume_invoice, get_partner_payment
+from app.payments.schemas import normalize_buyer_email
+from app.payments.service import get_partner_payment, refresh_configured_invoice
 from app.support.models import SupportAttachment, SupportTicket
 from app.support.service import append_message, attachment_for, get_ticket, ticket_messages
 from app.telegram.actions import confirm_action
+from app.telegram.models import BotNotification
 from app.telegram.service import is_admin, new_action, notify, partner_for
-from app.telegram.ui import keyboard, show, status_label
+from app.telegram.ui import format_msk, home_keyboard, keyboard, show, status_label, transaction_label
 
 
 def actor(event) -> str:
@@ -37,6 +44,130 @@ async def ask_confirmation(event, db, kind: str, payload: dict, label: str) -> N
     await show(event, label, keyboard(("Подтвердить", f"confirm:{action.id}")))
 
 
+async def registration_documents(event, dialog) -> None:
+    settings = get_settings()
+    reset(dialog)
+    buttons = [("🤖 Заказать разработку бота", "dev:start")]
+    if is_admin(actor(event)):
+        buttons.append(("Администратор", "admin_menu"))
+    if not settings.terms_url or not settings.privacy_policy_url:
+        await show(
+            event,
+            "Добро пожаловать в Нейроныч!\n\n"
+            "Мы готовим документы для подключения партнёров. Приём заявок откроется, "
+            "когда здесь появятся условия и политика конфиденциальности. "
+            "Пожалуйста, загляните позже — команда /start обновит этот экран.",
+            keyboard(*buttons, back=None),
+        )
+        return
+    dialog.state, dialog.data = "consent", {"legal_version": settings.legal_document_version}
+    await show(
+        event,
+        "Добро пожаловать в Нейроныч! 👋\n\n"
+        "Здесь можно подключить API нейросетей к вашему проекту, управлять ключами, "
+        "пополнять баланс и обращаться в поддержку.\n\n"
+        "Перед подачей заявки, пожалуйста, откройте и прочитайте оба документа: "
+        "условия использования и политику конфиденциальности. "
+        f"Версия документов: {settings.legal_document_version}.\n\n"
+        "Нажимая «Принимаю оба документа», вы подтверждаете согласие с этой версией. "
+        "Затем попросим название компании и краткое описание проекта — это два шага анкеты. "
+        "После второго шага кабинет активируется автоматически.",
+        keyboard(
+            ("Условия использования", settings.terms_url),
+            ("Политика конфиденциальности", settings.privacy_policy_url),
+            ("Принимаю оба документа", "accept_legal"),
+            *buttons, back=None,
+        ),
+    )
+
+
+async def activate_application_and_issue_key(db, application: PartnerApplication):
+    # Savepoint rollback expires ORM attributes; keep a scalar for safe alerts.
+    application_id = application.id
+    try:
+        # Pool assignment, partner activation, and internal key creation are
+        # one savepoint. A handled provisioning failure must roll the pool row
+        # back to available before the durable admin notification is written.
+        async with db.begin_nested():
+            partner = await auto_activate_application(application_id, db)
+            api_key = await create_partner_api_key(
+                partner.id,
+                ApiKeyCreate(name="Автоматический ключ"),
+                db,
+            )
+    except HTTPException as exc:
+        if str(exc.detail) not in {
+            "provider_key_pool_empty",
+            "provider_key_pool_unavailable",
+            "provider_key_pool_configuration_invalid",
+            "provider_key_pool_duplicate",
+            "provider_credentials_encryption_not_configured",
+            "provider_key_invalid",
+            "provider_key_mode_unsupported",
+            "provider_key_registration_budget_exhausted",
+            "existing_partner_requires_manual_provider_credential",
+        }:
+            raise
+        existing_partner = str(exc.detail) == "existing_partner_requires_manual_provider_credential"
+        budget_exhausted = str(exc.detail) == "provider_key_registration_budget_exhausted"
+        blocker_keys = {
+            f"argolink-key-pool-depleted:{application_id}",
+            f"argolink-key-registration-budget:{application_id}",
+            f"registration-invite-required:{application_id}",
+            f"existing-partner-key-blocked:{application_id}",
+        }
+        current_blocker = (
+            f"existing-partner-key-blocked:{application_id}"
+            if existing_partner
+            else (
+                f"argolink-key-registration-budget:{application_id}"
+                if budget_exhausted
+                else f"argolink-key-pool-depleted:{application_id}"
+            )
+        )
+        await db.execute(
+            delete(BotNotification).where(
+                BotNotification.dedupe_key.in_(blocker_keys - {current_blocker}),
+                BotNotification.sent_at.is_(None),
+            )
+        )
+        await notify(
+            db,
+            get_settings().admin_telegram_id,
+            (
+                f"Заявка {application_id} относится к существующему партнёру; автоматическая выдача ключа запрещена."
+                if existing_partner
+                else (
+                    f"Новая заявка {application_id} ожидает: достигнут глобальный лимит автоматических регистраций."
+                    if budget_exhausted
+                    else f"Новая заявка {application_id} ожидает: настроенный маршрут регистрации недоступен."
+                )
+            ),
+            current_blocker,
+        )
+        return "existing_partner" if existing_partner else "budget" if budget_exhausted else None
+    await db.execute(
+        delete(BotNotification).where(
+            BotNotification.dedupe_key.in_(
+                (
+                    f"argolink-key-pool-depleted:{application_id}",
+                    f"argolink-key-registration-budget:{application_id}",
+                    f"registration-invite-required:{application_id}",
+                    f"existing-partner-key-blocked:{application_id}",
+                )
+            ),
+            BotNotification.sent_at.is_(None),
+        )
+    )
+    await notify(
+        db,
+        get_settings().admin_telegram_id,
+        f"Новый партнёр подключён автоматически: {partner.id}, заявка {application_id}.",
+        f"application-auto-approved:{application_id}",
+    )
+    return partner, api_key
+
+
 async def home(event, db, dialog) -> None:
     if dialog.state == "admin_application_key":
         from app.telegram.admin_applications import cancel_approvals
@@ -45,18 +176,16 @@ async def home(event, db, dialog) -> None:
     reset(dialog)
     partner = await partner_for(db, actor(event))
     if partner:
-        buttons = [
-            ("Бесплатные видеотесты", "trials"),
-            ("Документы", "legal_documents"),
-            ("Баланс и пополнение", "balance"),
-            ("API-ключи", "api_keys:0"),
-            ("История и поиск", "history:0"),
-            ("Поддержка", "support"),
-            ("Документация и аккаунт", "settings"),
-        ]
-        if is_admin(actor(event)):
-            buttons.append(("Администратор", "admin_menu"))
-        await show(event, f"Кабинет\nБаланс: {partner.balance_rub:.2f} ₽", keyboard(*buttons, back=None))
+        await show(
+            event,
+            f"Рады видеть вас в Нейроныче! 👋\n"
+            f"Баланс: {partner.balance_rub:.2f} ₽\n\n"
+            "Что хотите сделать?\n"
+            "🎬 Попробовать генерацию видео бесплатно.\n"
+            "🤖 Заказать бота для автоматизации или работы с AI.\n\n"
+            "Все остальные разделы — на кнопках ниже. /start — главное меню.",
+            home_keyboard(admin=is_admin(actor(event))),
+        )
     else:
         pending = (
             (
@@ -69,15 +198,46 @@ async def home(event, db, dialog) -> None:
             .scalars()
             .first()
         )
-        buttons = [("Подать заявку", "register")]
-        if is_admin(actor(event)):
-            buttons.append(("Администратор", "admin_menu"))
+        if not pending:
+            await registration_documents(event, dialog)
+            return
+        result = await activate_application_and_issue_key(db, pending)
+        if result == "existing_partner":
+            await db.commit()
+            await show(
+                event,
+                "Существующий аккаунт не изменён и новый ключ ему не выдавался. "
+                "Администратор уведомлён и проверит доступ вручную.",
+                keyboard(back=None),
+            )
+            return
+        if result == "budget":
+            await db.commit()
+            await show(
+                event,
+                "Заявка сохранена: безопасный лимит автоматических регистраций временно исчерпан. "
+                "Администратор уведомлён. Откройте /start позже — повторная заявка не нужна.",
+                keyboard(back=None),
+            )
+            return
+        if result is None:
+            await db.commit()
+            await show(
+                event,
+                "Заявка сохранена. Подключение временно недоступно, администратор уже уведомлён. "
+                "Откройте /start позже — повторная заявка не нужна.",
+                keyboard(back=None),
+            )
+            return
+        _, api_key = result
+        await db.commit()
         await show(
             event,
-            "Заявка рассматривается. Сообщим о решении здесь."
-            if pending
-            else "Для доступа к API подайте заявку на подключение.",
-            keyboard(*buttons, back=None),
+            "Готово — ранее поданная заявка активирована автоматически.\n\n"
+            "Сохраните API-ключ сейчас: повторно он не показывается.\n\n"
+            f"{api_key.api_key}\n\n"
+            "Не передавайте ключ третьим лицам.",
+            keyboard(("Открыть кабинет", "main_menu"), back=None),
         )
 
 
@@ -94,32 +254,29 @@ async def handle_callback(event, db, dialog) -> None:
     if data == "main_menu":
         await home(event, db, dialog)
         return
+    if data.startswith("dev:"):
+        from app.telegram.development import handle_callback as development_callback
+
+        await development_callback(event, db, dialog, data)
+        return
     if data.startswith("confirm:"):
         reset(dialog)
         await confirm_action(event, db, user, str(UUID(data.split(":", 1)[1])))
         return
     if data == "register":
-        settings = get_settings()
-        if not settings.terms_url or not settings.privacy_policy_url:
-            await show(event, "Приём заявок ещё не открыт: документы подключения готовятся.")
-            return
-        dialog.state = "consent"
-        dialog.data = {"legal_version": settings.legal_document_version}
-        await show(
-            event,
-            "Ознакомьтесь с условиями и политикой. Нажимая «Принимаю», вы подтверждаете согласие с обоими документами.",
-            keyboard(
-                ("Условия", settings.terms_url),
-                ("Политика конфиденциальности", settings.privacy_policy_url),
-                ("Принимаю", "accept_legal"),
-            ),
-        )
+        await home(event, db, dialog)
         return
     if data == "accept_legal":
         if dialog.state != "consent" or dialog.data.get("legal_version") != get_settings().legal_document_version:
             raise HTTPException(409, "consent_required")
         dialog.state = "register_company"
-        await show(event, "Укажите название компании (2–255 символов).")
+        await show(
+            event,
+            "Спасибо! Переходим к заявке на подключение.\n\n"
+            "Шаг 1 из 2 — название компании.\n"
+            "Отправьте его одним сообщением, от 2 до 255 символов. Например: «Студия Север».\n\n"
+            "Чтобы начать заново или вернуться к документам, нажмите «Назад» или отправьте /cancel.",
+        )
         return
     if data.startswith("admin_"):
         await admin_callback(event, db, dialog, data)
@@ -127,6 +284,23 @@ async def handle_callback(event, db, dialog) -> None:
     partner = await partner_for(db, user)
     if not partner:
         raise HTTPException(403, "account_unavailable")
+    if data == "more_menu":
+        await show(
+            event,
+            "⚙️ Дополнительные разделы\n\nДокументы, ваши заявки и настройки аккаунта.",
+            keyboard(
+                ("🤖 Мои заявки на разработку", "dev:my"),
+                ("📄 Юридические документы", "legal_documents"),
+                ("👤 Настройки аккаунта", "settings"),
+                ("📚 Документация API", "docs"),
+            ),
+        )
+        return
+    if data == "referrals":
+        from app.referrals.telegram import show_program
+
+        await show_program(event, db, partner)
+        return
     if data in {"legal_documents", "legal_accept_current"}:
         from app.telegram.legal import accept_current
 
@@ -143,10 +317,14 @@ async def handle_callback(event, db, dialog) -> None:
             dialog.state, dialog.data = "legal_review", {"version": settings.legal_document_version}
             await show(
                 event,
-                f"Условия и политика, версия {settings.legal_document_version}.",
+                "Документы вашего подключения\n\n"
+                "Здесь можно перечитать условия использования и политику конфиденциальности. "
+                f"Текущая версия: {settings.legal_document_version}.\n\n"
+                "Откройте оба документа по кнопкам ниже. Если вы согласны с текущей версией, "
+                "нажмите «Принимаю оба документа» — мы сохраним ваше подтверждение.",
                 keyboard(
                     ("Условия", settings.terms_url),
-                    ("Политика", settings.privacy_policy_url),
+                    ("Политика конфиденциальности", settings.privacy_policy_url),
                     ("Принимаю оба документа", "legal_accept_current"),
                 ),
             )
@@ -164,8 +342,11 @@ async def handle_callback(event, db, dialog) -> None:
         buttons = [(m.name, f"trial_model:{m.id}") for m in models] if remaining else []
         await show(
             event,
-            f"Осталось бесплатных запусков: {remaining} из 2. "
-            "Доступны все параметры включённых видеомоделей. Повторная регистрация не восстанавливает тесты.",
+            f"Попробуйте генерацию видео 🎬\nОсталось бесплатных запусков: {remaining} из 2.\n\n"
+            "Выберите модель ниже, опишите видео и подтвердите запуск. Стоимость для вас — 0 ₽. "
+            "Поддерживаются все параметры включённых видеомоделей, в том числе референсы через JSON.\n\n"
+            "Принятый запуск расходует попытку, даже если генерация завершилась ошибкой. "
+            "Повторная регистрация не восстанавливает тесты. Результат придёт в этот чат.",
             keyboard(*buttons),
         )
     elif data.startswith("trial_model:"):
@@ -177,21 +358,83 @@ async def handle_callback(event, db, dialog) -> None:
         dialog.state, dialog.data = "trial_prompt", {"model": model.slug}
         await show(
             event,
-            f"Модель: {model.name}. Отправьте описание видео. "
-            "Для любых настроек и референсов отправьте JSON запроса videos/generations "
-            "текстом или файлом .json до 1 МБ. Поля передаются без урезания; model уже выбран.",
+            f"Вы выбрали {model.name}.\n\n"
+            "Отправьте описание будущего видео: что происходит в кадре, какой нужен стиль, свет и движение камеры. "
+            "Перед запуском попросим подтвердить запрос.\n\n"
+            "Если нужны дополнительные настройки или референсы, отправьте полный JSON запроса "
+            "videos/generations текстом или файлом .json до 1 МБ. Параметры модели сохраняются; model уже выбран. "
+            "Чтобы выбрать другую модель, вернитесь в меню.",
         )
     elif data == "balance":
         reset(dialog)
+        lava_top_enabled = get_settings().payment_provider == "lava_top"
+        payment_method = "СБП через Lava.top" if lava_top_enabled else "Crypto Pay с оплатой в USDT или TON"
+        balance_buttons = [("Пополнить", "topup"), ("Мои счета", "payments:0")]
+        if lava_top_enabled:
+            balance_buttons.append(("Изменить email", "payment_email"))
+        lava_fee_text = (
+            "Для вас надбавка Lava.top отключена. "
+            if lava_top_enabled and partner.lava_top_surcharge_exempt
+            else (
+                f"Для Lava.top сумма к оплате включает {get_settings().lava_top_surcharge_rate * 100:g}%, "
+                "на баланс зачисляется введённая сумма. "
+                if lava_top_enabled else ""
+            )
+        )
         await show(
             event,
-            f"Баланс: {partner.balance_rub:.2f} ₽\nПополнение: от 1 000 ₽, USDT или TON. "
-            "Рубли зачисляются автоматически после подтверждения оплаты Crypto Pay.",
-            keyboard(("Пополнить", "topup"), ("Мои счета", "payments:0")),
+            f"Баланс: {partner.balance_rub:.2f} ₽\n"
+            + (
+                f"Кредитный лимит: {partner.credit_limit_rub:.2f} ₽\n"
+                f"Порог для новых запросов: −{partner.credit_limit_rub:.2f} ₽\n"
+                if partner.credit_limit_rub else ""
+            )
+            + f"Доступный баланс: {partner.available_balance_rub:.2f} ₽\n\n"
+            + (
+                f"Email для чеков: {partner.payment_email}\n\n"
+                if lava_top_enabled and partner.payment_email
+                else ""
+            )
+            + "Для пополнения нажмите «Пополнить» и укажите сумму от 1 000 ₽. "
+            + f"После подтверждения создадим счёт: {payment_method}. "
+            + lava_fee_text
+            + "Рубли зачислятся автоматически после подтверждения платежа.\n\n"
+            + "В разделе «Мои счета» доступны ссылки на оплату и текущие статусы. "
+            + "Если вы уже оплатили счёт, откройте его и нажмите «Обновить».",
+            keyboard(*balance_buttons),
         )
     elif data == "topup":
-        dialog.state, dialog.data = "topup", {}
-        await show(event, "Введите целую сумму в рублях, от 1 000 ₽.")
+        if get_settings().payment_provider == "lava_top":
+            if partner.payment_email:
+                dialog.state, dialog.data = "topup", {"buyer_email": partner.payment_email}
+                await show(
+                    event,
+                    f"На какую сумму пополнить баланс?\n\nEmail для чека: {partner.payment_email}.\n"
+                    "Введите целую сумму в рублях, от 1 000 ₽, без пробелов и знака валюты. Например: 3000.",
+                    keyboard(("Изменить email", "payment_email")),
+                )
+            else:
+                dialog.state, dialog.data = "topup_email", {}
+                await show(
+                    event,
+                    "Укажите email для чека и оплаты через СБП. Мы сохраним его для следующих пополнений.\n\n"
+                    "На следующем шаге попросим сумму. Отменить ввод можно командой /cancel.",
+                )
+        else:
+            dialog.state, dialog.data = "topup", {}
+            await show(
+                event, "На какую сумму пополнить баланс?\n\n"
+                "Введите целую сумму в рублях, от 1 000 ₽, без пробелов и знака валюты. Например: 3000. "
+                "На следующем шаге покажем сумму для подтверждения перед созданием счёта. "
+                "Отменить ввод можно командой /cancel.",
+            )
+    elif data == "payment_email":
+        dialog.state, dialog.data = "payment_email", {}
+        await show(
+            event,
+            "Отправьте новый email для чеков и оплаты через СБП. Он будет сохранён для следующих пополнений.\n\n"
+            "Отменить изменение можно командой /cancel.",
+        )
     elif data.startswith("payments:"):
         page = page_number(data)
         rows = (
@@ -209,29 +452,37 @@ async def handle_callback(event, db, dialog) -> None:
         )
         buttons = [(f"{r.requested_rub:.2f} ₽ · {status_label(r.status)}", f"payment:{r.id}") for r in rows[:4]]
         navigation(buttons, "payments", page, len(rows) > 4)
-        await show(event, "Ваши счета" if rows else "Счетов пока нет.", keyboard(*buttons))
+        await show(
+            event,
+            "Ваши счета\n\nВыберите счёт, чтобы открыть ссылку на оплату, проверить статус или отменить его. "
+            "Новые счета находятся в начале списка."
+            if rows else "Счетов пока нет.\n\nКогда будете готовы, вернитесь в раздел баланса и нажмите «Пополнить». "
+            "Перед созданием счёта вы сможете проверить сумму.",
+            keyboard(*buttons),
+        )
     elif data.startswith("payment:"):
         payment = await get_partner_payment(db, payment_id=str(UUID(data.split(":")[1])), partner_id=partner.id)
-        if payment.status in {"creating", "creation_unknown"}:
-            payment = await create_or_resume_invoice(
-                db,
-                partner=partner,
-                requested_rub=int(payment.requested_rub),
-                idempotency_key=payment.idempotency_key,
-                client=get_crypto_pay_client(),
-            )
-        if payment.provider_invoice_id and payment.status in {"active", "expired", "creating"}:
-            provider = await get_crypto_pay_client().get_invoice(payment.provider_invoice_id)
-            if provider and provider.status == "paid":
-                payment = await apply_paid_provider_invoice(db, provider_invoice=provider)
+        payment = await refresh_configured_invoice(
+            db,
+            payment_id=payment.id,
+            partner=partner,
+            crypto_client=get_crypto_pay_client() if payment.provider == "crypto_pay" else None,
+        )
         buttons = [("Обновить", f"payment:{payment.id}")]
         if payment.status == "active":
             if payment.invoice_url:
                 buttons.append(("Оплатить", payment.invoice_url))
-            buttons.append(("Отменить счёт", f"payment_cancel:{payment.id}"))
+            if payment.provider == "crypto_pay":
+                buttons.append(("Отменить счёт", f"payment_cancel:{payment.id}"))
+        destination = "СБП через Lava.top" if payment.provider == "lava_top" else "Crypto Pay"
         await show(
             event,
-            f"Счёт {payment.id}\n{payment.requested_rub:.2f} ₽\n{status_label(payment.status)}",
+            f"Счёт {payment.id}\nСумма пополнения: {payment.requested_rub:.2f} ₽\n"
+            f"К оплате: {payment.amount_due_rub:.2f} ₽\n"
+            f"Статус: {status_label(payment.status)}\n\n"
+            "Кнопка «Обновить» проверяет текущее состояние счёта. "
+            f"Если оплата ещё доступна, ниже появится кнопка перехода в {destination}. "
+            "При обращении в поддержку можно указать номер этого счёта.",
             keyboard(*buttons),
         )
     elif data.startswith("payment_cancel:"):
@@ -245,37 +496,32 @@ async def handle_callback(event, db, dialog) -> None:
         )
     elif data.startswith("history:"):
         page = page_number(data)
-        rows = (
-            (
-                await db.execute(
-                    select(LedgerEntry)
-                    .where(LedgerEntry.partner_id == partner.id)
-                    .order_by(LedgerEntry.created_at.desc())
-                    .offset(page * 8)
-                    .limit(9)
-                )
+        rows = await partner_transactions(db, partner.id, page=page)
+        lines = []
+        for row in rows[:8]:
+            model = f" · {row.model_slug}" if row.model_slug else ""
+            identifier = (
+                f"Generation UUID: {row.generation_id}" if row.generation_id else f"Операция UUID: {row.id}"
             )
-            .scalars()
-            .all()
-        )
-        labels = {
-            "generation_reserve": "Резерв",
-            "generation_charge": "Генерация",
-            "payment_credit": "Пополнение",
-            "generation_refund": "Возврат резерва",
-        }
-        lines = [
-            f"{r.created_at:%d.%m %H:%M} · {labels.get(r.operation_type, 'Операция')} · {r.amount_rub:+.2f} ₽\n"
-            f"UUID записи: {r.id}"
-            + (f"\nUUID операции: {r.generation_id}" if r.generation_id else "")
-            for r in rows[:8]
-        ]
+            lines.append(
+                f"{format_msk(row.created_at, '%d.%m %H:%M')} · {transaction_label(row.operation_type)}{model} · "
+                f"{row.amount_rub:+.2f} ₽\n{identifier}"
+            )
         buttons = [("Поиск по UUID", "search_prompt")]
         navigation(buttons, "history", page, len(rows) > 8)
-        await show(event, "История\n\n" + ("\n".join(lines) or "Операций пока нет."), keyboard(*buttons))
+        await show(
+            event, "История операций\n\n"
+            "Здесь показаны пополнения, фактические списания и возвраты платежей. "
+            "Для проверки генерации или счёта выберите «Поиск по UUID».\n\n"
+            + ("\n".join(lines) or "Операций пока нет. После первого пополнения или запуска они появятся здесь."),
+            keyboard(*buttons),
+        )
     elif data == "search_prompt":
         dialog.state, dialog.data = "search", {}
-        await show(event, "Отправьте UUID генерации или платежа.")
+        await show(event, "Давайте найдём нужную операцию.\n\n"
+                   "Отправьте UUID генерации или платежа одним сообщением. "
+                   "Его можно скопировать из ответа API или карточки счёта. "
+                   "Покажем статус и сумму операции вашего аккаунта.")
     elif data.startswith("api_keys:"):
         reset(dialog)
         page = page_number(data)
@@ -295,10 +541,19 @@ async def handle_callback(event, db, dialog) -> None:
         buttons = [(f"{r.name[:40]} · {r.key_prefix}…", f"key:{r.id}") for r in rows[:4]]
         buttons.append(("Создать ключ", "key_create"))
         navigation(buttons, "api_keys", page, len(rows) > 4)
-        await show(event, "Действующие API-ключи" if rows else "Действующих ключей пока нет.", keyboard(*buttons))
+        await show(
+            event,
+            ("Ваши действующие API-ключи" if rows else "Действующих ключей пока нет.")
+            + "\n\nСоздайте отдельный ключ для каждого приложения, чтобы удобно управлять доступом. "
+            "В карточке ключа можно настроить уведомления о генерациях или отозвать доступ. "
+            "Полный новый ключ показывается при создании — сохраните его в защищённом хранилище.",
+            keyboard(*buttons),
+        )
     elif data == "key_create":
         dialog.state, dialog.data = "key_name", {}
-        await show(event, "Введите название ключа (2–120 символов).")
+        await show(event, "Как назовём новый API-ключ?\n\n"
+                   "Введите понятное вам название от 2 до 120 символов, например «Сайт — продакшен». "
+                   "Это поможет отличать приложения в списке. Затем попросим подтвердить создание.")
     elif data.startswith(("key:", "key_revoke:", "key_webhook:")):
         key = await db.get(ApiKey, str(UUID(data.split(":")[1])))
         if not key or key.partner_id != partner.id or not key.is_active:
@@ -315,7 +570,11 @@ async def handle_callback(event, db, dialog) -> None:
             dialog.state, dialog.data = "webhook", {"key_id": key.id}
             await show(
                 event,
-                "Отправьте публичный HTTPS-адрес webhook или «выключить». Секрет подписи будет создан автоматически.",
+                "Настроим уведомления для вашего приложения.\n\n"
+                "Отправьте публичный HTTPS-адрес, принимающий POST-запросы о состоянии генераций. "
+                "Секрет для проверки подписи создадим автоматически и покажем после сохранения. "
+                "Формат уведомлений описан в документации API.\n\n"
+                "Чтобы отключить отправку, напишите «выключить». Для отмены ввода — /cancel.",
             )
         else:
             await show(
@@ -324,9 +583,18 @@ async def handle_callback(event, db, dialog) -> None:
                 keyboard(("Webhook", f"key_webhook:{key.id}"), ("Отозвать", f"key_revoke:{key.id}"), back="api_keys:0"),
             )
     elif data == "settings":
-        await show(event, "Документация и аккаунт", keyboard(("Документация", "docs"), ("Удалить аккаунт", "delete")))
+        await show(event, "Документация и аккаунт\n\n"
+                   "В руководстве API описаны подключение, доступные запросы и получение результатов. "
+                   "Если нужна помощь с интеграцией, вернитесь в меню и откройте поддержку.\n\n"
+                   "Удаление аккаунта — отдельное действие с подтверждением. "
+                   "Перед ним покажем последствия для ключей, баланса и выполняющихся задач.",
+                   keyboard(("Документация", "docs"), ("Удалить аккаунт", "delete")))
     elif data == "docs":
-        await show(event, get_settings().public_api_base_url.rstrip("/") + "/guide")
+        await show(event, "Руководство по API Нейроныча\n\n"
+                   "Начните с авторизации и примеров запросов, затем выберите нужную модель. "
+                   "Для доступа понадобится API-ключ из соответствующего раздела кабинета.\n\n"
+                   + get_settings().public_api_base_url.rstrip("/") + "/guide",
+                   keyboard(("Открыть руководство", get_settings().public_api_base_url.rstrip("/") + "/guide")))
     elif data == "delete":
         await ask_confirmation(
             event,
@@ -376,7 +644,11 @@ async def support_callback(event, db, dialog, data: str, partner=None) -> None:
             buttons.append(("Новое обращение", "support_new"))
         navigation(buttons, "admin_support_page" if admin else "support_page", page, len(rows) > 4)
         reset(dialog)
-        await show(event, "Обращения в поддержку" if rows else "Обращений пока нет.", keyboard(*buttons))
+        await show(event, ("Обращения в поддержку" if rows else "Обращений пока нет.")
+                   + "\n\nПоможем разобраться с подключением, генерациями и оплатой. "
+                   "Откройте существующее обращение или создайте новое. "
+                   "Для быстрого разбора укажите номер генерации или счёта и что вы ожидали получить. "
+                   "Пожалуйста, не отправляйте API-ключи и другие секреты.", keyboard(*buttons))
     elif data == "support_new":
         dialog.state, dialog.data = "support_subject", {}
         await show(
@@ -434,7 +706,11 @@ async def support_callback(event, db, dialog, data: str, partner=None) -> None:
 
 
 async def admin_callback(event, db, dialog, data: str) -> None:
-    if data == "admin_ops":
+    if data.startswith("admin_dev"):
+        from app.telegram.development import admin_callback as development_admin_callback
+
+        await development_admin_callback(event, db, dialog, data)
+    elif data == "admin_ops":
         from app.telegram.admin_forms import menu
 
         reset(dialog)
@@ -480,14 +756,30 @@ async def admin_callback(event, db, dialog, data: str) -> None:
             "Администрирование",
             keyboard(
                 ("Заявки", "admin_apps:0"),
+                ("🤖 Заявки на разработку", "admin_dev:0"),
                 ("Платежи", "admin_payments:0"),
                 ("Казначейство", "admin_stw"),
                 ("Цены, возвраты и сверки", "admin_ops"),
+                ("InfAI: модели и цены", "admin_infai"),
                 ("Поддержка", "admin_support"),
                 ("Партнёры", "admin_partners:0"),
+                ("Ключи ArgoLink для регистраций", "admin_argolink_pool"),
                 ("Состояние", "admin_health"),
             ),
         )
+    elif data == "admin_argolink_pool":
+        from app.telegram.argolink_key_pool import show_pool
+
+        await show_pool(event, db, dialog)
+    elif data == "admin_argolink_pool_add":
+        from app.telegram.argolink_key_pool import prompt_add
+
+        await prompt_add(event, dialog)
+    elif data == "admin_infai":
+        from app.telegram.infai import overview
+
+        reset(dialog)
+        await overview(event, db)
     elif data.startswith("admin_apps:"):
         page = page_number(data)
         rows = (
@@ -594,15 +886,34 @@ async def admin_callback(event, db, dialog, data: str) -> None:
             keyboard(("Курс RUB/USDT", "admin_fx"), ("Заглушить инцидент", "admin_mute"), back="admin_menu"),
         )
     elif data == "admin_fx":
-        from app.billing.fx import current_fx
+        from app.billing.fx import current_fx, fx_policy
 
         fx = await current_fx(db)
-        dialog.state, dialog.data = "admin_fx", {}
+        policy = await fx_policy(db)
+        automatic = policy["automatic_enabled"]
+        mode = "автоматический" if automatic else "ручной"
+        buttons = [("Ручной режим / задать курс", "admin_fx_manual")]
+        if not automatic:
+            buttons.insert(0, ("Включить авто", "admin_fx_auto"))
         await show(
             event,
             f"Курс: {fx['rate']} ₽/USDT. Источник: {fx['source']}.\n"
-            "Введите ручной fallback-курс или «выключить». Автоматический курс имеет приоритет.",
+            f"Режим: {mode}.\n\n"
+            "Авто запрашивает Crypto Pay только при создании нового счёта. "
+            "Все остальные операции используют сохранённый курс.",
+            keyboard(*buttons, back="admin_stw"),
         )
+    elif data == "admin_fx_auto":
+        await ask_confirmation(
+            event,
+            db,
+            "admin_fx",
+            {"automatic_enabled": True},
+            "Включить автоматический курс? Новый курс будет запрашиваться только при создании нового счёта.",
+        )
+    elif data == "admin_fx_manual":
+        dialog.state, dialog.data = "admin_fx_manual", {}
+        await show(event, "Введите ручной курс RUB/USDT, например 95.50.", keyboard(back="admin_fx"))
     elif data == "admin_mute":
         from app.billing.models import FinancialIncident
 
@@ -657,7 +968,17 @@ async def admin_callback(event, db, dialog, data: str) -> None:
 
 async def handle_message(event, db, dialog) -> None:
     value = (event.text or "").strip()
-    if value.split(" ", 1)[0].split("@", 1)[0] in {"/start", "/cancel"}:
+    command = value.split(" ", 1)[0].split("@", 1)[0]
+    if command == "/start":
+        parts = value.split(maxsplit=1)
+        parameter = parts[1] if len(parts) == 2 else ""
+        code = parameter[4:] if parameter.startswith("ref_") else None
+        from app.referrals.service import bind_referral
+
+        await bind_referral(db, referred_telegram_id=actor(event), code=code)
+        await home(event, db, dialog)
+        return
+    if command == "/cancel":
         await home(event, db, dialog)
         return
     user = actor(event)
@@ -665,12 +986,36 @@ async def handle_message(event, db, dialog) -> None:
     if state.startswith("admin_") and not is_admin(user):
         reset(dialog)
         raise HTTPException(403, "admin_required")
+    if state == "admin_argolink_pool_add":
+        from app.telegram.argolink_key_pool import accept_keys
+
+        await accept_keys(event, db, dialog, value)
+        return
+    if state == "development_intake":
+        from app.telegram.development import handle_message as development_message
+
+        await development_message(event, db, dialog, value)
+        return
+    if state in {"register_company", "register_project"}:
+        settings = get_settings()
+        if (dialog.data.get("legal_version") != settings.legal_document_version
+                or not settings.terms_url or not settings.privacy_policy_url):
+            await registration_documents(event, dialog)
+            return
     if state == "register_company":
         if not 2 <= len(value) <= 255:
             raise ValueError("company length")
         dialog.data = {**dialog.data, "company": value}
         dialog.state = "register_project"
-        await show(event, "Укажите название и назначение проекта (2–255 символов).")
+        await show(
+            event,
+            "Отлично, название компании записано.\n\n"
+            "Шаг 2 из 2 — ваш проект.\n"
+            "Одним сообщением укажите название и кратко расскажите, для чего хотите использовать API "
+            "(от 2 до 255 символов). Например: «Север Видео — создание роликов для интернет-магазинов».\n\n"
+            "После этого сообщения сразу активируем кабинет. "
+            "Если хотите исправить первый шаг, отправьте /cancel и заполните анкету заново.",
+        )
         return
     if state == "register_project":
         if not 2 <= len(value) <= 255:
@@ -687,15 +1032,45 @@ async def handle_message(event, db, dialog) -> None:
             ),
             db,
         )
-        await notify(
-            db,
-            get_settings().admin_telegram_id,
-            f"Новая заявка {app.id}. Откройте раздел «Заявки».",
-            f"application:{app.id}",
-        )
+        result = await activate_application_and_issue_key(db, app)
         reset(dialog)
+        if result == "existing_partner":
+            await db.commit()
+            await show(
+                event,
+                "Существующий аккаунт не изменён и новый ключ ему не выдавался. "
+                "Администратор уведомлён и проверит доступ вручную.",
+                keyboard(back=None),
+            )
+            return
+        if result == "budget":
+            await db.commit()
+            await show(
+                event,
+                "Заявка сохранена: безопасный лимит автоматических регистраций временно исчерпан. "
+                "Администратор уведомлён. Откройте /start позже — повторная заявка не нужна.",
+                keyboard(back=None),
+            )
+            return
+        if result is None:
+            await db.commit()
+            await show(
+                event,
+                "Заявка сохранена. Подключение временно недоступно, администратор уже уведомлён. "
+                "Откройте /start позже — повторная заявка не нужна.",
+                keyboard(back=None),
+            )
+            return
+        _, api_key = result
         await db.commit()
-        await show(event, f"Заявка {app.id} принята. Решение придёт в этот чат.")
+        await show(
+            event,
+            "Готово — кабинет активирован автоматически.\n\n"
+            "Сохраните API-ключ сейчас: повторно он не показывается.\n\n"
+            f"{api_key.api_key}\n\n"
+            "Не передавайте ключ третьим лицам. Все функции уже доступны в кабинете.",
+            keyboard(("Открыть кабинет", "main_menu"), back=None),
+        )
         return
     partner = await partner_for(db, user)
     if not partner and not state.startswith("admin_"):
@@ -705,6 +1080,10 @@ async def handle_message(event, db, dialog) -> None:
         from app.telegram.admin_applications import receive_key
 
         await receive_key(event, db, dialog, value)
+    elif state in {"admin_development_quote_price", "admin_development_quote_email"}:
+        from app.telegram.development import admin_quote_message
+
+        await admin_quote_message(event, db, dialog, value)
     elif state == "admin_partner_pick":
         from app.telegram.admin_partners import search_partners
 
@@ -754,7 +1133,11 @@ async def handle_message(event, db, dialog) -> None:
         if row:
             from app.telegram.trials import download_link
 
-            charge = row.actual_charge_rub if row.actual_charge_rub is not None else row.partner_price_rub
+            charge = await final_generation_charge(db, row)
+            charge_text = (
+                f"Списано: {charge:.2f} ₽" if charge is not None
+                else "Фактического списания пока нет."
+            )
             result = (
                 "\n" + download_link(row)
                 if row.status == "completed" and (row.request_payload or {}).get("trial_telegram_id")
@@ -762,7 +1145,7 @@ async def handle_message(event, db, dialog) -> None:
             )
             await show(
                 event,
-                f"Генерация {row.id}\n{status_label(row.status)}\nСумма: {charge:.2f} ₽{result}",
+                f"Генерация {row.id}\n{status_label(row.status)}\n{charge_text}{result}",
             )
         else:
             payment = (
@@ -778,16 +1161,51 @@ async def handle_message(event, db, dialog) -> None:
                 if payment
                 else "В вашем аккаунте такой операции нет.",
             )
+    elif state in {"topup_email", "payment_email"}:
+        payment_email = normalize_buyer_email(value)
+        partner.payment_email = payment_email
+        if state == "topup_email":
+            dialog.state, dialog.data = "topup", {"buyer_email": payment_email}
+            await show(
+                event,
+                "Email сохранён. На какую сумму пополнить баланс?\n\n"
+                "Введите целую сумму в рублях, от 1 000 ₽, без пробелов и знака валюты. Например: 3000.",
+            )
+        else:
+            reset(dialog)
+            await show(
+                event,
+                f"Email для чеков изменён: {payment_email}",
+                keyboard(("Пополнить", "topup"), back="balance"),
+            )
     elif state == "topup":
         if not value.isascii() or not value.isdigit() or not 1000 <= int(value) <= 9999999999999999:
             raise ValueError("amount")
+        buyer_email = dialog.data.get("buyer_email")
+        amount = int(value)
         reset(dialog)
+        if get_settings().payment_provider == "lava_top":
+            from app.payments.lava_top import lava_top_checkout_amount
+
+            due = lava_top_checkout_amount(amount, surcharge_exempt=partner.lava_top_surcharge_exempt)
+            explanation = (
+                "без дополнительной надбавки Lava.top."
+                if partner.lava_top_surcharge_exempt
+                else f"{get_settings().lava_top_surcharge_rate * 100:g}% включены в сумму оплаты."
+            )
+            confirmation = (
+                f"Создать счёт на {due:,.0f} ₽?\n"
+                f"На баланс зачислится {amount:,} ₽; {explanation}"
+            )
+        else:
+            confirmation = f"Создать счёт на {amount:,} ₽?"
         await ask_confirmation(
             event,
             db,
             "invoice_create",
-            {"partner_id": partner.id, "amount": value},
-            f"Создать счёт на {int(value):,} ₽? Срок оплаты — 1 час.",
+            {"partner_id": partner.id, "amount": value, "buyer_email": buyer_email},
+            confirmation
+            + (f"\nEmail для чека: {buyer_email}" if buyer_email else ""),
         )
     elif state == "key_name":
         if not 2 <= len(value) <= 120:
@@ -834,20 +1252,20 @@ async def handle_message(event, db, dialog) -> None:
             "Сообщение добавлено. Можно отправить ещё одно сообщение или файл.",
             keyboard(back="admin_support" if is_admin(user) else "support"),
         )
-    elif state == "admin_fx":
+    elif state in {"admin_fx", "admin_fx_manual"}:
         from decimal import Decimal
 
-        rate = None if value.lower() == "выключить" else Decimal(value.replace(",", "."))
-        if rate is not None and (not rate.is_finite() or not 0 < rate < Decimal("1000000000000")):
-            raise ValueError("invalid rate")
+        if state == "admin_fx" and value.lower() == "выключить":
+            payload = {"automatic_enabled": True}
+            prompt = "Оставить автоматический режим без ручного fallback-курса?"
+        else:
+            rate = Decimal(value.replace(",", "."))
+            if not rate.is_finite() or not 0 < rate < Decimal("1000000000000"):
+                raise ValueError("invalid rate")
+            payload = {"automatic_enabled": False, "rate": str(rate)}
+            prompt = f"Включить ручной курс {rate} ₽/USDT? Автоматические запросы курса будут отключены."
         reset(dialog)
-        await ask_confirmation(
-            event,
-            db,
-            "admin_fx",
-            {"rate": str(rate) if rate is not None else None},
-            f"Изменить резервный курс: {rate if rate is not None else 'выключен'}?",
-        )
+        await ask_confirmation(event, db, "admin_fx", payload, prompt)
     elif state == "admin_reject":
         if not 1 <= len(value) <= 2000:
             raise ValueError("reason")

@@ -14,6 +14,8 @@ class ProviderGenerationRequest:
     duration_seconds: int = 1
     aspect_ratio: str | None = None
     reference_images: tuple[str, ...] = ()
+    reference_videos: tuple[str, ...] = ()
+    reference_audios: tuple[str, ...] = ()
     start_image: str | None = None
     end_image: str | None = None
     native_body: dict[str, object] | None = None
@@ -34,6 +36,8 @@ class ProviderPollResult:
     usage: dict[str, object] | None = None
     error_code: str | None = None
     retryable_failure: bool = False
+    # Explicit task identity echoed by the provider, not merely our request URL.
+    task_identity_verified: bool = False
 
 
 @dataclass(frozen=True)

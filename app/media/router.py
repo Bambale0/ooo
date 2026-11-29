@@ -1,10 +1,16 @@
+import hmac
+import time
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import select
 
 from app.accounts.models import Partner
 from app.api.dependencies import DbSession, get_current_partner
+from app.infrastructure.config import get_settings
 from app.media.models import MediaAsset
+from app.media.service import result_download_signature
+from app.media.storage import get_media_storage
 from app.providers.base import ProviderAdapterError
 from app.providers.models import ProviderAttempt
 from app.providers.service import get_partner_provider_adapter
@@ -39,6 +45,39 @@ async def trial_content(generation_id: str, expires: int, token: str, request: R
     return response
 
 
+@router.get("/results/{generation_id}/{expires}/{token}", include_in_schema=False)
+async def result_content(generation_id: str, expires: int, token: str, request: Request, db: DbSession):
+    from app.generations.models import Generation
+
+    settings = get_settings()
+    now = int(time.time())
+    generation = await db.get(Generation, generation_id)
+    if (
+        generation is None
+        or generation.status != "completed"
+        or not now < expires <= now + settings.media_share_link_ttl_seconds + 60
+        or len(token) != 64
+        or not hmac.compare_digest(token, result_download_signature(generation.id, generation.partner_id, expires))
+    ):
+        raise HTTPException(404, "content_not_available")
+    partner = await db.get(Partner, generation.partner_id)
+    if partner is None or partner.status != "active":
+        raise HTTPException(404, "content_not_available")
+    asset = (
+        await db.execute(
+            select(MediaAsset).where(
+                MediaAsset.generation_id == generation.id,
+                MediaAsset.partner_id == partner.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if asset is None:
+        raise HTTPException(404, "content_not_available")
+    response = await read_media_content(asset.id, request, db, partner)
+    response.headers.update({"Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer"})
+    return response
+
+
 @router.get("/{asset_id}/content")
 async def read_media_content(
     asset_id: str,
@@ -49,6 +88,14 @@ async def read_media_content(
     asset = await db.get(MediaAsset, asset_id)
     if asset is None or asset.partner_id != partner.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="media_asset_not_found")
+    if asset.status == "stored" and asset.kind == "image" and asset.storage_key:
+        storage = get_media_storage()
+        if asset.storage_backend != get_settings().media_storage_backend:
+            raise HTTPException(503, "media_storage_unavailable")
+        path = await storage.local_path(asset.storage_key)
+        if path is not None:
+            return FileResponse(path, media_type=asset.content_type or "application/octet-stream")
+        raise HTTPException(503, "media_asset_missing")
     if asset.status != "provider_ready":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="media_asset_not_ready")
 

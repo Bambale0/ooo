@@ -72,6 +72,22 @@ DEPLOY_KNOWN_HOSTS, registry auth и CI для точного SHA; `latest` не
 Native requests: partner Bearer + Idempotency-Key. Guide: `/guide?lang=ru|en`,
 retail prices: `/prices`, schema: `/docs`.
 
+## Корреляция UUID
+
+Для любой генерации основной correlation ID - полный generation_id; в native API он же
+возвращается как request_id и используется как trace_id в structured logs.
+
+Партнёр может получить tenant-scoped цепочку собственных UUID через
+GET /api/v1/generations/{generation_id}/trace: partner/api-key/model, provider-attempt UUID,
+ledger/coverage UUID, media UUID и webhook event/delivery UUID. Provider-specific credential/task/raw
+error/upstream identifiers партнёру не раскрываются.
+
+Admin может получить расширенную цепочку через
+GET /api/v1/generations/admin/{generation_id}/trace; там дополнительно доступны credential ID,
+provider task ID и allowlisted upstream request UUID. По generation_id следует искать structured
+events generation_reserved, native_inference_*, generation_dispatched, generation_polled,
+webhook_delivery_started и webhook_delivery_finished. UUID пишутся полностью, без сокращения.
+
 ## Неопределённая отправка
 
 `GET /api/v1/providers/reconciliation` показывает неопределённые submit intents.
@@ -222,10 +238,6 @@ are excluded. The public API/error envelope and no-blind-replay billing semantic
 are unchanged. These diagnostics do not remove an upstream timeout or prove whether
 an uncertain image was accepted. Do not resubmit it with a new key without reconciliation.
 
-## Full operation UUIDs in Telegram history (2026-10-02)
+## Full UUIDs in Telegram payment queue
 
-Administrator partner-generation/payment lists and the paid-invoice queue display the complete persisted UUID. The invoice UUID is included in the message body as well as its button, so a narrow button display cannot hide the identifier. Administrator ledger and partner History show `UUID записи` (ledger record ID) and `UUID операции` (the linked generation/payment operation ID when present). Neither identifier is shortened.
-
-For generation investigation copy `UUID операции` into the existing partner `История и поиск -> Поиск по UUID`, or use the existing authenticated `GET /api/v1/generations/{id}`. Search the administrator JSON logs for that exact `generation_id`; native diagnostics already include full `generation_id` and `attempt_id`. A ledger record UUID identifies the financial journal entry and is not itself a generation UUID. Ownership checks and pagination are unchanged. No new credentials or upstream details are exposed to partners.
-
-This UI release does not add an all-HTTP correlation layer or change provider submission, retries, billing or result storage. Existing request IDs remain unchanged; errors before generation admission may still have no generation UUID.
+The administrator's paid-invoice queue shows the complete payment UUID in the message body, not only the action button. Existing admin generation/payment/ledger screens already show their full IDs. Partner transaction history retains its finalized-transaction projection, not the internal reserve journal. No accounting or identifier changes.

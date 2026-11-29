@@ -24,6 +24,8 @@ _client: httpx.AsyncClient | None = None
 class PreparedWebhookDelivery:
     event_id: str
     delivery_id: str
+    generation_id: str
+    partner_id: str
     attempt: int
     webhook_url: str
     webhook_secret_encrypted: str | None
@@ -37,10 +39,19 @@ class WebhookDeliveryOutcome:
     error: str | None = None
 
 
-async def ensure_terminal_webhook_event(db: AsyncSession, generation: Generation) -> WebhookEvent | None:
-    from app.providers.circuit import observe
+async def ensure_terminal_webhook_event(
+    db: AsyncSession,
+    generation: Generation,
+    *,
+    provider: str = "argolink",
+) -> WebhookEvent | None:
+    from app.providers.circuit import native_image_circuit_provider, observe
 
-    await observe(db, generation)
+    await observe(db, generation, provider=provider)
+    if generation.mode in {"images/edits", "images/generations"}:
+        scoped_provider = native_image_circuit_provider(generation.model_slug)
+        if scoped_provider is not None:
+            await observe(db, generation, provider=scoped_provider)
     trial_user = (generation.request_payload or {}).get("trial_telegram_id")
     if trial_user and generation.status in _TERMINAL_STATUSES:
         from app.accounts.models import Partner
@@ -104,6 +115,11 @@ async def request_manual_resend(
     event = result.scalars().first()
     if event is None:
         raise LookupError("webhook_event_not_found")
+
+    generation = await db.get(Generation, generation_id)
+    if generation is None or generation.partner_id != partner_id:
+        raise LookupError("generation_not_found")
+    event.payload = _build_terminal_payload(generation)
 
     event.status = "pending"
     event.next_attempt_at = utc_now()
@@ -173,6 +189,8 @@ async def prepare_claimed_delivery(
     return PreparedWebhookDelivery(
         event_id=event.id,
         delivery_id=delivery.id,
+        generation_id=event.generation_id,
+        partner_id=event.partner_id,
         attempt=attempt,
         webhook_url=event.webhook_url,
         webhook_secret_encrypted=event.webhook_secret_encrypted,
@@ -326,6 +344,8 @@ def _signature(secret_encrypted: str | None, timestamp: str, raw_body: bytes) ->
 
 
 def _build_terminal_payload(generation: Generation) -> dict[str, object]:
+    from app.inference.correlation import generation_client_request_id
+
     payload: dict[str, object] = {
         "generation_id": generation.id,
         "status": generation.status,
@@ -338,8 +358,16 @@ def _build_terminal_payload(generation: Generation) -> dict[str, object]:
             in {"duration_seconds", "aspect_ratio", "reference_images", "start_image", "end_image", "billing_unit"}
         },
     }
+    if client_request_id := generation_client_request_id(generation):
+        payload["client_request_id"] = client_request_id
     if generation.status == "completed":
-        payload["result_url"] = generation.result_url
+        from app.media.service import build_result_download_url, is_internal_partner_media_url
+
+        if is_internal_partner_media_url(generation.result_url):
+            payload["result_url"], payload["result_url_expires_at"] = build_result_download_url(generation)
+            payload["authenticated_result_url"] = generation.result_url
+        else:
+            payload["result_url"] = generation.result_url
         payload["charged_amount_rub"] = str(
             generation.actual_charge_rub if generation.actual_charge_rub is not None else generation.partner_price_rub
         )

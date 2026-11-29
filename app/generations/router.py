@@ -1,18 +1,19 @@
+import logging
 from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.accounts.models import Partner
 from app.api.dependencies import DbSession, PartnerAuth, get_current_partner, get_partner_auth, require_admin
 from app.billing.service import (
     apply_cost_coverage_change,
-    apply_partner_balance_change,
     lock_partner_for_update,
     require_sufficient_balance,
 )
 from app.catalog.access import RESTRICTED_STATUS, has_model_grant
-from app.catalog.models import Model, PartnerPrice
+from app.catalog.models import Model
+from app.catalog.pricing import effective_partner_price
 from app.generations.models import Generation
 from app.generations.schemas import (
     GenerationCreate,
@@ -22,7 +23,9 @@ from app.generations.schemas import (
 )
 from app.generations.service import (
     PRIMARY_PROVIDER,
-    dispatch_generation_to_provider,
+    active_provider_for_generation,
+    dispatch_generation_with_routing,
+    fallback_cost_ceiling_for_request,
     has_active_provider_credential,
     has_provider_capability,
     poll_generation_provider,
@@ -30,6 +33,7 @@ from app.generations.service import (
 from app.providers.base import ProviderGenerationRequest
 from app.providers.video_contract import validate_video_request
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 _RUB_QUANTUM = Decimal("0.01")
 
@@ -45,37 +49,41 @@ async def create_generation(
     if existing is not None:
         return existing
 
-    model_result = await db.execute(
-        select(Model, PartnerPrice)
-        .join(PartnerPrice, PartnerPrice.model_id == Model.id)
-        .where(
-            Model.slug == payload.model_slug,
-            Model.status.in_(["production", RESTRICTED_STATUS]),
-            PartnerPrice.mode == payload.mode,
-            PartnerPrice.resolution == payload.resolution,
-        )
-    )
-    row = model_result.one_or_none()
-    if row is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="model_or_price_not_available")
-    model, price = row
-    if model.status == RESTRICTED_STATUS and not await has_model_grant(db, model.id, partner.id):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="model_or_price_not_available")
-    try:
-        validate_video_request(
-            ProviderGenerationRequest(
-                generation_id="validation",
-                model_slug=payload.model_slug,
-                mode=payload.mode,
-                resolution=payload.resolution,
-                prompt=payload.prompt,
-                duration_seconds=payload.duration_seconds,
-                aspect_ratio=payload.aspect_ratio,
-                reference_images=tuple(item.url for item in payload.reference_images),
-                start_image=payload.start_image.url if payload.start_image else None,
-                end_image=payload.end_image.url if payload.end_image else None,
+    model = (
+        await db.execute(
+            select(Model).where(
+                Model.slug == payload.model_slug,
+                Model.status.in_(["production", RESTRICTED_STATUS]),
             )
         )
+    ).scalar_one_or_none()
+    if model is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="model_or_price_not_available")
+    price = await effective_partner_price(
+        db,
+        partner_id=partner.id,
+        model_id=model.id,
+        mode=payload.mode,
+        resolution=payload.resolution,
+    )
+    if price is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="model_or_price_not_available")
+    if model.status == RESTRICTED_STATUS and not await has_model_grant(db, model.id, partner.id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="model_or_price_not_available")
+    provider_request = ProviderGenerationRequest(
+        generation_id="validation",
+        model_slug=payload.model_slug,
+        mode=payload.mode,
+        resolution=payload.resolution,
+        prompt=payload.prompt,
+        duration_seconds=payload.duration_seconds,
+        aspect_ratio=payload.aspect_ratio,
+        reference_images=tuple(item.url for item in payload.reference_images),
+        start_image=payload.start_image.url if payload.start_image else None,
+        end_image=payload.end_image.url if payload.end_image else None,
+    )
+    try:
+        validate_video_request(provider_request)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     billable_units = payload.duration_seconds if price.billing_unit == "second" else 1
@@ -87,12 +95,23 @@ async def create_generation(
     fx_data = await current_fx(db)
     provider_cost_usdt = Decimal(price.provider_cost_usdt) * Decimal(billable_units)
     rub_per_usdt = fx_data["rate"]
-    provider_cost_reserve_rub = (provider_cost_usdt * rub_per_usdt).quantize(
+    provider_cost_reserve_usdt = provider_cost_usdt
+    fallback = await fallback_cost_ceiling_for_request(
+        db,
+        partner_id=partner.id,
+        model_id=model.id,
+        request=provider_request,
+    )
+    if fallback is not None:
+        fallback_cost = fallback[1]
+        if fallback_cost * rub_per_usdt <= price_rub:
+            provider_cost_reserve_usdt += fallback_cost
+    provider_cost_reserve_rub = (provider_cost_reserve_usdt * rub_per_usdt).quantize(
         _RUB_QUANTUM,
         rounding=ROUND_HALF_UP,
     )
 
-    if price_rub < provider_cost_reserve_rub:
+    if price_rub < provider_cost_usdt * rub_per_usdt:
         raise HTTPException(status_code=503, detail="provider_temporarily_unavailable")
 
     if not await has_active_provider_credential(db, partner.id):
@@ -107,11 +126,12 @@ async def create_generation(
     if existing is not None:
         return existing
 
-    # Both funding gates happen before a generation UUID/row or either reserve is created.
-    await require_sufficient_balance(locked_partner, price_rub)
+    # Partner price is charged only for confirmed usage; upstream procurement
+    # capital is still checked and reserved independently.
+    await require_sufficient_balance(locked_partner, Decimal("0.01"))
     from app.billing.capital import require_provider_capital
 
-    await require_provider_capital(db, provider_cost_usdt, partner_id=locked_partner.id)
+    await require_provider_capital(db, provider_cost_reserve_usdt, partner_id=locked_partner.id)
 
     generation = Generation(
         partner_id=locked_partner.id,
@@ -124,6 +144,7 @@ async def create_generation(
         idempotency_key=payload.idempotency_key,
         partner_price_rub=price_rub,
         provider_cost_usdt_snapshot=provider_cost_usdt,
+        provider_cost_reserve_usdt=provider_cost_reserve_usdt,
         rub_per_usdt_snapshot=rub_per_usdt,
         provider_cost_reserve_rub=provider_cost_reserve_rub,
         prompt=payload.prompt,
@@ -131,6 +152,7 @@ async def create_generation(
         webhook_secret_encrypted_snapshot=auth.api_key.webhook_secret_encrypted,
         request_payload={
             "fx": fx_snapshot(fx_data),
+            "api_key_id": auth.api_key.id,
             "duration_seconds": payload.duration_seconds,
             "aspect_ratio": payload.aspect_ratio,
             "reference_images": [reference.model_dump() for reference in payload.reference_images],
@@ -139,6 +161,7 @@ async def create_generation(
             "billing_unit": price.billing_unit,
             "unit_price_rub": str(price.price_rub),
             "billable_units": billable_units,
+            "partner_billing_policy": "actual_only",
         },
     )
     db.add(generation)
@@ -146,16 +169,6 @@ async def create_generation(
     from app.providers.circuit import require_admission
 
     await require_admission(db, generation.id, claim=False)
-    await apply_partner_balance_change(
-        db=db,
-        partner=locked_partner,
-        amount_rub=-price_rub,
-        operation_type="generation_reserve",
-        idempotency_key=f"generation-reserve:{generation.id}",
-        generation_id=generation.id,
-        description=f"Reserved partner price for {model.slug} ({billable_units} {price.billing_unit})",
-        allow_negative=False,
-    )
     await apply_cost_coverage_change(
         db=db,
         partner=locked_partner,
@@ -167,6 +180,16 @@ async def create_generation(
         allow_negative=True,
     )
     await db.refresh(generation)
+    logger.info(
+        "generation_admitted",
+        extra={
+            "trace_id": generation.id,
+            "generation_id": generation.id,
+            "partner_id": generation.partner_id,
+            "api_key_id": auth.api_key.id,
+            "model_id": generation.model_id,
+        },
+    )
     return generation
 
 
@@ -183,7 +206,7 @@ async def dispatch_generation(generation_id: str, db: DbSession) -> ProviderDisp
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="generation_not_found")
     if generation.status not in {"queued", "sent_to_provider"}:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="generation_not_dispatchable")
-    attempt = await dispatch_generation_to_provider(db, generation, PRIMARY_PROVIDER)
+    attempt = await dispatch_generation_with_routing(db, generation)
     if attempt is None:
         raise HTTPException(503, "provider_temporarily_unavailable", headers={"Retry-After": "60"})
     await db.refresh(generation)
@@ -206,7 +229,10 @@ async def poll_generation(generation_id: str, db: DbSession) -> ProviderPollRead
     ).scalar_one_or_none()
     if generation is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="generation_not_found")
-    generation = await poll_generation_provider(db, generation, PRIMARY_PROVIDER)
+    provider = await active_provider_for_generation(db, generation.id)
+    if provider is None:
+        provider = (generation.request_payload or {}).get("fallback_provider") or PRIMARY_PROVIDER
+    generation = await poll_generation_provider(db, generation, provider)
     return ProviderPollRead(
         generation_id=generation.id,
         status=generation.status,
@@ -238,16 +264,99 @@ async def resend_generation_webhook(
     }
 
 
+@router.get("/{generation_id}/trace")
+async def read_generation_trace(
+    generation_id: str,
+    db: DbSession,
+    partner: Partner = Depends(get_current_partner),
+) -> dict[str, object]:
+    generation = await db.get(Generation, generation_id)
+    if generation is None or generation.partner_id != partner.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="generation_not_found")
+    from app.generations.trace import generation_trace
+
+    trace = await generation_trace(db, generation, admin=False)
+    logger.info(
+        "generation_trace_read",
+        extra={"trace_id": generation.id, "generation_id": generation.id, "partner_id": generation.partner_id},
+    )
+    return trace
+
+
+@router.get("/admin/{generation_id}/trace", dependencies=[Depends(require_admin)])
+async def read_generation_admin_trace(generation_id: str, db: DbSession) -> dict[str, object]:
+    generation = await db.get(Generation, generation_id)
+    if generation is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="generation_not_found")
+    from app.generations.trace import generation_trace
+
+    trace = await generation_trace(db, generation, admin=True)
+    logger.info(
+        "generation_admin_trace_read",
+        extra={"trace_id": generation.id, "generation_id": generation.id, "partner_id": generation.partner_id},
+    )
+    return trace
+
+
 @router.get("/{generation_id}", response_model=GenerationRead)
 async def read_generation(
     generation_id: str,
     db: DbSession,
     partner: Partner = Depends(get_current_partner),
-) -> Generation:
+) -> GenerationRead:
     generation = await db.get(Generation, generation_id)
     if generation is None or generation.partner_id != partner.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="generation_not_found")
-    return generation
+    view = GenerationRead.model_validate(generation)
+    from app.inference.correlation import generation_client_request_id
+    from app.media.service import build_result_download_url, is_internal_partner_media_url
+
+    view = view.model_copy(update={"client_request_id": generation_client_request_id(generation)})
+
+    if generation.status == "completed" and is_internal_partner_media_url(generation.result_url):
+        share_url, expires_at = build_result_download_url(generation)
+        return view.model_copy(
+            update={
+                "result_url": share_url,
+                "authenticated_result_url": generation.result_url,
+                "result_url_expires_at": expires_at,
+                "result_urls": [share_url],
+            }
+        )
+    return view
+
+
+@router.get("/by-client-request-id/{client_request_id}", response_model=GenerationRead)
+async def read_generation_by_client_request_id(
+    client_request_id: str,
+    db: DbSession,
+    partner: Partner = Depends(get_current_partner),
+) -> GenerationRead:
+    if not 8 <= len(client_request_id) <= 160 or not all(
+        character.isalnum() or character in "._:/-" for character in client_request_id
+    ):
+        raise HTTPException(status_code=422, detail="invalid_client_request_id")
+    escaped_client_request_id = client_request_id.replace("_", r"\_")
+    generation = (
+        await db.execute(
+            select(Generation)
+            .where(
+                Generation.partner_id == partner.id,
+                or_(
+                    Generation.idempotency_key == client_request_id,
+                    Generation.idempotency_key.like(
+                        f"generation:{escaped_client_request_id}:provider:%", escape="\\"
+                    ),
+                    Generation.request_payload["client_request_id"].as_string() == client_request_id,
+                ),
+            )
+            .order_by(Generation.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if generation is None:
+        raise HTTPException(status_code=404, detail="generation_not_found")
+    return await read_generation(generation.id, db, partner)
 
 
 async def _find_generation_by_idempotency_key(

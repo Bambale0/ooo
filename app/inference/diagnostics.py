@@ -10,10 +10,69 @@ from uuid import UUID
 
 import httpx
 
+from app.contracts.validation_errors import VALIDATION_REASONS
 from app.generations.models import Generation
+from app.inference.images import ImageResultDimensionsMismatch, ImageResultFormatMismatch
 from app.providers.models import ProviderAttempt
 
 logger = logging.getLogger(__name__)
+
+# Only static codes raised by our response validators are safe to persist.
+# Never log arbitrary exception text: it can contain signed URLs or credentials.
+IMAGE_RESPONSE_FAILURE_REASONS = frozenset({
+    "content_policy_violation",
+    "invalid_image_count",
+    "image_result_missing_bytes",
+    "image_result_too_large",
+    "image_result_invalid_format",
+    "image_result_invalid_dimensions",
+    "image_dimensions_unavailable",
+    "unsupported_response_format",
+    "image_result_format_mismatch",
+    "provider_response_invalid",
+    "response_too_large",
+})
+
+
+
+def log_rejection(
+    *,
+    trace_id: str,
+    partner_id: str,
+    api_key_id: str,
+    protocol: str,
+    failure_stage: str,
+    error_code: str,
+    http_status: int,
+    model: str | None = None,
+    generation_id: str | None = None,
+    attempt_id: str | None = None,
+    upstream_status: int | None = None,
+    validation_reason: str | None = None,
+) -> None:
+    """One safe, queryable event for every public inference rejection."""
+
+    event: dict[str, str | int] = {
+        "trace_id": trace_id,
+        "partner_id": partner_id,
+        "api_key_id": api_key_id,
+        "protocol": protocol,
+        "failure_stage": failure_stage,
+        "error_code": error_code,
+        "http_status": http_status,
+    }
+    if isinstance(model, str) and re.fullmatch(r"[A-Za-z0-9._:/-]{1,120}", model):
+        event["model"] = model
+    if generation_id:
+        event["generation_id"] = generation_id
+    if attempt_id:
+        event["attempt_id"] = attempt_id
+    if isinstance(upstream_status, int):
+        event["upstream_status"] = upstream_status
+    if validation_reason in VALIDATION_REASONS:
+        event["validation_reason"] = validation_reason
+    logger.warning("native_inference_rejected", extra=event)
+
 
 
 @dataclass
@@ -33,6 +92,9 @@ class NativeRequestTrace:
                 "trace_id": generation.id,
                 "generation_id": generation.id,
                 "attempt_id": attempt.id,
+                "partner_id": generation.partner_id,
+                "api_key_id": (generation.request_payload or {}).get("api_key_id"),
+                "model_id": generation.model_id,
                 "provider": attempt.provider,
                 "model": generation.model_slug,
                 "protocol": generation.mode,
@@ -75,8 +137,45 @@ class NativeRequestTrace:
             logging.INFO if response.is_success else logging.WARNING, "native_inference_upstream_headers", extra=event
         )
 
+    def rejected(self, *, error_code: str, http_status: int) -> None:
+        log_rejection(
+            trace_id=str(self.context["trace_id"]),
+            partner_id=str(self.context["partner_id"]),
+            api_key_id=str(self.context["api_key_id"]),
+            protocol=str(self.context["protocol"]),
+            model=str(self.context["model"]),
+            failure_stage="provider_response",
+            error_code=error_code,
+            http_status=http_status,
+            generation_id=str(self.context["generation_id"]),
+            attempt_id=str(self.context["attempt_id"]),
+            upstream_status=(
+                int(self.response_context["upstream_status"])
+                if "upstream_status" in self.response_context
+                else None
+            ),
+        )
+
     def failed(self, attempt: ProviderAttempt, error: Exception, *, phase: str) -> None:
         event = {**self._event(phase), "exception_class": type(error).__name__}
+        if (
+            type(error) is ValueError
+            and len(error.args) == 1
+            and isinstance(error.args[0], str)
+            and error.args[0] in IMAGE_RESPONSE_FAILURE_REASONS
+        ):
+            event["validation_reason"] = error.args[0]
+        if isinstance(error, ImageResultDimensionsMismatch):
+            # Safe numbers only. Never log source media, URL, prompt or bytes.
+            event["validation_reason"] = "image_result_invalid_dimensions"
+            event["actual_width"], event["actual_height"] = error.actual
+            event["expected_width"], event["expected_height"] = error.expected
+        if isinstance(error, ImageResultFormatMismatch):
+            # Known format labels only, never the raw response or image bytes.
+            event["validation_reason"] = "image_result_invalid_format"
+            if error.actual in {"PNG", "JPEG", "WEBP"} and error.expected in {"PNG", "JPEG", "WEBP"}:
+                event["actual_format"] = error.actual
+                event["expected_format"] = error.expected
         attempt.raw_error = json.dumps(event, separators=(",", ":"))
         # No exception string or exc_info: they may contain signed URLs or keys.
         logger.warning("native_inference_transport_or_decode_failed", extra=event)

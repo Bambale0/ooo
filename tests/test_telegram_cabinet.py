@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 from aiogram import Bot
+from pydantic import SecretStr
 from sqlalchemy import func, select
 
 from app.accounts.models import ApiKey, ConsentAcceptance, Partner, PartnerApplication
@@ -25,11 +26,21 @@ async def cabinet(db_session, monkeypatch):
 
     monkeypatch.setattr("app.telegram.app.SessionLocal", session)
     monkeypatch.setattr(get_settings(), "admin_telegram_id", "999")
+    monkeypatch.setattr(
+        get_settings(),
+        "argolink_registration_key_pool_json",
+        SecretStr('["sk-registration-fixture-key-000000000001"]'),
+    )
+
+    async def valid_registration_key(self, api_key):
+        return True
+
+    monkeypatch.setattr("app.providers.argolink.ArgoLinkAdapter.validate_key", valid_registration_key)
     bot = Bot(token="123456:TEST_TOKEN")
     bot.session = AsyncMock()
     counter = 0
 
-    async def feed(*, user=123, username=None, text=None, callback=None, document=None):
+    async def feed(*, user=123, username=None, text=None, callback=None, document=None, reply_markup=None):
         nonlocal counter
         counter += 1
         sender = {"id": user, "is_bot": False, "first_name": "Test"}
@@ -43,6 +54,8 @@ async def cabinet(db_session, monkeypatch):
         }
         update = {"update_id": counter}
         if callback:
+            if reply_markup is not None:
+                message["reply_markup"] = reply_markup.model_dump(exclude_none=True)
             update["callback_query"] = {
                 "id": str(counter),
                 "from": sender,
@@ -72,6 +85,20 @@ async def partner(db, user="123"):
     db.add(row)
     await db.commit()
     return row
+
+
+async def test_balance_screen_distinguishes_cash_and_credit(cabinet, db_session):
+    feed, _ = cabinet
+    owner = await partner(db_session)
+    owner.balance_rub = Decimal("-100")
+    owner.credit_limit_rub = Decimal("5000")
+    await db_session.commit()
+    messages = await feed(callback="balance")
+    text = messages[-1].text
+    assert "Баланс: -100.00 ₽" in text
+    assert "Кредитный лимит: 5000.00 ₽" in text
+    assert "Порог для новых запросов: −5000.00 ₽" in text
+    assert "Доступный баланс: 4900.00 ₽" in text
 
 
 async def test_document_change_notice_dedup_and_explicit_acceptance(cabinet, db_session, monkeypatch):
@@ -183,9 +210,12 @@ async def test_registration_survives_restart_and_records_consents(cabinet, db_se
     await feed(callback="accept_legal")
     await feed(text="Компания")
     methods = await feed(text="Проект API")
-    assert "принята" in methods[-1].text
+    assert "активирован автоматически" in methods[-1].text
+    assert "nrn_" in methods[-1].text
     row = (await db_session.execute(select(PartnerApplication))).scalar_one()
-    assert row.telegram_id == "123"
+    assert row.telegram_id == "123" and row.status == "approved"
+    assert (await db_session.execute(select(func.count()).select_from(Partner))).scalar() == 1
+    assert (await db_session.execute(select(func.count()).select_from(ApiKey))).scalar() == 1
     assert (await db_session.execute(select(func.count()).select_from(ConsentAcceptance))).scalar() == 2
     assert (await db_session.execute(select(func.count()).select_from(BotNotification))).scalar() == 1
     assert (await db_session.get(BotDialog, "123")).state == "menu"
@@ -305,12 +335,56 @@ async def test_topup_requires_confirmation_and_duplicate_does_not_recreate(cabin
     assert (await db_session.execute(select(func.count()).select_from(PaymentInvoice))).scalar() == 1
 
 
+async def test_lava_top_payment_email_is_saved_reused_and_changeable(cabinet, db_session, monkeypatch):
+    from tests.test_lava_top_payments import FakeLavaTopClient
+
+    feed, _ = cabinet
+    owner = await partner(db_session)
+    monkeypatch.setattr(get_settings(), "payment_provider", "lava_top")
+    fake = FakeLavaTopClient()
+    monkeypatch.setattr("app.payments.service.get_lava_top_client", lambda: fake)
+
+    screen = (await feed(callback="topup"))[-1]
+    assert "Укажите email" in screen.text
+    await feed(text="Buyer@Example.org")
+    await db_session.refresh(owner)
+    assert owner.payment_email == "buyer@example.org"
+    confirmation = (await feed(text="1500"))[-1]
+    assert "Создать счёт на 1,650 ₽" in confirmation.text
+    assert "На баланс зачислится 1,500 ₽" in confirmation.text
+    action = (
+        await db_session.execute(
+            select(BotAction).where(BotAction.kind == "invoice_create", BotAction.status == "pending")
+        )
+    ).scalar_one()
+    await feed(callback=f"confirm:{action.id}")
+
+    screen = (await feed(callback="topup"))[-1]
+    assert "buyer@example.org" in screen.text
+    assert (await db_session.get(BotDialog, "123")).state == "topup"
+    await feed(text="1600")
+    action = (
+        await db_session.execute(
+            select(BotAction).where(BotAction.kind == "invoice_create", BotAction.status == "pending")
+        )
+    ).scalar_one()
+    await feed(callback=f"confirm:{action.id}")
+    assert fake.created == [(1650, "buyer@example.org"), (1760, "buyer@example.org")]
+
+    await feed(callback="payment_email")
+    await feed(text="new@example.org")
+    await db_session.refresh(owner)
+    assert owner.payment_email == "new@example.org"
+
+
 async def test_delete_allows_new_registration_and_transfer_preserves_account(cabinet, db_session):
     from app.accounts.router import transfer_telegram
     from app.accounts.schemas import TransferTelegramCreate
 
     feed, _ = cabinet
     owner = await partner(db_session)
+    owner.payment_email = "buyer@example.org"
+    await db_session.commit()
     old_id = owner.id
     await transfer_telegram(owner.id, TransferTelegramCreate(telegram_id="456", reason="Identity verified"), db_session)
     await db_session.commit()
@@ -321,6 +395,7 @@ async def test_delete_allows_new_registration_and_transfer_preserves_account(cab
     action = (await db_session.execute(select(BotAction))).scalar_one()
     await feed(user=456, callback=f"confirm:{action.id}")
     assert owner.status == "deleted" and owner.telegram_id.startswith("deleted:")
+    assert owner.payment_email is None
     replacement = await partner(db_session, "456")
     assert replacement.id != old_id
 
@@ -333,3 +408,90 @@ async def test_unknown_uuid_and_admin_dialog_do_not_leak(cabinet, db_session):
     await db_session.commit()
     result = await feed(text=str(uuid4()))
     assert "Действие недоступно" in result[-1].text
+
+
+
+async def test_admin_can_switch_fx_between_manual_and_automatic(cabinet, db_session):
+    from app.billing.models import FxFallbackSetting
+
+    feed, _ = cabinet
+    await feed(user=999, callback="admin_fx_manual")
+    await feed(user=999, text="97.50")
+    manual_action = (
+        await db_session.execute(
+            select(BotAction).where(BotAction.kind == "admin_fx").order_by(BotAction.created_at.desc())
+        )
+    ).scalars().first()
+    assert manual_action.payload == {"automatic_enabled": False, "rate": "97.50"}
+    await feed(user=999, callback=f"confirm:{manual_action.id}")
+    manual = (
+        await db_session.execute(
+            select(FxFallbackSetting).order_by(FxFallbackSetting.created_at.desc())
+        )
+    ).scalars().first()
+    assert manual.automatic_enabled is False
+    assert manual.rate == Decimal("97.500000")
+
+    await feed(user=999, callback="admin_fx_auto")
+    auto_action = (
+        await db_session.execute(
+            select(BotAction)
+            .where(BotAction.kind == "admin_fx", BotAction.status == "pending")
+            .order_by(BotAction.created_at.desc())
+        )
+    ).scalars().first()
+    assert auto_action.payload == {"automatic_enabled": True}
+    await feed(user=999, callback=f"confirm:{auto_action.id}")
+    automatic = (
+        await db_session.execute(
+            select(FxFallbackSetting).order_by(FxFallbackSetting.created_at.desc())
+        )
+    ).scalars().first()
+    assert automatic.automatic_enabled is True
+    assert automatic.rate == Decimal("97.500000")
+
+
+async def test_legacy_lava_topup_exemption_hides_ten_percent_from_balance_and_confirmation(
+    cabinet, db_session, monkeypatch,
+):
+    from tests.test_lava_top_payments import FakeLavaTopClient
+
+    feed, _ = cabinet
+    owner = await partner(db_session)
+    owner.payment_email = "buyer@example.org"
+    owner.lava_top_surcharge_exempt = True
+    await db_session.commit()
+    monkeypatch.setattr(get_settings(), "payment_provider", "lava_top")
+    fake = FakeLavaTopClient()
+    monkeypatch.setattr("app.payments.service.get_lava_top_client", lambda: fake)
+
+    balance = (await feed(callback="balance"))[-1]
+    assert "надбавка Lava.top отключена" in balance.text
+    assert "10%" not in balance.text
+    await feed(callback="topup")
+    preview = (await feed(text="3000"))[-1]
+    assert "Создать счёт на 3,000 ₽" in preview.text
+    assert "без дополнительной надбавки Lava.top" in preview.text
+    action = (
+        await db_session.execute(
+            select(BotAction).where(BotAction.kind == "invoice_create", BotAction.status == "pending")
+        )
+    ).scalar_one()
+    await feed(callback=f"confirm:{action.id}")
+    assert fake.created == [(3000, "buyer@example.org")]
+
+
+async def test_paid_invoice_queue_displays_full_uuid_in_message(cabinet, db_session):
+    feed, _ = cabinet
+    owner = await partner(db_session)
+    payment = PaymentInvoice(
+        partner_id=owner.id, requested_rub=Decimal("1000"),
+        idempotency_key="admin-queue-full-uuid", status="paid_waiting_credit",
+    )
+    db_session.add(payment)
+    await db_session.commit()
+    messages = await feed(user=999, callback="admin_payments:0")
+    assert payment.id in messages[-1].text
+    buttons = [button for row in messages[-1].reply_markup.inline_keyboard for button in row]
+    assert any(button.callback_data == f"admin_credit:{payment.id}" for button in buttons)
+    assert all(len((button.callback_data or "").encode()) <= 64 for button in buttons)
