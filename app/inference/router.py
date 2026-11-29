@@ -27,7 +27,14 @@ from app.inference.admission_receipts import fence_rejected_admission, rejected_
 from app.inference.correlation import derive_client_request_id, generation_client_request_id
 from app.inference.diagnostics import NativeRequestTrace, log_rejection
 from app.inference.image_results import persist_single_image
-from app.inference.images import image_usage, inspect_url_images
+from app.inference.images import (
+    ImageResultDimensionsMismatch,
+    ImageResultFormatMismatch,
+    image_usage,
+    inspect_url_images,
+    recoverable_profile_image_dimensions,
+    recoverable_profile_image_format,
+)
 from app.inference.outcomes import finalize_native_failure, preserve_unbilled_result
 from app.inference.replay import replay_response, save_response
 from app.inference.service import InferenceAdmissionError, reserve
@@ -358,6 +365,10 @@ async def inference(protocol: str, request: Request, db: DbSession, auth: Partne
             body,
             idem,
             files_digest=digest,
+            reference_count=(
+                sum(name in {"image", "image[]", "images", "images[]"} for name, _ in files)
+                if files else None
+            ),
             client_request_id=client_request_id,
         )
     except HTTPException as exc:
@@ -593,7 +604,13 @@ async def inference(protocol: str, request: Request, db: DbSession, auth: Partne
                 if generation.model_slug == "nano-banana-2.1" and len(data.get("data", [])) == 1:
                     await persist_single_image(db, generation, data)
                     result_ready = True
-                units = image_usage(body, inspected)
+                units = image_usage(
+                    body, inspected,
+                    reference_count=(
+                        sum(name in {"image", "image[]", "images", "images[]"} for name, _ in files)
+                        if files else None
+                    ),
+                )
                 result_ready = True
         public = JSONResponse(scrub(data, generation.id), headers={"X-Request-Id": generation.id, **warning_headers})
         if not await finish(db, generation, attempt, units, response=public):
@@ -601,13 +618,28 @@ async def inference(protocol: str, request: Request, db: DbSession, auth: Partne
         return public
     except (ValueError, TypeError, KeyError, OSError, httpx.HTTPError) as exc:
         trace.failed(attempt, exc, phase="response_body_or_usage")
+        if (
+            protocol in {"images/generations", "images/edits"}
+            and (
+                isinstance(exc, ImageResultDimensionsMismatch)
+                and recoverable_profile_image_dimensions(body, exc)
+                or isinstance(exc, ImageResultFormatMismatch)
+                and recoverable_profile_image_format(body, exc)
+            )
+        ):
+            # image_usage fully decoded and verified the supplier's image BEFORE
+            # raising an exact-size or encoding mismatch. Deliver real media
+            # regardless of output proportions/format without inventing
+            # exact-contract billed usage. Reconcile procurement separately.
+            result_ready = True
         if result_ready:
             public = JSONResponse(
                 scrub(data, generation.id), headers={"X-Request-Id": generation.id, **warning_headers}
             )
             if await preserve_unbilled_result(db, generation, attempt, public):
                 return public
-        return await fail(db, generation, attempt, "provider_response_invalid", definitive=False)
+        code = "request_deadline_exceeded" if isinstance(exc, TimeoutError) else "provider_response_invalid"
+        return await fail(db, generation, attempt, code, definitive=False)
     finally:
         await response.aclose()
 

@@ -10,6 +10,49 @@ documented below on 2026-10-01. The reviewed contracts contain **42 models:
 24 text, 9 image, 9 video**. Procurement data lives in `app/contracts/catalog.json`;
 retail prices and model availability are configured by the operator in the database.
 
+## Candidate additions — 2026-11-16 (draft, not yet enabled)
+
+Verified against the ArgoLink public catalog revision `49f58eaa02e8be8e`
+and model cards on 2026-11-16:
+
+| Model ID | Native endpoint | Procurement |
+| --- | --- | --- |
+| `seedance-2.5-flash` | `POST /v1/videos/generations` | $0.0572/sec at 480p; $0.129/sec at 720p |
+| `seedance-2.5-flash` with video input | same | $0.0351/sec at 480p; $0.0792/sec at 720p, over all billed output + input video seconds |
+| `seedream-5.5` | `POST /v1/images/generations`, `POST /v1/images/edits` | $0.02 per 1K output, $0.035 per 2K output, **plus $0.008 per reference image** |
+
+Seedance 2.5 Flash supports 4–30 seconds, up to 10 reference images / 5 videos
+/ 5 audio clips (combined 20), audio-only references, first/last frames, video
+edit, and silent output. Its first-frame mode requires `adaptive` ratio.
+Editing consumes the source duration as both output and billable video input;
+draft and 1080p options are not supported. Video-input price is stored as its
+own mode (`video_input`) so a discounted procurement path is not mistaken
+for a default video tariff.
+
+Seedream 5.5 supports 1K/2K, 11 ratios, exactly one PNG output, up to
+8 reference images / 48MB total, HTTPS or data-URL references for JSON edits,
+and multipart edits. Its separate `reference_image` tariff has unit
+`image_reference` and resolution `default`, applied once per supplied
+reference during quote **and** final usage settlement. Partner retail prices
+for all resolutions and reference-image add-ons must be configured through
+the existing authenticated pricing administration. Do not derive an
+unapproved resale markup from the provider procurement rates.
+
+Both models are registered only as **draft** via
+`python -m app.catalog.seed_20261116 --apply` after the release is deployed.
+The command adds provider capability rows and does not set partner retail
+prices, claim a live successful smoke test, or expose these models publicly.
+Before enabling them, configure complete retail price schedules, verify
+reference costs and settlement against one live ArgoLink generation for each
+model (including Seedream edits and Flash video input), and use the standard
+documented admin enable gate. Never bypass the gate by directly setting
+model status.
+
+Sources:
+- https://argolink.io/en/models/seedance-2.5-flash
+- https://argolink.io/ru/models/seedream-5.5
+- https://argolink.io/api/catalog/v1/models?page_size=100
+
 ## Native routes
 
 ### Qwen3.8-Max compatibility review (2026-11-07)
@@ -95,6 +138,7 @@ contract does not expose a safe cancellation endpoint.
 | Seedance 2.5 Self-Developed NSFW | 4–30 | 720p, 1080p | 30 / 10 / 10 / 50 |
 | Wan 3 | 2–30 | 480p, 720p, 1080p | 10 / 5 / 5 / 20 |
 | Grok Video 1.5 | 1–15 | 480p, 720p, 1080p | up to 7 image references; no video/audio references |
+| Kling 4.0 | 3–30 | 720p, 1080p | 10 / 5 / 0 / 15 |
 | MiniMax H3 | 4–15 | 768p (default), 2k | 9 / 3 / 3 / 15 |
 
 Seedance accepts first/last frames, reference combinations, documented aliases,
@@ -166,6 +210,29 @@ tickets are supported. For MiniMax `size`, the documented 1366x768 mapping is
 recognized; other pixel dimensions require explicit `resolution` because the
 current docs do not specify the 2k short-side boundary consistently. This is a
 billing validation constraint, not a silent choice of a different output tier.
+
+Kling 4.0 uses exact model ID `kling-4.0`. Every request requires a prompt and
+creates one 3–30 second video at 720p or 1080p. Text requests accept 21:9, 16:9,
+1:1 or 9:16; reference requests additionally accept `adaptive`. Up to 10 HTTPS
+JPEG/PNG images and 5 HTTPS MP4/MOV videos may be combined, 15 assets total.
+Reference audio and first/last frames are rejected. Video references must each
+be 3–30 seconds and at most 30 seconds in total. `generate_audio` defaults to
+true and accepts false for a silent result; seed and `watermark: true` are
+rejected. The reviewed procurement schedule is USD 0.1256/0.188 per billed
+second for 720p/1080p without input video. The live catalog's 0.6 reference-video
+multiplier produces exact input-video procurement of USD 0.07536/0.1128. The two
+input classes have separate partner-price rows. Final billing uses the
+provider-confirmed `usage.billed_seconds`; admission conservatively covers the
+documented reference-video maximum. Source: the public catalog endpoint
+https://argolink.io/api/catalog/v1/models?page_size=100, revision
+`8b23c784088bce6f`, checked 2026-11-08.
+
+Kling is registered as a draft through `python -m app.catalog.kling_4 --apply`.
+The operator-approved retail formula is procurement multiplied by the current
+persisted RUB/USDT rate and 1.20, rounded half-up to 0.01 RUB. The scoped command
+creates or updates all four reviewed rows through the normal audited pricing
+path, but does not claim a smoke or enable the model. Production enablement still
+requires the normal documentation/integration gates and a successful live smoke.
 
 The catalogue changed during verification: revision `5ce662ba88c3d07f` added H3
 and three Seedance 480p tiers. Procurement uses the current live catalog (H3

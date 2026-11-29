@@ -7,12 +7,32 @@ from app.contracts.registry import MODELS, image_resolution
 from app.infrastructure.config import get_settings
 
 
-def image_usage(body: dict, data: dict) -> dict[str, int]:
+class ImageResultDimensionsMismatch(ValueError):
+    """Exact image-contract mismatch, with only safe numeric diagnostics."""
+
+    def __init__(self, actual: tuple[int, int], expected: tuple[int, int]) -> None:
+        super().__init__("image_result_invalid_dimensions")
+        self.actual = actual
+        self.expected = expected
+
+
+class ImageResultFormatMismatch(ValueError):
+    """Decoded supported image format differs from the provider contract."""
+
+    def __init__(self, actual: str, expected: str) -> None:
+        super().__init__("image_result_invalid_format")
+        self.actual = actual
+        self.expected = expected
+
+
+def image_usage(body: dict, data: dict, *, reference_count: int | None = None) -> dict[str, int]:
     images = data.get("data")
     if not isinstance(images, list) or not images or len(images) > body.get("n", 1):
         raise ValueError("invalid_image_count")
     units = {}
     for item in images:
+        # A size mismatch is only actionable after full image verification and
+        # decode. Otherwise a truncated JPEG could masquerade as recoverable.
         profile = MODELS.get(body["model"], {}).get("image")
         if profile:
             if not isinstance(item, dict) or not isinstance(item.get("b64_json"), str) or not item["b64_json"]:
@@ -23,24 +43,38 @@ def image_usage(body: dict, data: dict) -> dict[str, int]:
             content = base64.b64decode(item["b64_json"], validate=True)
             if not content or len(content) > maximum:
                 raise ValueError("image_result_too_large")
+            dimension_mismatch = None
+            format_mismatch = None
             try:
                 with Image.open(io.BytesIO(content)) as image:
-                    if (
-                        (profile.get("output_format") and image.format != profile["output_format"])
-                        or image.width * image.height > get_settings().media_image_max_pixels
-                    ):
+                    if image.width * image.height > get_settings().media_image_max_pixels:
                         raise ValueError("image_result_invalid_format")
+                    expected_format = profile.get("output_format")
+                    if expected_format and image.format != expected_format:
+                        if image.format not in {"JPEG", "PNG", "WEBP"}:
+                            raise ValueError("image_result_invalid_format")
+                        format_mismatch = ImageResultFormatMismatch(image.format, expected_format)
                     if profile["frame"] == "size":
-                        if max(image.size) > profile["max_size_edge"]:
-                            raise ValueError("image_result_invalid_dimensions")
+                        declared_size = body.get("size", "auto")
+                        expected = (
+                            tuple(int(side) for side in declared_size.split("x"))
+                            if declared_size != "auto"
+                            else (profile["max_size_edge"], profile["max_size_edge"])
+                        )
+                        if (
+                            max(image.size) > profile["max_size_edge"]
+                            or (declared_size != "auto" and image.size != expected)
+                        ):
+                            dimension_mismatch = ImageResultDimensionsMismatch(image.size, expected)
                     else:
                         resolution = image_resolution(body).lower()
                         ratio = body.get("aspect_ratio", profile["default_aspect_ratio"])
                         dimensions = next(
                             row["pixels"][resolution] for row in profile["output_sizes"] if row["aspect_ratio"] == ratio
                         )
-                        if image.size != tuple(int(side) for side in dimensions.split("x")):
-                            raise ValueError("image_result_invalid_dimensions")
+                        expected = tuple(int(side) for side in dimensions.split("x"))
+                        if image.size != expected:
+                            dimension_mismatch = ImageResultDimensionsMismatch(image.size, expected)
                     image.verify()
                 # verify() checks structure, not pixels. Reopen only after the
                 # configured byte/pixel limits and exact dimensions are checked.
@@ -48,6 +82,10 @@ def image_usage(body: dict, data: dict) -> dict[str, int]:
                     decoded.load()
             except Image.DecompressionBombError as exc:
                 raise ValueError("image_result_too_large") from exc
+            if format_mismatch is not None:
+                raise format_mismatch
+            if dimension_mismatch is not None:
+                raise dimension_mismatch
         # GPT charges by actual rendered pixels, never by requested dimensions.
         if body["model"].startswith("gpt-image"):
             encoded = item.get("b64_json")
@@ -59,7 +97,48 @@ def image_usage(body: dict, data: dict) -> dict[str, int]:
         else:
             tier = image_resolution(body)
         units[tier] = units.get(tier, 0) + 1
+    if MODELS[body["model"]]["procurement"].get("reference_image_price") is not None:
+        count = len(body.get("images", [])) if reference_count is None else reference_count
+        if count:
+            units["reference_images"] = count
     return units
+
+
+def recoverable_profile_image_dimensions(body: dict, mismatch: ImageResultDimensionsMismatch) -> bool:
+    """Deliver fully verified image output even when the supplier chose a different raster.
+
+    This predicate is called ONLY after image_usage() validated the complete
+    encoded file, supported format, decompression, and configured byte/pixel
+    bounds, then raised the typed exact-size mismatch. A differing aspect ratio
+    or resolution is not a reason to withhold an already generated image.
+
+    The router preserves this response as UNBILLED and schedules reconciliation
+    instead of pretending exact-size billable usage was fulfilled.
+    """
+    profile = MODELS.get(body.get("model"), {}).get("image")
+    if not profile or profile.get("frame") not in {"aspect_ratio", "size"}:
+        return False
+    width, height = mismatch.actual
+    return width > 0 and height > 0 and width * height <= get_settings().media_image_max_pixels
+
+
+def recoverable_profile_image_format(body: dict, mismatch: ImageResultFormatMismatch) -> bool:
+    """Allow verified JPEG, PNG or WEBP output with a different declared format.
+
+    The byte and pixel limits, decode and actual image integrity have already
+    been checked by image_usage before the typed mismatch can be raised.
+    """
+    profile = MODELS.get(body.get("model"), {}).get("image")
+    return bool(
+        profile
+        and profile.get("output_format") == mismatch.expected
+        and mismatch.actual in {"JPEG", "PNG", "WEBP"}
+    )
+
+
+# Backward-compatible internal name for callers that imported the original
+# Seedream-only helper. Do not restore aspect-ratio restrictions.
+recoverable_seedream_dimensions = recoverable_profile_image_dimensions
 
 
 async def inspect_url_images(body: dict, data: dict) -> dict:

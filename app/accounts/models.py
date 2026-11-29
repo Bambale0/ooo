@@ -9,9 +9,15 @@ from app.infrastructure.types import utc_created_at, uuid_pk
 
 class PartnerApplication(Base):
     __tablename__ = "partner_applications"
+    __table_args__ = (
+        CheckConstraint(
+            "(telegram_id IS NOT NULL) <> (yandex_subject IS NOT NULL)", name="application_login_identity"
+        ),
+    )
 
     id: Mapped[str] = uuid_pk()
-    telegram_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    telegram_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    yandex_subject: Mapped[str | None] = mapped_column(String(128), unique=True)
     company_name: Mapped[str] = mapped_column(String(255), nullable=False)
     project_name: Mapped[str] = mapped_column(String(255), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending", index=True)
@@ -19,6 +25,14 @@ class PartnerApplication(Base):
     terms_version: Mapped[str] = mapped_column(String(40), nullable=False, default="2026-09-19")
     privacy_policy_version: Mapped[str] = mapped_column(String(40), nullable=False, default="2026-09-19")
     created_at: Mapped[object] = utc_created_at()
+
+    @property
+    def registration_identity(self) -> str:
+        if self.telegram_id is not None:
+            return self.telegram_id
+        if self.yandex_subject is not None:
+            return "yandex:" + self.yandex_subject
+        raise ValueError("application_identity_required")
 
 
 class RegistrationInvite(Base):
@@ -46,7 +60,7 @@ class Partner(Base):
 
     id: Mapped[str] = uuid_pk()
     application_id: Mapped[str | None] = mapped_column(ForeignKey("partner_applications.id"))
-    telegram_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    telegram_id: Mapped[str | None] = mapped_column(String(64), unique=True)
     company_name: Mapped[str] = mapped_column(String(255), nullable=False)
     project_name: Mapped[str] = mapped_column(String(255), nullable=False)
     payment_email: Mapped[str | None] = mapped_column(String(320))
@@ -70,6 +84,23 @@ class Partner(Base):
     @property
     def available_balance_rub(self) -> Decimal:
         return Decimal(self.balance_rub) + Decimal(self.credit_limit_rub or 0)
+
+
+class PartnerIdentity(Base):
+    """Additional verified login identity; the existing Partner owns all money."""
+
+    __tablename__ = "partner_identities"
+    __table_args__ = (
+        UniqueConstraint("provider", "subject", name="uq_partner_identity_subject"),
+        UniqueConstraint("partner_id", "provider", name="uq_partner_identity_provider"),
+        CheckConstraint("provider = 'yandex'", name="partner_identity_provider"),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    partner_id: Mapped[str] = mapped_column(ForeignKey("partners.id"), nullable=False)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    subject: Mapped[str] = mapped_column(String(128), nullable=False)
+    created_at: Mapped[object] = utc_created_at()
 
 
 class PartnerCreditLimitHistory(Base):
@@ -121,7 +152,7 @@ class ConsentAcceptance(Base):
     __tablename__ = "consent_acceptances"
 
     id: Mapped[str] = uuid_pk()
-    telegram_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    telegram_id: Mapped[str | None] = mapped_column(String(64), index=True)
     partner_application_id: Mapped[str | None] = mapped_column(ForeignKey("partner_applications.id"))
     partner_id: Mapped[str | None] = mapped_column(ForeignKey("partners.id"))
     document_type: Mapped[str] = mapped_column(String(64), nullable=False)

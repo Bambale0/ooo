@@ -44,6 +44,9 @@ def create_app() -> FastAPI:
     from app.api.guide import router as guide_router
 
     app.include_router(guide_router)
+    from app.dashboard.web import router as web_cabinet_router
+
+    app.include_router(web_cabinet_router)
     from app.providers.notifications import router as provider_notifications_router
 
     app.include_router(provider_notifications_router)
@@ -56,6 +59,22 @@ def create_app() -> FastAPI:
     from app.inference.admin import router as reconciliation_router
 
     app.include_router(reconciliation_router, prefix=settings.api_prefix + "/providers", tags=["Reconciliation"])
+
+    @app.middleware("http")
+    async def search_index_policy(request: Request, call_next):
+        response = await call_next(request)
+        path = request.url.path
+        is_public_html = (
+            response.status_code == 200
+            and response.headers.get("content-type", "").startswith("text/html")
+            and (
+                path in {"/", "/docs", "/guide", "/price", "/prices", "/models", "/partners"}
+                or path.startswith("/models/")
+            )
+        )
+        if not is_public_html and path not in {"/robots.txt", "/sitemap.xml"} and not path.startswith("/ui/"):
+            response.headers["X-Robots-Tag"] = "noindex, nofollow"
+        return response
 
     @app.middleware("http")
     async def prometheus_http_metrics(request: Request, call_next):
