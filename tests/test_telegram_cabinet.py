@@ -480,3 +480,19 @@ async def test_legacy_lava_topup_exemption_hides_ten_percent_from_balance_and_co
     ).scalar_one()
     await feed(callback=f"confirm:{action.id}")
     assert fake.created == [(3000, "buyer@example.org")]
+
+
+async def test_paid_invoice_queue_displays_full_uuid_in_message(cabinet, db_session):
+    feed, _ = cabinet
+    owner = await partner(db_session)
+    payment = PaymentInvoice(
+        partner_id=owner.id, requested_rub=Decimal("1000"),
+        idempotency_key="admin-queue-full-uuid", status="paid_waiting_credit",
+    )
+    db_session.add(payment)
+    await db_session.commit()
+    messages = await feed(user=999, callback="admin_payments:0")
+    assert payment.id in messages[-1].text
+    buttons = [button for row in messages[-1].reply_markup.inline_keyboard for button in row]
+    assert any(button.callback_data == f"admin_credit:{payment.id}" for button in buttons)
+    assert all(len((button.callback_data or "").encode()) <= 64 for button in buttons)

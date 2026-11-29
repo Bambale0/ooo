@@ -858,11 +858,13 @@ async def admin_callback(event, db, dialog, data: str) -> None:
             .scalars()
             .all()
         )
-        buttons = [(f"{r.requested_rub:.2f} ₽ · {r.id[:8]}", f"admin_credit:{r.id}") for r in rows[:4]]
+        buttons = [(f"{r.requested_rub:.2f} ₽ · {r.id}", f"admin_credit:{r.id}") for r in rows[:4]]
         navigation(buttons, "admin_payments", page, len(rows) > 4)
         await show(
             event,
-            "Оплаченные счета на зачисление" if rows else "Нет счетов на зачисление.",
+            "Оплаченные счета на зачисление\n\n"
+            + "\n\n".join(f"UUID платежа: {r.id}\n{r.requested_rub:.2f} ₽" for r in rows[:4])
+            if rows else "Нет счетов на зачисление.",
             keyboard(*buttons, back="admin_menu"),
         )
     elif data.startswith("admin_credit:"):
