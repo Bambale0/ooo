@@ -137,7 +137,7 @@ def _document(title: str, body: str, *, login: bool = False, csrf: str = "") -> 
         '<meta name="color-scheme" content="dark">'
         f'<title>{_safe(title)} — Нейроныч</title>'
         '<link rel="icon" href="/ui/logo-mark.svg" type="image/svg+xml">'
-        '<link rel="stylesheet" href="/ui/cabinet.css?v=1">'
+        '<link rel="stylesheet" href="/ui/cabinet.css?v=2">'
         f'{extra}</head><body><a class="skip" href="#main">К содержимому</a>'
         '<header class="topbar"><a class="brand" href="/">'
         '<img src="/ui/logo-mark.svg" alt="" width="36" height="36"> Нейроныч'
@@ -148,14 +148,18 @@ def _document(title: str, body: str, *, login: bool = False, csrf: str = "") -> 
         f'<main id="main" class="workspace">{body}</main>'
         '<footer class="footer">Нейроныч · Партнёрский кабинет</footer></body></html>'
     )
-    return HTMLResponse(html, headers=_HEADERS)
+    # Native same-origin POST forms need a non-null Origin in real browsers.
+    # same-origin still suppresses the referrer on every external navigation.
+    return HTMLResponse(html, headers={**_HEADERS, "Referrer-Policy": "same-origin"})
 
 
 def _login_page(csrf: str) -> HTMLResponse:
     from app.dashboard.yandex import configuration_errors, configured
 
     bot = get_settings().telegram_bot_username or ""
-    if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", bot):
+    telegram_ready = bool(re.fullmatch(r"[A-Za-z0-9_]{5,32}", bot))
+    yandex_ready = configured() and not configuration_errors()
+    if not telegram_ready and not yandex_ready:
         body = (
             '<section class="login-card"><p class="eyebrow">Личный кабинет</p>'
             '<h1>Вход временно недоступен</h1>'
@@ -165,26 +169,33 @@ def _login_page(csrf: str) -> HTMLResponse:
     body = (
         '<section class="login-card"><p class="eyebrow">Партнёрам</p>'
         '<h1>Личный кабинет</h1>'
-        '<p>Войдите через Telegram, привязанный к вашему партнёрскому аккаунту. '
-        'Пароль и API-ключ не потребуются.</p>'
-        '<div class="telegram-widget">'
-        '<script async src="https://telegram.org/js/telegram-widget.js?22"'
-        f' data-telegram-login="{escape(bot, quote=True)}"'
-        ' data-size="large" data-radius="8" data-userpic="false"'
-        ' data-onauth="NeironychTelegramAuth(user)"></script></div>'
-        '<p id="login-error" class="error" role="alert" hidden></p>'
-        f'<p class="hint">Нет доступа? Откройте <a href="https://t.me/{escape(bot, quote=True)}"'
-        ' target="_blank" rel="noopener noreferrer">бота Нейроныч</a> '
-        'и проверьте статус партнёрского аккаунта.</p>'
-        + (
-            '<form method="post" action="/cabinet/yandex/start">'
-            f'<input type="hidden" name="csrf" value="{escape(csrf, quote=True)}">'
-            '<button type="submit" class="outline">Войти с Яндекс ID</button></form>'
-            '<p class="hint">Для первого входа подключите Яндекс ID в настройках кабинета через Telegram.</p>'
-            if configured() and not configuration_errors() else ''
-        )
-        + '</section>'
     )
+    if telegram_ready:
+        body += (
+            '<p>Войдите через Telegram, привязанный к вашему партнёрскому аккаунту. '
+            'Пароль и API-ключ не потребуются.</p>'
+            '<div class="telegram-widget">'
+            '<script async src="https://telegram.org/js/telegram-widget.js?22"'
+            f' data-telegram-login="{escape(bot, quote=True)}"'
+            ' data-size="large" data-radius="8" data-userpic="false"'
+            ' data-onauth="NeironychTelegramAuth(user)"></script></div>'
+            '<p id="login-error" class="error" role="alert" hidden></p>'
+            f'<p class="hint">Нет доступа? Откройте <a href="https://t.me/{escape(bot, quote=True)}"'
+            ' target="_blank" rel="noopener noreferrer">бота Нейроныч</a> '
+            'и проверьте статус партнёрского аккаунта.</p>'
+        )
+    else:
+        body += '<p>Войдите или зарегистрируйтесь с Яндекс ID.</p>'
+    if yandex_ready:
+        body += (
+            '<form class="login-options" method="post" action="/cabinet/yandex/start">'
+            f'<input type="hidden" name="csrf" value="{escape(csrf, quote=True)}">'
+            '<button type="submit" name="mode" value="login" class="outline">Войти с Яндекс ID</button>'
+            '<button type="submit" name="mode" value="register" class="outline">'
+            'Зарегистрироваться с Яндекс ID</button></form>'
+            '<p class="hint">Войдите или создайте аккаунт через Яндекс ID. Telegram не требуется.</p>'
+        )
+    body += '</section>'
     return _document("Вход", body, login=True, csrf=csrf)
 
 
@@ -293,3 +304,7 @@ from app.dashboard.yandex import router as yandex_router  # noqa: E402
 
 router.include_router(yandex_router)
 router.include_router(portal_router)
+
+from app.dashboard.playground import router as playground_router  # noqa: E402
+
+router.include_router(playground_router)

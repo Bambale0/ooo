@@ -10,12 +10,17 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 
 from app.billing.models import CoverageLedgerEntry, LedgerEntry
+from app.infrastructure.config import get_settings
 from app.payments.lava_top import LavaTopClient, LavaTopError
 from app.payments.models import PaymentInvoice
 from app.payments.service import create_or_resume_lava_invoice
 from tests.test_crypto_payments import _partner_with_api_key
 
 
+@pytest.mark.parametrize(
+    ("surcharge", "gross"),
+    [(Decimal("0"), Decimal("5000")), (Decimal("0.10"), Decimal("5500"))],
+)
 @pytest.mark.parametrize(
     ("failure", "error_code", "upstream_status"),
     [
@@ -27,8 +32,9 @@ from tests.test_crypto_payments import _partner_with_api_key
     ],
 )
 async def test_lava_create_failure_persists_safe_diagnostics_without_retry_or_credit(
-    db_session, caplog, failure, error_code, upstream_status,
+    db_session, caplog, monkeypatch, failure, error_code, upstream_status, surcharge, gross,
 ):
+    monkeypatch.setattr(get_settings(), "lava_top_surcharge_rate", surcharge)
     partner, _ = await _partner_with_api_key(db_session, telegram_id=f"lava-diagnostic-{failure}")
     buyer_email = "private-buyer@example.org"
     api_key = "fake-api-key-not-a-credential"
@@ -86,7 +92,7 @@ async def test_lava_create_failure_persists_safe_diagnostics_without_retry_or_cr
         assert payment.paid_at is None
         assert payment.credited_at is None
         assert payment.requested_rub == Decimal("5000")
-        assert payment.provider_amount_rub == Decimal("5500")
+        assert payment.provider_amount_rub == gross
         assert partner.balance_rub == Decimal("0")
         assert await db_session.scalar(select(func.count()).select_from(LedgerEntry)) == 0
         assert await db_session.scalar(select(func.count()).select_from(CoverageLedgerEntry)) == 0
