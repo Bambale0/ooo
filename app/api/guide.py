@@ -63,7 +63,7 @@ async def _public_connection_guide(db: DbSession, lang: str) -> HTMLResponse:
     model_rows = [model for model in model_rows if model.slug in MODELS]
     enabled = (
         f'<p class="doc-model-count">{len(model_rows)} '
-        + ("публично доступных моделей" if ru else "publicly available models")
+        + ("моделей в публичном каталоге" if ru else "publicly available models")
         + "</p>"
         + table(
             (
@@ -87,7 +87,7 @@ async def _public_connection_guide(db: DbSession, lang: str) -> HTMLResponse:
     )
     if not model_rows:
         enabled += (
-            "<p>Публично включённых моделей пока нет.</p>"
+            "<p>В публичном каталоге пока нет доступных моделей.</p>"
             if ru
             else "<p>No models are currently enabled for public partner use.</p>"
         )
