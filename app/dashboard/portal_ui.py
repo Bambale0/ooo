@@ -16,6 +16,7 @@ from app.billing.models import LedgerEntry
 from app.catalog.video_edit_pricing import EDIT_MODE, EDIT_MODEL, edit_markup, retail_rate
 from app.generations.models import Generation
 from app.infrastructure.config import get_settings
+from app.infrastructure.urls import docs_href
 from app.payments.models import PaymentInvoice
 
 _SECTIONS = (
@@ -120,7 +121,7 @@ def _nav(active: str) -> str:
         )
     items.append('<div class="nav-caption">Разработчикам</div>')
     items.append(
-        '<a href="/guide?lang=ru" class="nav-item">'
+        f'<a href="{_e(docs_href("?lang=ru", legacy_path="/guide"))}" class="nav-item">'
         '<span class="nav-symbol" aria-hidden="true">⌗</span>Документация ↗</a>'
     )
     items.append(
@@ -177,7 +178,7 @@ def page_html(
         '<span class="breadcrumb-root">Партнёрский кабинет</span>'
         f'<span class="breadcrumb-divider">/</span><span class="breadcrumb-active">{_e(title)}</span></div>'
         '<div class="topbar-actions">'
-        '<a class="button button-secondary topbar-docs" href="/guide?lang=ru">'
+        f'<a class="button button-secondary topbar-docs" href="{_e(docs_href("?lang=ru", legacy_path="/guide"))}">'
         'Документация ↗</a>'
         '<span class="topbar-balance"><span>Баланс</span>'
         f'<strong>{_e(_rub(partner.balance_rub))}</strong></span>'
@@ -185,7 +186,7 @@ def page_html(
         f'<span class="avatar" aria-label="{_e(partner.company_name)}">N</span></div></header>'
         f'<main id="content" class="portal-content">{info}{body}</main>'
         '<footer class="portal-footer"><span>© Нейроныч · API Platform</span>'
-        '<a href="/docs">Документация</a><a href="/prices">Тарифы</a>'
+        f'<a href="{_e(docs_href())}">Документация</a><a href="/prices">Тарифы</a>'
         '<span>Все суммы в ₽</span></footer></div></div>'
         '<div id="menu-backdrop" class="menu-backdrop" hidden></div>'
         '</body></html>'

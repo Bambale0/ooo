@@ -100,6 +100,7 @@ class Settings(BaseSettings):
     payment_expired_recheck_seconds: int = Field(default=3 * 86400, ge=3600, le=30 * 86400)
     lava_top_recovery_max_pages: int = Field(default=5, ge=1, le=100)
     public_api_base_url: str = "http://localhost:8000"
+    public_docs_url: str = ""  # Optional public reference URL on a separate website.
     public_media_base_url: str | None = None
     media_storage_backend: str = "local"
     # Absent checker or resource pressure keeps the established maximum reserve.

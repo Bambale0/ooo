@@ -1,6 +1,6 @@
 # Нейроныч
 
-[Публичный прайс в рублях](https://api.xn--e1aikcel5c5a.online/prices) · [Документация API](https://api.xn--e1aikcel5c5a.online/docs)
+[Публичный прайс в рублях](https://api.xn--e1aikcel5c5a.online/prices) · [Документация API](https://xn--e1aikcel5c5a.online/docs)
 
 Закрытый B2B SaaS/API-сервис для партнёров, которые встраивают AI-генерацию в свои продукты и боты. Партнёр получает единый API Нейроныча, пополняет общий RUB-баланс, запускает генерации и сам определяет цену для своего конечного пользователя.
 
@@ -201,7 +201,7 @@ ArgoLink — первый adapter, но domain layer не должен зави�
 Планируемые публичные точки:
 
 - API: `api.нейроныч.online`
-- Docs: `docs.нейроныч.online`
+- Docs: `https://нейроныч.online/docs` (`PUBLIC_DOCS_URL`); API host `/docs` and `/guide` remain aliases.
 
 Telegram transport может использовать отдельный stateless proxy outside RF, при этом partner API должен идти напрямую в RF production.
 

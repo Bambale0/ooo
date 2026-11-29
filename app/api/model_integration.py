@@ -18,6 +18,7 @@ from app.api.text_reference import EXAMPLES as TEXT_EXAMPLES
 from app.api.text_reference import PUBLIC_TEXT_MODELS
 from app.catalog.models import Model, PartnerModelGrant
 from app.contracts.registry import MODELS, image_reference_limit, validate_request
+from app.infrastructure.urls import docs_url
 
 CATEGORY_LABELS = {"chat": "Текст", "image": "Изображения", "video": "Видео"}
 TEXT_FIELDS = {
@@ -82,7 +83,7 @@ class ModelDocument:
     @property
     def guide_url(self):
         anchor = {"chat": "text", "image": "images", "video": "video"}[self.category]
-        return f"{self.base_url}/docs#{anchor}"
+        return docs_url(f"#{anchor}", base_url=self.base_url)
 
 
 def _display(value):

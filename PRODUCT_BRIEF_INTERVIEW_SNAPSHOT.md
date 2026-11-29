@@ -2561,3 +2561,8 @@ per-partner lookup uses a concurrent partial index, excluding ordinary history.
 по email/имени запрещено. Привязка Яндекса к существующему аккаунту остаётся
 отдельным подтверждённым действием. Это уточнение отменяет прежнее требование
 обязательной регистрации через Telegram для пользователей Яндекса.
+
+
+## Public documentation origin (2026-11-29)
+
+Owner decision: replace the old docs subdomain with https://нейроныч.online/docs. The public inference reference (including model-specific PDF and agent Markdown) is served there. Keep the inference API, pricing and cabinet at the API origin; old API-host documentation paths stay compatible. On the shared apex host, preserve the other application's home and API, move its previous Swagger page to /swagger, and forward only the public reference and explicitly allowlisted assets to the partner API. Separate sitemap origins. This supersedes older docs-subdomain references in this snapshot; it does not publish private OpenAPI on the partner API.

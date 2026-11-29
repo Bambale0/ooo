@@ -6,9 +6,12 @@ from urllib.parse import quote
 from xml.sax.saxutils import escape as xml_escape
 
 from app.infrastructure.config import get_settings
+from app.infrastructure.urls import docs_url
 
 
 def canonical_url(path: str) -> str:
+    if path == "/docs" or path.startswith("/docs?"):
+        return docs_url(path.removeprefix("/docs"))
     return get_settings().public_api_base_url.rstrip("/") + path
 
 

@@ -18,6 +18,7 @@ from app.billing.history import final_generation_charge, partner_transactions
 from app.billing.safe_to_withdraw import calculate_safe_to_withdraw
 from app.generations.models import Generation
 from app.infrastructure.config import get_settings
+from app.infrastructure.urls import docs_url
 from app.payments.crypto_pay import get_crypto_pay_client
 from app.payments.models import PaymentInvoice
 from app.payments.schemas import normalize_buyer_email
@@ -594,9 +595,9 @@ async def handle_callback(event, db, dialog) -> None:
         await show(event, "Руководство по API Нейроныча\n\n"
                    "Начните с авторизации и примеров запросов, затем выберите нужную модель. "
                    "Для доступа понадобится API-ключ из соответствующего раздела кабинета.\n\n"
-                   + get_settings().public_api_base_url.rstrip("/") + "/guide",
+                   + docs_url(legacy_path="/guide"),
                    keyboard(("Выбрать модель", "docs_models:0"),
-                            ("Открыть веб-документацию", get_settings().public_api_base_url.rstrip("/") + "/guide")))
+                            ("Открыть веб-документацию", docs_url(legacy_path="/guide"))))
     elif data.startswith(("docs_models:", "docs_model:", "docs_pdf:", "docs_agent:")):
         from app.telegram.model_docs import model_docs_callback
 

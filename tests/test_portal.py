@@ -348,3 +348,14 @@ async def test_partner_pages_omit_internal_commercial_details(portal_browser, po
         await portal_browser.get('/cabinet?section=models')
     ).text
     assert 'Кредитный лимит' in (await portal_browser.get('/cabinet?section=credits')).text
+
+
+async def test_cabinet_links_to_configured_public_docs_origin(portal_browser, portal_accounts, monkeypatch):
+    docs = "https://xn--e1aikcel5c5a.online/docs"
+    monkeypatch.setattr(get_settings(), "public_docs_url", docs)
+    login = await portal_browser.get("/cabinet")
+    assert f'href="{docs}"' in login.text
+    await _authenticate(portal_browser, portal_accounts[0])
+    page = await portal_browser.get("/cabinet")
+    assert f'href="{docs}?lang=ru"' in page.text
+    assert 'href="/cabinet?section=integration"' in page.text
