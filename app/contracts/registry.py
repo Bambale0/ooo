@@ -6,6 +6,7 @@ ArgoLink remains authoritative for the underlying model's semantic validation.
 
 import copy
 import json
+import re
 from decimal import Decimal
 from importlib.resources import files
 from typing import Any
@@ -21,7 +22,24 @@ SEEDANCE = {name for name in MODELS if name.startswith("seedance-")}
 # Limit profile shared by Seedance 2.5 and its self-developed variants. Compared by
 # family membership so a newly contracted variant cannot silently inherit the 2.0
 # limits (15s, 9 references, audio-needs-visual) that differ from the provider card.
-SEEDANCE_25_FAMILY = {"seedance-2.5", "seedance-2.5-self-developed-nsfw"}
+SEEDANCE_25_FAMILY = {"seedance-2.5", "seedance-2.5-self-developed-nsfw", "seedance-2.5-flash"}
+KLING_MODELS = {"kling-4.0"}
+# Reviewed model-specific limit; do not impose it on unrelated text models.
+TEXT_OUTPUT_LIMITS = {"qwen3.8-max": 131_072}
+
+
+def request_warnings(body: dict[str, Any]) -> tuple[str, ...]:
+    """Static compatibility notices; never echo client values or rewrite controls."""
+    if body.get("model") != "qwen3.8-max":
+        return ()
+    warnings = []
+    if any(key in body for key in ("enable_thinking", "thinking_budget", "reasoning_effort", "thinking")) or (
+        isinstance(body.get("reasoning"), dict) and "effort" in body["reasoning"]
+    ):
+        warnings.append("thinking_controls_ignored")
+    if "service_tier" in body:
+        warnings.append("service_tier_unsupported")
+    return tuple(warnings)
 
 
 def contract(model: str, protocol: str) -> dict[str, Any]:
@@ -41,14 +59,30 @@ def integer(value: Any, name: str, minimum: int, maximum: int) -> int:
 
 
 def image_reference_limit(model: str, *, multipart: bool = False) -> int:
+    profile = MODELS.get(model, {}).get("image")
+    if profile:
+        return profile["max_references"]
     if model.startswith("gpt-image"):
         return 16
-    if model == "nano-banana-pro":
+    if model in {"nano-banana-pro", "nano-banana-2.1"}:
         return 14
     return 1 if multipart and not model.startswith("nano-") else 3
 
 
-def validate_request(protocol: str, original: dict[str, Any]) -> dict[str, Any]:
+def _contains_video_input(value: Any) -> bool:
+    """Inspect media structure, not words in messages or tool schemas."""
+    if isinstance(value, list):
+        return any(_contains_video_input(item) for item in value)
+    if not isinstance(value, dict):
+        return False
+    if value.get("type") in {"video_url", "input_video", "video"}:
+        return True
+    if "video_url" in value or "input_video" in value:
+        return True
+    return any(_contains_video_input(item) for item in value.values())
+
+
+def validate_request(protocol: str, original: dict[str, Any], *, multipart: bool = False) -> dict[str, Any]:
     """Return a copy without dropping or injecting provider request controls."""
     body = copy.deepcopy(original)
     model = body.get("model")
@@ -59,9 +93,16 @@ def validate_request(protocol: str, original: dict[str, Any]) -> dict[str, Any]:
         required = "input" if protocol == "responses" else "messages"
         if required not in body:
             raise ValueError(f"{required}_required")
+        # Alibaba Qwen3.8-Max can parse video natively, but the reviewed
+        # ArgoLink route rejects official type=video_url/fps requests with
+        # HTTP 400 ("model does not support capability: video"), 2026-10-15.
+        # Fail before partner funds are reserved, and never silently turn
+        # a video into text/stills. Remove only after an upstream live smoke.
+        if model == "qwen3.8-max" and _contains_video_input(body[required]):
+            raise ValueError("video_input_unavailable")
         for key in ("max_tokens", "max_completion_tokens", "max_output_tokens"):
             if key in body:
-                integer(body[key], key, 1, 10_000_000)
+                integer(body[key], key, 1, TEXT_OUTPUT_LIMITS.get(model, 10_000_000))
         if protocol == "messages" and "max_tokens" not in body:
             raise ValueError("max_tokens_required")
         if "stream" in body and not isinstance(body["stream"], bool):
@@ -70,7 +111,12 @@ def validate_request(protocol: str, original: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(body.get("prompt", ""), str):
         raise ValueError("invalid_prompt")
     if protocol in IMAGE_PROTOCOLS:
-        maximum = 7 if model.startswith("gpt-image") else 4 if model.startswith("nano-") else 10
+        profile = MODELS[model].get("image")
+        maximum = (
+            profile["max_outputs"]
+            if profile
+            else (7 if model.startswith("gpt-image") else 4 if model.startswith("nano-") else 10)
+        )
         integer(body.get("n", 1), "n", 1, maximum)
         if not body.get("prompt", "").strip():
             raise ValueError("prompt_required")
@@ -78,24 +124,39 @@ def validate_request(protocol: str, original: dict[str, Any]) -> dict[str, Any]:
             refs = body["images"]
             if not isinstance(refs, list) or not 1 <= len(refs) <= image_reference_limit(model):
                 raise ValueError("invalid_reference_images")
+        if profile:
+            from app.contracts.image_profiles import validate_profile_request
+
+            validate_profile_request(protocol, body, profile, multipart=multipart)
         if model.startswith("nano-"):
             if body.get("response_format", "b64_json") != "b64_json":
                 raise ValueError("unsupported_response_format")
             ratios = {"1:1", "16:9", "9:16", "4:3", "3:4"}
-            if model == "nano-banana-pro":
+            if model in {"nano-banana-pro", "nano-banana-2.1"}:
                 ratios |= {"3:2", "2:3", "5:4", "4:5", "21:9"}
+            if model == "nano-banana-2.1":
+                ratios |= {"1:4", "4:1", "1:8", "8:1"}
+                # ArgoLink documents resolution, not size, for this model;
+                # rejecting size also prevents an unpriced 4K request.
+                if "size" in body:
+                    raise ValueError("unsupported_size")
             if body.get("aspect_ratio", "1:1") not in ratios:
                 raise ValueError("unsupported_aspect_ratio")
         # Derived from the reviewed contract tiers rather than a per-model literal,
         # so a newly contracted model cannot silently lose a resolution the provider
         # actually serves (or gain one it rejects).
         resolutions = {tier["label"].lower() for tier in MODELS[model]["procurement"]["tiers"]}
-        if not model.startswith("gpt-image") and str(body.get("resolution", "1k")).lower() not in resolutions:
+        if not model.startswith("gpt-image") and image_resolution(body).lower() not in resolutions:
             raise ValueError("unsupported_resolution")
         image_tier(body)
         return body
     validate_video(body)
     return body
+
+
+def image_resolution(body: dict[str, Any]) -> str:
+    default = MODELS.get(body.get("model"), {}).get("image", {}).get("default_resolution", "1K")
+    return str(body.get("resolution", default)).upper()
 
 
 def image_tier(body: dict[str, Any]) -> str:
@@ -109,7 +170,7 @@ def image_tier(body: dict[str, Any]) -> str:
             raise ValueError("invalid_size")
         edge = max(dimensions)
         return "1K" if edge <= 1024 else "2K" if edge <= 2048 else "4K"
-    return str(body.get("resolution", "1K")).upper()
+    return image_resolution(body)
 
 
 def _alias(body: dict, canonical: str, alias: str) -> Any:
@@ -191,19 +252,52 @@ def validate_video(original: dict[str, Any]) -> None:
     body = normalized_video(original)
     model = body["model"]
     seedance = model in SEEDANCE
+    kling = model in KLING_MODELS
     minimax = model == "minimax-h3"
-    url_video = seedance or minimax
-    wan = model == "wan-3"
-    maximum = 30 if model in SEEDANCE_25_FAMILY | {"wan-3"} else 15
-    minimum = 4 if url_video else 2 if wan else 1
-    edit = body.get("omni_reference_task_type") == "edit"
-    if edit and (
+    wan = model in {"wan-3", "wan-3-prime"}
+    prime = model == "wan-3-prime"
+    url_video = seedance or kling or minimax or wan
+    draft_task = body.get("draft_task")
+    if "draft_task" in body:
+        if (
+            model != "seedance-2.5"
+            or set(body) != {"model", "draft_task"}
+            or not isinstance(draft_task, dict)
+            or set(draft_task) != {"id"}
+            or not isinstance(draft_task.get("id"), str)
+            or not re.fullmatch(r"[A-Za-z0-9_-]{1,255}", draft_task["id"])
+        ):
+            raise ValueError("invalid_draft_request")
+        return
+    task_type = body.get("omni_reference_task_type", "auto")
+    draft = body.get("draft")
+    if "draft" in body and (
+        model != "seedance-2.5"
+        or draft is not True
+        or task_type not in {"auto", "reference"}
+        or body.get("resolution", "480p") != "480p"
+    ):
+        raise ValueError("invalid_draft_request")
+    maximum = 30 if model in SEEDANCE_25_FAMILY or kling or wan else 15
+    minimum = 2 if model == "wan-3" else 3 if kling else 4 if url_video else 1
+    edit = task_type == "edit"
+    extend = task_type == "extend"
+    if edit and model == "wan-3":
+        if any(key in body for key in ("duration", "aspect_ratio", "size")):
+            raise ValueError("invalid_edit_request")
+    elif edit and (
         model not in SEEDANCE_25_FAMILY
         or not isinstance(body.get("duration", -1), int)
         or body.get("duration", -1) != -1
         or body.get("aspect_ratio", "adaptive") != "adaptive"
     ):
         raise ValueError("invalid_edit_request")
+    if extend and (
+        model != "seedance-2.5"
+        or "aspect_ratio" in body
+        or "size" in original
+    ):
+        raise ValueError("invalid_extend_request")
     if not edit:
         integer(body.get("duration", 5), "duration", minimum, maximum)
     integer(body.get("n", 1), "n", 1, 1)
@@ -213,12 +307,16 @@ def validate_video(original: dict[str, Any]) -> None:
     ref_fields = ("reference_images", "reference_videos", "reference_audios")
     counts = []
     limits = (
-        (30, 10, 10, 50)
+        (10, 5, 5, 20)
+        if model == "seedance-2.5-flash"
+        else (30, 10, 10, 50)
         if model in SEEDANCE_25_FAMILY
-        else (9, 3, 3, 15)
+        else (9, 3, 3, 12)
         if minimax
         else (9, 3, 3, 12)
         if seedance
+        else (10, 5, 0, 15)
+        if kling
         else (10, 5, 5, 20)
         if wan
         else (7, 0, 0, 7)
@@ -232,37 +330,79 @@ def validate_video(original: dict[str, Any]) -> None:
         refs.extend(items)
     if sum(counts) > limits[3]:
         raise ValueError("reference_limit_exceeded")
-    if url_video and model not in SEEDANCE_25_FAMILY and counts[2] and not (counts[0] or counts[1]):
+    if edit and model in {"seedance-2.5", "seedance-2.5-flash"} and (counts[1] != 1 or counts[2] or "size" in original):
+        raise ValueError("edit_requires_single_video")
+    if extend and not counts[1]:
+        raise ValueError("extend_requires_video")
+    audio_needs_visual = (seedance and model not in SEEDANCE_25_FAMILY) or minimax or prime
+    if audio_needs_visual and counts[2] and not (counts[0] or counts[1]):
         raise ValueError("audio_requires_visual_reference")
     start = body.get("start_image", body.get("image"))
     end = body.get("end_image")
-    if (start and refs) or (end and not start) or (edit and (start or not counts[1])):
+    if kling and (start or end):
+        raise ValueError("frames_not_supported")
+    if (start and refs) or (end and not start) or ((edit or extend) and (start or not counts[1])):
         raise ValueError("conflicting_media_inputs")
-    if minimax and start and "aspect_ratio" in body:
+    if prime and (start or end):
+        raise ValueError("frames_not_supported")
+    if minimax and start and body.get("aspect_ratio", "adaptive") != "adaptive":
         raise ValueError("frame_aspect_ratio_is_derived_from_input")
     if not url_video and not wan and counts[0] and body.get("resolution") == "1080p":
         raise ValueError("reference_resolution_not_supported")
     ratios = {"1:1", "16:9", "9:16", "4:3", "3:4"}
     ratios |= {"21:9"} if url_video else set() if wan else {"3:2", "2:3"}
+    if kling:
+        ratios = {"21:9", "16:9", "1:1", "9:16"} | ({"adaptive"} if refs else set())
     if seedance and start:
         ratios = {"adaptive"} if model in SEEDANCE_25_FAMILY else ratios | {"adaptive"}
     if edit:
         ratios = {"adaptive"}
-    if minimax and refs and not start:
+    if minimax and (refs or start):
         ratios.add("adaptive")
+    if wan:
+        ratios = {"16:9", "1:1", "9:16"} if prime else ratios | {"21:9", "adaptive"}
     if "aspect_ratio" in body and body["aspect_ratio"] not in ratios:
         raise ValueError("unsupported_aspect_ratio")
     prompt = body.get("prompt", "")
-    if (not prompt.strip() and not (refs or start)) or ((edit or wan or minimax) and not prompt.strip()):
+    if (not prompt.strip() and not (refs or start)) or ((edit or extend or wan or minimax) and not prompt.strip()):
         raise ValueError("prompt_required")
-    if (seedance and len(prompt.encode()) > 40000) or (wan and len(prompt) > 4500):
+    if kling and not prompt.strip():
+        raise ValueError("prompt_required")
+    if (seedance and len(prompt.encode()) > 40000) or (wan and len(prompt) > 20000) or (minimax and len(prompt) > 7000):
+        raise ValueError("prompt_too_long")
+    if kling and len(prompt) > (26000 if prompt.isascii() else 11000):
         raise ValueError("prompt_too_long")
     if url_video:
         if len(json.dumps(original, ensure_ascii=False, separators=(",", ":")).encode()) >= 1024 * 1024:
             raise ValueError("video_body_too_large")
-        if "seed" in body or body.get("watermark") is True or body.get("generate_audio") is False:
-            raise ValueError("unsupported_generation_control")
-        if body.get("omni_reference_task_type", "auto") not in {"auto", "reference", "edit"}:
+        # Wan 3 supports explicit seed and silent video; Prime does not.
+        if model == "wan-3":
+            if "seed" in body:
+                integer(body["seed"], "seed", 0, 4294967295)
+            if "generate_audio" in body and not isinstance(body["generate_audio"], bool):
+                raise ValueError("invalid_generate_audio")
+            if body.get("watermark") is True:
+                raise ValueError("unsupported_generation_control")
+        elif kling:
+            if "generate_audio" in body and not isinstance(body["generate_audio"], bool):
+                raise ValueError("invalid_generate_audio")
+            if "seed" in body or body.get("watermark") is True:
+                raise ValueError("unsupported_generation_control")
+        else:
+            # Seedance 2.5 supports a silent result. Reject boolean lookalikes.
+            if (
+                model in {"seedance-2.5", "seedance-2.5-flash"}
+                and "generate_audio" in body
+                and not isinstance(body["generate_audio"], bool)
+            ):
+                raise ValueError("invalid_generate_audio")
+            if (
+                "seed" in body
+                or body.get("watermark") is True
+                or (body.get("generate_audio") is False and model not in {"seedance-2.5", "seedance-2.5-flash"})
+            ):
+                raise ValueError("unsupported_generation_control")
+        if task_type not in {"auto", "reference", "edit", "extend"}:
             raise ValueError("unsupported_task_type")
         for ref in [*refs, *([start] if start else []), *([end] if end else [])]:
             if not isinstance(ref, dict) or not isinstance(ref.get("url"), str):
@@ -276,8 +416,14 @@ def video_reserve_seconds(original: dict[str, Any]) -> int:
     body = normalized_video(original)
     model = body["model"]
     refs = body.get("reference_videos", [])
-    output = 30 if body.get("omni_reference_task_type") == "edit" else int(body.get("duration", 5))
+    output = (
+        30
+        if body.get("omni_reference_task_type") == "edit" or "draft_task" in body
+        else int(body.get("duration", 5))
+    )
     # Provider validates actual media lengths. Reserve the documented upper bound,
     # never trust a client-supplied duration for billable input media.
-    ref_bound = 30 if model in SEEDANCE_25_FAMILY else 15
-    return min(30, output + ref_bound) if model == "wan-3" and refs else output + (ref_bound if refs else 0)
+    ref_bound = 30 if model in SEEDANCE_25_FAMILY or model in KLING_MODELS else 15
+    if model in {"wan-3", "wan-3-prime"} and refs:
+        return min(30, output + ref_bound)
+    return output + (ref_bound if refs else 0)

@@ -11,6 +11,21 @@ class SecretRedactingFormatter(JsonFormatter):
         super().__init__(*args, **kwargs)
         self._secrets = tuple(value for value in secrets if isinstance(value, str) and len(value) >= 8)
 
+    def process_log_record(self, record):
+        # Signed URLs are ephemeral credentials, including capabilities in paths
+        # rather than query strings. Scrub BEFORE JSON escaping, recursively, so
+        # HTTPX messages, extra fields and exception traces cannot leak tickets.
+        def redact(value):
+            if isinstance(value, str):
+                return re.sub(r"https?://[^\s<>]+", "[URL_REDACTED]", value)
+            if isinstance(value, dict):
+                return {redact(key): redact(item) for key, item in value.items()}
+            if isinstance(value, (list, tuple)):
+                return [redact(item) for item in value]
+            return value
+
+        return redact(super().process_log_record(record))
+
     def format(self, record):
         # Redact the final formatted string, including exception tracebacks and extras.
         result = super().format(record)
@@ -31,6 +46,11 @@ def configure_logging() -> None:
     secrets = [
         settings.admin_api_token,
         settings.argolink_api_key,
+        (
+            settings.argolink_registration_key_pool_json.get_secret_value()
+            if settings.argolink_registration_key_pool_json
+            else None
+        ),
         settings.infai_system_token.get_secret_value() if settings.infai_system_token else None,
         (
             settings.provider_notification_webhook_secret.get_secret_value()
@@ -38,6 +58,7 @@ def configure_logging() -> None:
         ),
         settings.crypto_pay_api_token,
         settings.telegram_bot_token,
+        settings.yandex_client_secret.get_secret_value() if settings.yandex_client_secret else None,
         settings.provider_credentials_master_key,
         settings.s3_secret_access_key,
         settings.database_url,
@@ -54,3 +75,5 @@ def configure_logging() -> None:
         logger = logging.getLogger(name)
         logger.handlers.clear()
         logger.propagate = True
+        if name in {"httpx", "httpcore"}:
+            logger.setLevel(logging.WARNING)

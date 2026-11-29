@@ -50,6 +50,48 @@ EXAMPLES = {
             "response_format": "b64_json",
         },
     ),
+    "image-seedream55": (
+        "images/generations",
+        {
+            "model": "seedream-5.5",
+            "prompt": "A cinematic landscape at sunrise",
+            "resolution": "2k",
+            "aspect_ratio": "16:9",
+            "n": 1,
+            "response_format": "b64_json",
+        },
+    ),
+    "image-seedream55-edit": (
+        "images/edits",
+        {
+            "model": "seedream-5.5",
+            "prompt": "Change the background to blue",
+            "images": [{"image_url": "https://media.example.com/reference.png"}],
+            "resolution": "2k",
+            "n": 1,
+        },
+    ),
+    "image-seedream-pro": (
+        "images/generations",
+        {
+            "model": "seedream-5.0-pro",
+            "prompt": "A ceramic cup on a plain background",
+            "resolution": "2k",
+            "aspect_ratio": "16:9",
+            "n": 1,
+            "response_format": "b64_json",
+        },
+    ),
+    "image-seedream-pro-edit": (
+        "images/edits",
+        {
+            "model": "seedream-5.0-pro",
+            "prompt": "Change the cup color to green",
+            "images": [{"image_url": "https://media.example.com/cup.png"}],
+            "resolution": "2k",
+            "n": 1,
+        },
+    ),
     "image-sunburst": (
         "images/generations",
         {
@@ -59,6 +101,49 @@ EXAMPLES = {
             "quality": "high",
             "n": 1,
             "response_format": "b64_json",
+        },
+    ),
+    "image-gpt-26": (
+        "images/generations",
+        {
+            "model": "gpt-image-2.6-flare",
+            "prompt": "A ceramic cup on a plain blue background",
+            "size": "2048x1152",
+            "quality": "max",
+            "n": 1,
+            "response_format": "b64_json",
+        },
+    ),
+    "image-gpt-26-edit": (
+        "images/edits",
+        {
+            "model": "gpt-image-2.6-sunburst",
+            "prompt": "Change the cup color to green",
+            "images": [{"image_url": "https://media.example.com/cup.png"}],
+            "size": "1440x1440",
+            "quality": "xhigh",
+            "n": 1,
+            "response_format": "b64_json",
+        },
+    ),
+    "video-flash": (
+        "videos/generations",
+        {
+            "model": "seedance-2.5-flash",
+            "prompt": "A train approaching through the mist",
+            "duration": 5,
+            "resolution": "720p",
+            "aspect_ratio": "16:9",
+        },
+    ),
+    "video-flash-edit": (
+        "videos/generations",
+        {
+            "model": "seedance-2.5-flash",
+            "prompt": "Turn the daylight into sunset",
+            "omni_reference_task_type": "edit",
+            "reference_videos": [{"url": "https://media.example.com/source.mp4"}],
+            "resolution": "720p",
         },
     ),
     "video-reference": (
@@ -96,10 +181,38 @@ EXAMPLES = {
             "aspect_ratio": "adaptive",
         },
     ),
+    "video-extend": (
+        "videos/generations",
+        {
+            "model": "seedance-2.5",
+            "prompt": "Continue @Video 1 forward as the camera rises above the forest",
+            "reference_videos": [{"url": "https://media.example.com/source.mp4"}],
+            "omni_reference_task_type": "extend",
+            "duration": 5,
+            "resolution": "720p",
+        },
+    ),
+    "video-draft": (
+        "videos/generations",
+        {
+            "model": "seedance-2.5",
+            "prompt": "Preview a slow aerial shot over a foggy forest",
+            "duration": 5,
+            "draft": True,
+        },
+    ),
+    "video-draft-full": (
+        "videos/generations",
+        {
+            "model": "seedance-2.5",
+            "draft_task": {"id": "11111111-1111-4111-8111-111111111111"},
+        },
+    ),
 }
 
 # Public contract limits, deliberately independent of procurement/pricing metadata.
 VIDEO_LIMITS = (
+    ("seedance-2.5-flash", "4–30", "480p, 720p", "10 / 5 / 5 / 20"),
     ("seedance-2.5", "4–30", "480p, 720p, 1080p", "30 / 10 / 10 / 50"),
     ("seedance-2.5-self-developed-nsfw", "4–30", "720p, 1080p", "30 / 10 / 10 / 50"),
     ("seedance-2.0", "4–15", "480p, 720p, 1080p, 4k", "9 / 3 / 3 / 12"),
@@ -140,7 +253,7 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
 
     def params(rows):
         return table(
-            (t("Параметр", "Parameter"), t("Тип / обязательность", "Type / required"), t("Правила", "Rules")), rows
+            (t("Параметр", "Parameter"), t("Тип и обязательность", "Type / required"), t("Описание", "Rules")), rows
         )
 
     def example(name):
@@ -148,54 +261,63 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
         return code(f"POST /v1/{protocol}") + code(body)
 
     body = p(
-        "Нейроныч API · Контракт проверен 28.09.2026. Здесь описаны запросы генерации, их параметры и ответы. "
-        "Ключ выдаётся после подключения партнёра. Для генерации нужны активный ключ, доступная модель и баланс.",
+        "Документация API Нейроныча. В справочнике описаны методы API, параметры запросов, форматы ответов и "
+        "правила обработки ошибок. "
+        "Для выполнения генерации необходимы действующий API-ключ, доступная модель и достаточный баланс.",
         "Neironych API · Contract reviewed 2026-09-28. This reference covers generation requests, parameters and "
         "responses. Obtain a key through partner onboarding. Generations require an active key, an enabled model "
         "and sufficient balance.",
     )
     anchors = [
-        ("connect", "Подключение", "Connection"),
+        ("connect", "Подключение и авторизация", "Connection"),
+        ("balance", "Баланс", "Balance"),
         ("models", "Модели", "Models"),
         ("text", "Текст", "Text"),
         ("images", "Изображения", "Images"),
         ("video", "Видео", "Video"),
         ("uploads", "Загрузка референса", "Reference upload"),
-        ("python", "Полный пример Python", "Complete Python example"),
-        ("errors", "Ошибки и повторы", "Errors and repeated requests"),
+        ("python", "Пример интеграции на Python", "Complete Python example"),
+        ("errors", "Ошибки и повторные запросы", "Errors and repeated requests"),
     ]
     body += (
         '<nav class="contents">'
         + " · ".join(f'<a href="#{anchor}">{escape(t(ru, en))}</a>' for anchor, ru, en in anchors)
         + "</nav>"
     )
-    body += heading("connect", "Подключение", "Connection") + code(base_url)
+    body += heading("connect", "Подключение и авторизация", "Connection") + code(base_url)
     body += code(
         "Authorization: Bearer <PARTNER_API_KEY>\nContent-Type: application/json\n"
         "Idempotency-Key: <unique-request-key>\nX-Client-Request-Id: <your-task-id>"
     )
     body += p(
-        "Base URL выше не содержит /v1. Указывайте полный путь метода. Все операции, кроме GET /v1/models, "
-        "требуют авторизацию. Вместо Authorization допустим x-api-key; не передавайте оба заголовка. "
-        "Ключ храните на своём сервере, не в браузере или мобильном клиенте.",
+        "Базовый URL указан без префикса /v1. Добавляйте полный путь к нужному методу. Все операции, кроме GET "
+        "/v1/models, "
+        "требуют авторизации. Вместо Authorization можно использовать x-api-key. Передавайте только один из "
+        "этих заголовков. "
+        "Храните API-ключ на сервере приложения. Не включайте его в клиентский код браузера или мобильного приложения.",
         "The base URL above does not include /v1. Append the complete method path. Every operation except "
         "GET /v1/models requires authentication. x-api-key is an alternative to Authorization; do not send both. "
         "Keep the key on your server, never in a browser or mobile client.",
     )
     body += p(
-        "Idempotency-Key обязателен для всех POST генерации текста, изображений и видео: строка 8–160 символов, "
-        "например UUID. Один ключ обозначает один запрос в пределах партнёра, включая все его API-ключи. "
-        "Сохраните ключ и исходное тело до отправки. Для получения статуса, скачивания и создания "
-        "загрузки он не нужен.",
+        "Для POST-запросов генерации текста, изображений и видео обязателен заголовок Idempotency-Key: строка "
+        "длиной от 8 до 160 символов, "
+        "например UUID. Ключ идентифицирует одну операцию в пределах аккаунта партнёра независимо от "
+        "используемого API-ключа. "
+        "Сохраните ключ идемпотентности и исходное тело запроса до отправки. Для проверки статуса, скачивания и "
+        "создания "
+        "загрузки этот заголовок не требуется.",
         "Idempotency-Key is required for every text, image and video generation POST: a string of 8–160 characters, "
         "such as a UUID. A key identifies one request across the partner account, including its other API keys. "
         "Persist the key and original body before submitting. Status, download and upload-ticket "
         "operations do not need it.",
     )
     body += p(
-        "Необязательный X-Client-Request-Id сохраняет UUID задачи вашей системы и возвращается в статусе и callback. "
-        "Если ключ имеет вид generation:<UUID>:provider:<N>, UUID извлекается автоматически. Потерянный ответ "
-        "можно восстановить через GET /api/v1/generations/by-client-request-id/<UUID>.",
+        "Необязательный заголовок X-Client-Request-Id позволяет связать запрос с UUID задачи в вашей системе. "
+        "Идентификатор возвращается в ответе о статусе и в callback. "
+        "Если ключ имеет вид generation:<UUID>:provider:<N>, UUID извлекается автоматически. При потере "
+        "HTTP-ответа сведения о запросе "
+        "можно получить через GET /api/v1/generations/by-client-request-id/<UUID>.",
         "Optional X-Client-Request-Id persists your system task UUID and returns it in status and callback payloads. "
         "For generation:<UUID>:provider:<N> keys, the UUID is extracted automatically. Recover a lost response with "
         "GET /api/v1/generations/by-client-request-id/<UUID>.",
@@ -207,6 +329,7 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
         (t("Метод", "Method"), t("Успешный ответ", "Success response")),
         [
             ("GET /v1/models", "200 application/json"),
+            ("GET /v1/balance", "200 application/json"),
             ("POST /v1/responses", "200 application/json | text/event-stream"),
             ("POST /v1/chat/completions", "200 application/json | text/event-stream"),
             ("POST /v1/messages", "200 application/json | text/event-stream"),
@@ -219,13 +342,44 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
             ("POST /v1/media/uploads", "201 application/json"),
         ],
     )
+    body += heading("balance", "Баланс партнёра", "Partner balance")
+    body += p(
+        "Метод GET /v1/balance возвращает текущий баланс в рублях для аккаунта, которому принадлежит переданный "
+        "партнёрский "
+        "API-ключа. Требуется Authorization: Bearer <PARTNER_API_KEY> либо x-api-key. "
+        "Доступ к балансу другого партнёра и авторизация административным ключом не поддерживаются. "
+        "Запрос не создаёт генерацию, не списывает средства и не требует заголовка Idempotency-Key. "
+        "Ответ не кешируется (Cache-Control: no-store).",
+        "GET /v1/balance returns only the current RUB balance belonging to the provided partner API key. "
+        "Use Authorization: Bearer <PARTNER_API_KEY> or x-api-key. Another partner's balance and admin API "
+        "tokens cannot be used here. This GET creates no generation, charges nothing and needs no "
+        "Idempotency-Key. Responses have Cache-Control: no-store.",
+    )
+    body += code('curl --fail-with-body "$API_BASE/v1/balance" -H "Authorization: Bearer $API_KEY"')
+    body += code({
+        "partner_id": "<your-partner-id>",
+        "balance_rub": "999.99",
+        "credit_limit_rub": "250.00",
+        "available_balance_rub": "1249.99",
+    })
+    body += p(
+        "balance_rub — текущий остаток средств в рублях; credit_limit_rub — отдельно одобренный "
+        "кредитный лимит; available_balance_rub — их сумма. Для предупреждения о необходимости "
+        "пополнения средств используйте balance_rub, а не кредитный лимит. "
+        "Денежные значения передаются строками с точностью до копейки.",
+        "balance_rub is the actual RUB cash balance, credit_limit_rub the separately approved limit, "
+        "and available_balance_rub their sum. For low cash alerts compare balance_rub, not credit "
+        "availability. Amounts are returned as decimal strings with kopeck precision.",
+    )
     # The enabled-model table is inserted by guide.py, matching GET /v1/models.
     body += heading("models", "Доступность моделей", "Model availability")
     body += p(
-        "GET /v1/models — актуальный список включённых Model ID, без пагинации и без параметров. "
-        "data может быть пустым. Наличие модели в примере или таблице ограничений ниже не означает, что она включена "
-        "для генераций. Отдельные режимы и размеры также должны быть доступны для вашего подключения. "
-        "Model ID передавайте точно, включая регистр и версию.",
+        "Метод GET /v1/models возвращает актуальный список доступных идентификаторов моделей. Параметры запроса "
+        "и пагинация не предусмотрены. "
+        "Массив data может быть пустым. Наличие модели в примере или таблице ограничений не подтверждает её "
+        "доступность "
+        "для генерации. Поддержка отдельных режимов и размеров также зависит от условий подключения. "
+        "Передавайте идентификатор модели без изменений, включая регистр символов и версию.",
         "GET /v1/models returns currently enabled model IDs, with no pagination or parameters. data may be empty. "
         "A model appearing in an example or limits table below does not mean it is enabled for generations. "
         "Individual modes and sizes must also be available for your connection. Send the exact model ID, "
@@ -237,7 +391,8 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
     body += heading("images", "Изображения", "Images")
     body += p(
         "POST /v1/images/generations создаёт изображения. POST /v1/images/edits принимает JSON с images "
-        "или multipart/form-data с файлами. Запрос синхронный: дождитесь ответа, не создавайте второй при задержке.",
+        "или multipart/form-data с файлами. Запрос выполняется синхронно. При задержке ответа не отправляйте "
+        "новую генерацию.",
         "POST /v1/images/generations creates images. POST /v1/images/edits accepts JSON with images or "
         "multipart/form-data with files. Requests are synchronous: wait for the response; a delay is not a reason "
         "to submit another generation.",
@@ -247,22 +402,25 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
             (
                 "model",
                 "string · required",
-                t("Model ID семейства изображений из /v1/models.", "Image model ID from /v1/models."),
+                t("Идентификатор модели генерации изображений из /v1/models.", "Image model ID from /v1/models."),
             ),
             (
                 "prompt",
                 "string · required",
-                t("Непустое описание результата/изменений.", "Non-empty output/edit description."),
+                t(
+                    "Непустое текстовое описание требуемого результата или изменений.",
+                    "Non-empty output/edit description.",
+                ),
             ),
-            ("n", "integer · optional, 1", "GPT Image: 1–7; Nano Banana: 1–4; Grok Image: 1–10."),
+            ("n", "integer · optional, 1", "GPT Image: 1–7; Nano Banana: 1–4; Grok Image: 1–10; Seedream 5.0 Pro: 1."),
             (
                 "images",
                 "array<object> · edits",
                 t(
                     'JSON: [{"image_url":"https://…"}] или image_url с data:image/…;base64,…; '
-                    "GPT до 16, Nano Banana Pro до 14, остальные до 3.",
+                    "GPT до 16, Nano Banana Pro до 14, Seedream 5.0 Pro до 8, остальные до 3.",
                     'JSON: [{"image_url":"https://…"}] or a data:image/…;base64,… image_url; '
-                    "GPT up to 16, Nano Banana Pro up to 14, others up to 3.",
+                    "GPT up to 16, Nano Banana Pro up to 14, Seedream 5.0 Pro up to 8, others up to 3.",
                 ),
             ),
             (
@@ -270,8 +428,8 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
                 "object | file · optional",
                 t(
                     'GPT edits: {"image_url":"https://…/mask.png"} или файл PNG с альфа-каналом; '
-                    "прозрачная область меняется. "
-                    "Размер совпадает с первым изображением; не более одной маски.",
+                    "Редактируется область изображения, соответствующая прозрачной области маски. "
+                    "Размер маски должен совпадать с размером первого изображения. Допускается не более одной маски.",
                     'GPT edits: {"image_url":"https://…/mask.png"} or a PNG file with alpha; transparent '
                     "areas are edited. "
                     "Match the first image dimensions; at most one mask.",
@@ -281,8 +439,9 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
                 "size",
                 "string · optional, auto",
                 t(
-                    "GPT: auto или WIDTHxHEIGHT, например 1024x1024. Обе стороны положительные. "
-                    "Итоговые пиксели могут отличаться от запроса; проверяйте результат.",
+                    "GPT: auto или WIDTHxHEIGHT, например 1024x1024. Ширина и высота должны быть положительными. "
+                    "Фактические размеры изображения могут отличаться от запрошенных. Проверяйте размер "
+                    "полученного файла.",
                     "GPT: auto or WIDTHxHEIGHT, e.g. 1024x1024. Both dimensions are positive. "
                     "Actual output pixels may differ; inspect the result.",
                 ),
@@ -328,15 +487,50 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
     body += example("image") + example("image-edit")
     body += "<h3>Nano Banana 2 · 4K</h3>" + example("image-nano-2")
     body += "<h3>Nano Banana Pro · 4K</h3>" + example("image-nano-pro")
+    body += "<h3>Seedream 5.5</h3>" + example("image-seedream55") + example("image-seedream55-edit")
+    body += p(
+        "Seedream 5.5: 1k/2k, n=1, PNG, 11 пропорций. До 8 изображений-референсов в одном запросе; "
+        "каждый референс тарифицируется отдельно. Поддерживаются JSON images и multipart image[]. "
+        "Актуальные тарифы опубликованы в /pricing. Доступность модели проверяйте через GET /v1/models.",
+        "Seedream 5.5: 1k/2k, n=1, PNG, 11 aspect ratios. Up to 8 reference images per request; "
+        "each input image has a separate retail fee. JSON images and multipart image[] are supported. "
+        "Check /pricing for retail rates and /v1/models for availability.",
+    )
+    body += "<h3>Seedream 5.0 Pro</h3>" + example("image-seedream-pro") + example("image-seedream-pro-edit")
+    body += p(
+        "Seedream 5.0 Pro: 1k или 2k (по умолчанию), только n=1; JPEG. "
+        "Соотношения: 1:1, 16:9, 9:16, 4:3, 3:4, 3:2, 2:3, 21:9, 2:1, 1:2, 9:21. "
+        "Редактирование: до 8 референсов через JSON images или multipart image[]; суммарно до 48 MiB. "
+        "Размер HTTPS-референсов проверяется при обработке запроса. Формат ответа: b64_json или url. "
+        "Параметры size, quality и stream не поддерживаются. Доступность модели проверяйте в /v1/models.",
+        "Seedream 5.0 Pro: 1k or 2k (default), n=1 only; JPEG. "
+        "Aspect ratios: 1:1, 16:9, 9:16, 4:3, 3:4, 3:2, 2:3, 21:9, 2:1, 1:2, 9:21. "
+        "Edits accept up to 8 JSON images or multipart image[] references, 48 MiB combined. "
+        "HTTPS reference sizes are validated during request processing. Response format: b64_json or url. "
+        "size, quality and stream are unsupported. Check /v1/models for availability.",
+    )
     body += "<h3>GPT Image 2.5 Sunburst · 4K</h3>" + example("image-sunburst")
+    body += "<h3>GPT Image 2.6 Flare / Sunburst</h3>" + example("image-gpt-26") + example("image-gpt-26-edit")
+    body += p(
+        "Обе версии поддерживают 1K и 2K: size=auto либо ширинаxвысота с максимальной стороной 2048. "
+        "quality: auto, low, medium, high, xhigh, max; n от 1 до 7. "
+        "Редактирование: до 16 референсов через JSON images или multipart image[]. "
+        "Формат ответа: b64_json или url. Параметры resolution, aspect_ratio и 4K не поддерживаются. "
+        "Оплата за каждое фактически возвращённое изображение; доступность проверяйте в /v1/models.",
+        "Both variants support 1K and 2K: size=auto or widthxheight, with a longest edge of 2048. "
+        "quality: auto, low, medium, high, xhigh, max; n from 1 to 7. "
+        "Edits accept up to 16 references via JSON images or multipart image[]. "
+        "Response format: b64_json or url. resolution, aspect_ratio and 4K are unsupported. "
+        "Each returned image is billed; check /v1/models for availability.",
+    )
     body += p(
         "В multipart передавайте model, prompt, n как поля формы; файлы — повторяющимся image[] "
         "(также принимаются image, images, images[]). Лимиты файлов: GPT 16, Nano Banana Pro 14, "
-        "другие Nano 3, Grok 1; "
+        "другие Nano 3, Grok 1, Seedream 5.0 Pro 8; "
         "плюс одна mask у GPT. Не задавайте Content-Type вручную: клиент добавит boundary.",
         "For multipart, send model, prompt and n as form fields; repeat image[] for files "
         "(image, images and images[] are also accepted). File limits: GPT 16, Nano Banana Pro 14, "
-        "other Nano 3, Grok 1; "
+        "other Nano 3, Grok 1, Seedream 5.0 Pro 8; "
         "plus one GPT mask. Do not set Content-Type manually: the client supplies the boundary.",
     )
     body += code(
@@ -349,9 +543,11 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
     body += code({"created": 1790596800, "data": [{"b64_json": "<base64-encoded-image>"}]})
     body += p(
         "Ответ содержит data[] с b64_json или url в выбранном формате, возможен revised_prompt. "
-        "Декодируйте base64 либо сразу скачайте URL. Ссылки временные; срок постоянного хранения не гарантирован. "
-        "На внешние ссылки изображений не отправляйте API-ключ. X-Request-Id содержит наш ID запроса. Потерянный "
-        "HTTP-ответ можно восстановить через статус по нашему ID или X-Client-Request-Id. "
+        "Декодируйте данные base64 или скачайте файл по полученной ссылке. Ссылки действуют ограниченное время; "
+        "постоянное хранение результата не гарантируется. "
+        "Не передавайте API-ключ при скачивании изображений с внешних адресов. Заголовок X-Request-Id содержит "
+        "идентификатор запроса API. Потерянный "
+        "HTTP-ответ можно восстановить, проверив статус по идентификатору запроса API или X-Client-Request-Id. "
         "У GPT размерный класс определяется фактическими пикселями: до 1024 по длинной стороне — 1K, "
         "до 2048 — 2K, выше — 4K. Учитывается каждое возвращённое изображение.",
         "The response contains data[] with b64_json or url in the chosen format, and may include revised_prompt. "
@@ -361,24 +557,28 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
         "GPT size tiers use actual pixels: longest edge up to 1024 is 1K, up to 2048 is 2K, above is 4K. "
         "Each returned image counts.",
     )
-    body += heading("video", "Видео: создание и получение", "Video: creation and retrieval")
+    body += heading("video", "Генерация видео и получение результата", "Video: creation and retrieval")
     body += p(
         "POST /v1/videos/generations принимает только JSON. Все модели возвращают 202 с request_id; "
-        "это подтверждение приёма запроса, а не готовности видео. Сохраните ID. Все значения duration — целые секунды.",
+        "ответ подтверждает приём запроса, но не завершение генерации. Сохраните request_id. Длительность "
+        "duration указывается целым числом секунд.",
         "POST /v1/videos/generations accepts JSON only. Every model returns 202 with request_id; "
         "this acknowledges the request, not a completed video. Save the ID. duration values are integer seconds.",
     )
     body += params(
         [
-            ("model", "string · required", t("Точный ID доступной видеомодели.", "Exact enabled video model ID.")),
+            (
+                "model", "string · required",
+                t("Идентификатор доступной модели генерации видео.", "Exact enabled video model ID."),
+            ),
             (
                 "prompt",
                 "string",
                 t(
-                    "Обязателен без входных медиа; всегда обязателен для edit, Wan и MiniMax. "
+                    "Обязателен без входных медиа; всегда обязателен для edit, Kling, Wan и MiniMax. "
                     "Seedance: до 40 000 байт UTF-8; Wan: до 4500 символов. Ссылки на референсы: @Image "
                     "1, @Video 1, @Audio 1.",
-                    "Required without input media; always required for edit, Wan and MiniMax. "
+                    "Required without input media; always required for edit, Kling, Wan and MiniMax. "
                     "Seedance: up to 40,000 UTF-8 bytes; Wan: up to 4,500 characters. Refer to inputs as "
                     "@Image 1, @Video 1, @Audio 1.",
                 ),
@@ -387,9 +587,12 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
                 "duration",
                 "integer",
                 t(
-                    "Задавайте явно в диапазоне своей модели, см. таблицу. Для Seedance/MiniMax/Wan при пропуске — 5; "
-                    "у Grok задавайте обязательно для предсказуемой длины. Для Seedance 2.5 edit — -1 или пропустить.",
-                    "Set explicitly within the model range below. Seedance/MiniMax/Wan default to 5 when omitted; "
+                    "Указывайте длительность в пределах диапазона выбранной модели (см. таблицу). "
+                    "Для Seedance, Kling, MiniMax и Wan значение по умолчанию — 5 секунд; "
+                    "для Grok указывайте длительность явно. В режиме edit модели Seedance 2.5 передайте -1 или "
+                    "не указывайте параметр.",
+                    "Set explicitly within the model range below. "
+                    "Seedance/Kling/MiniMax/Wan default to 5 when omitted; "
                     "always set it for Grok to make length predictable. Seedance 2.5 edit: -1 or omit.",
                 ),
             ),
@@ -416,7 +619,8 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
                 "reference_images / reference_videos / reference_audios",
                 "array<object> · optional",
                 t(
-                    '[{"url":"https://…"}]. Порядок определяет нумерацию референсов. Лимиты каждого типа и суммы ниже. '
+                    '[{"url":"https://…"}]. Порядок элементов определяет нумерацию референсов. Ограничения для '
+                    'каждого типа и общее количество указаны ниже. '
                     "Не передавайте duration референса: длина определяется по файлу.",
                     '[{"url":"https://…"}]. Order determines reference numbering. Per-type and combined limits below. '
                     "Do not supply a reference duration: it is determined from the file.",
@@ -444,27 +648,40 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
                 "omni_reference_task_type",
                 "string · optional, auto",
                 t(
-                    "Seedance 2.5: auto, reference или edit; для edit см. отдельный пример.",
-                    "Seedance 2.5: auto, reference or edit; see the dedicated edit example.",
+                    "Seedance 2.5: auto, reference, edit или extend; для edit/extend см. отдельные примеры.",
+                    "Seedance 2.5: auto, reference, edit or extend; see the dedicated edit/extend examples.",
+                ),
+            ),
+            (
+                "draft / draft_task",
+                "boolean / object · Seedance 2.5",
+                t(
+                    "draft=true создаёт 480p-превью. Для полного 1080p результата отправьте только model и "
+                    'draft_task:{"id":"11111111-1111-4111-8111-111111111111"} в течение 7 дней.',
+                    "draft=true creates a 480p preview. For the full 1080p result send only model and "
+                    'draft_task:{"id":"11111111-1111-4111-8111-111111111111"} within 7 days.',
                 ),
             ),
             (
                 "generate_audio",
                 "boolean · optional",
                 t(
-                    "Seedance/MiniMax: false запрещён, звук нельзя отключить. Wan поддерживает переключатель звука. "
-                    "Не переносите опции одной модели на другую.",
-                    "Seedance/MiniMax reject false: audio cannot be disabled. Wan supports an audio toggle. "
-                    "Do not assume options from one model work with another.",
+                    "Seedance 2.5 и Kling 4.0: true создаёт звук, false — видео без звука; только boolean, не строка. "
+                    "Wan также поддерживает переключатель. Контракты остальных моделей не меняются.",
+                    "Seedance 2.5 and Kling 4.0: true generates audio, false returns a silent video; "
+                    "use a boolean, not a string. "
+                    "Wan also supports an audio toggle. Other model contracts are unchanged.",
                 ),
             ),
             (
                 "seed / watermark",
                 "model-dependent",
                 t(
-                    "Seedance/MiniMax: seed запрещён; watermark=true запрещён. Отсутствие ошибки формата для других "
+                    "Seedance/Kling/MiniMax: seed запрещён; watermark=true запрещён. "
+                    "Отсутствие ошибки формата для других "
                     "моделей не подтверждает поддержку такой настройки.",
-                    "Seedance/MiniMax: seed is unsupported; watermark=true is rejected. Passing format validation for "
+                    "Seedance/Kling/MiniMax: seed is unsupported; watermark=true is rejected. "
+                    "Passing format validation for "
                     "another model does not establish support for an option.",
                 ),
             ),
@@ -475,7 +692,7 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
             "Model ID",
             t("Секунды", "Seconds"),
             "resolution",
-            t("Фото / видео / аудио / всего", "Images / videos / audio / total"),
+            t("Изображения / видео / аудио / всего", "Images / videos / audio / total"),
         ),
         (row for row in VIDEO_LIMITS if video_models is None or row[0] in video_models),
     )
@@ -511,6 +728,15 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
         "and output plus input videos must not exceed 30 seconds. For example, 15 seconds of reference video "
         "leaves at most 15 seconds for output. Request format validation does not replace media validation.",
     )
+    body += "<h3>Seedance 2.5 Flash</h3>" + example("video-flash") + example("video-flash-edit")
+    body += p(
+        "Seedance Flash: 4–30 секунд, 480p/720p, до 10 фото, 5 видео и 5 аудио (всего 20). "
+        "Входные видео тарифицируются отдельно по видеотарифу, draft/1080p недоступны. "
+        "Для edit не задавайте duration и aspect_ratio; проверяйте доступность в /v1/models.",
+        "Seedance Flash: 4–30 seconds, 480p/720p, up to 10 images, 5 videos and 5 audios "
+        "(20 total). Video references use a separate video-input rate; draft/1080p are unavailable. "
+        "For edit omit duration and aspect_ratio. Check /v1/models for availability.",
+    )
     body += "<h3>Seedance 2.5 · " + t("референс", "reference") + "</h3>" + example("video-reference")
     body += p(
         "Сохраните JSON как request.json. Создайте REQUEST_KEY один раз и сохраните его вместе с этим файлом; "
@@ -527,12 +753,33 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
     body += "<h3>Seedance 2.5 · " + t("первый и последний кадры", "first and last frames") + "</h3>"
     body += example("video-frames")
     body += "<h3>Seedance 2.5 · edit</h3>" + example("video-edit")
+    body += "<h3>Seedance 2.5 · extend</h3>" + example("video-extend")
+    body += "<h3>Seedance 2.5 · draft</h3>" + example("video-draft") + example("video-draft-full")
     body += p(
-        "В edit обязателен prompt и хотя бы один reference_videos. Первый ролик — редактируемый, длиной 4–30 секунд. "
-        "Итоговая длина и пропорции следуют исходному ролику: duration=-1 или пропустить, "
+        "Тарификация Seedance 2.5: для обычного reference с reference_videos применяется тариф edit "
+        "для выбранного разрешения, даже когда также переданы фото/аудио. "
+        "Для extend и draft действуют отдельные условия тарификации. "
+        "Без reference_videos применяется обычный тариф. "
+        "При наличии видео оплачиваемые секунды включают длительность результата и суммарную "
+        "длительность видеореференсов; после завершения списывается только фактический usage. "
+        "Наличие видео не меняет режим запроса автоматически.",
+        "Seedance 2.5 billing: an ordinary reference request with reference_videos uses the edit retail rate at the "
+        "selected resolution, even when combined with image/audio. Extend and draft have separate billing terms. "
+        "Without reference_videos, the normal rate "
+        "applies. With video input, billable seconds include output plus reference video duration; final billing "
+        "uses actual usage. Pricing does not change the requested mode.",
+    )
+
+    body += p(
+        "Для seedance-2.5 edit обязателен prompt и ровно один reference_videos, длиной 4–30 секунд. "
+        "До 30 reference_images могут направлять edit; аудио и второе видео не принимаются. "
+        "Для остальных смешанных референсов используйте reference: сервер не переключает режим автоматически. "
+        "В edit длина и пропорции следуют исходному ролику: duration=-1 или пропустить, "
         "aspect_ratio=adaptive или пропустить; start_image, end_image и фиксированный size не используются.",
-        "Edit requires prompt and at least one reference_videos entry. The first video is the editing target, "
-        "4–30 seconds long. Output duration and aspect follow that video: duration=-1 or omit, "
+        "seedance-2.5 edit requires prompt and exactly one reference_videos entry, 4–30 seconds long. "
+        "Up to 30 reference_images may steer the edit; audio and a second video are rejected. "
+        "Use reference for other mixed assets: the server never silently changes modes. "
+        "Edit output duration and aspect follow that video: duration=-1 or omit, "
         "aspect_ratio=adaptive or omit; do not use start_image, end_image or fixed size.",
     )
     body += "<h3>" + t("Альтернативные имена полей", "Field aliases") + "</h3>"
@@ -573,7 +820,7 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
         "must agree with size. MiniMax maps 1366x768 to 768p; other sizes require an explicit resolution. "
         "Prefer the primary fields above for new integrations.",
     )
-    body += "<h3>" + t("Ответ и опрос статуса", "Response and status polling") + "</h3>"
+    body += "<h3>" + t("Ответ API и проверка статуса", "Response and status polling") + "</h3>"
     body += code({"request_id": "<our-request-id>", "client_request_id": "<your-task-id>"})
     body += code('curl --fail-with-body "$API_BASE/v1/videos/$REQUEST_ID" \\\n  -H "Authorization: Bearer $API_KEY"')
     body += table(
@@ -582,25 +829,29 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
             (
                 "pending",
                 t(
-                    "В очереди или выполняется; продолжайте опрос раз в 10–15 секунд.",
+                    "Запрос ожидает выполнения или обрабатывается. Проверяйте статус каждые 10–15 секунд.",
                     "Queued or running; continue polling every 10–15 seconds.",
                 ),
             ),
             (
                 "done",
                 t(
-                    "Готово: video.url временно доступен без авторизации; authenticated_url требует ключ.",
+                    "Генерация завершена. Ссылка video.url временно доступна без авторизации, а "
+                    "authenticated_url требует API-ключ.",
                     "Complete: video.url is temporarily available without auth; authenticated_url requires the key.",
                 ),
             ),
             (
                 "failed",
-                t("Терминальная ошибка; смотрите error, если он есть.", "Terminal failure; inspect error if present."),
+                t(
+                    "Генерация завершилась ошибкой. Проверьте поле error, если оно присутствует.",
+                    "Terminal failure; inspect error if present.",
+                ),
             ),
             (
                 "expired",
                 t(
-                    "Истекло время выполнения задачи; терминальный статус.",
+                    "Время выполнения задачи истекло. Статус окончательный.",
                     "Task execution timed out; terminal status.",
                 ),
             ),
@@ -623,7 +874,7 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
         "request_id в пути — ID из ответа 202, он доступен только своему партнёру. video появляется при done; "
         "usage.billed_seconds может отсутствовать и означает учтённые секунды, включая входное видео, "
         "а не только длительность результата. progress, ETA и video.duration не входят в ответ этого API. "
-        "Не запускайте новую генерацию из-за истечения времени ожидания в своём приложении.",
+        "Истечение времени ожидания в приложении не является основанием для запуска новой генерации.",
         "The request_id path value comes from the 202 response and is accessible only to its partner. "
         "video appears when done; usage.billed_seconds is optional and includes chargeable input-video time, "
         "not just output duration. This API does not return progress, ETA or video.duration. "
@@ -645,7 +896,8 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
     )
     body += render_uploads(lang)
     body += heading(
-        "python", "Полный пример: локальное фото → Seedance → MP4", "Complete example: local photo → Seedance → MP4"
+        "python", "Пример на Python: генерация видео из локального изображения",
+        "Complete example: local photo → Seedance → MP4"
     )
     body += p(
         "Установите Python 3.12+ и httpx (pip install httpx), сохраните код ниже как seedance_reference.py. "
@@ -675,8 +927,9 @@ def render_uploads(lang):
     body += (
         "<p>"
         + (
-            "Для локального файла сначала создайте загрузку, затем отправьте байты по upload_url. "
-            "media_url вставьте в запрос генерации. Генерация и загрузка — разные операции. "
+            "Чтобы передать локальный файл, создайте запрос на загрузку, затем отправьте содержимое файла по "
+            "адресу upload_url. "
+            "Используйте полученный media_url в запросе генерации. Загрузка файла и генерация выполняются отдельно. "
             "POST /v1/media/uploads принимает только JSON с описанием файла, а не сам файл. "
             "Не отправляйте сюда multipart/form-data, байты JPEG/PNG или base64 вместо JSON. "
             "Такой Content-Type возвращает 415 media_upload_requires_json; повреждённый JSON — "
@@ -714,10 +967,12 @@ def render_uploads(lang):
     body += (
         "<p>"
         + (
-            "201 возвращает подписанные ссылки и сроки в UTC. PUT должен завершиться до upload_expires_at "
-            "(обычно 15 минут), media_url действует до expires_at (обычно 7 дней). Ориентируйтесь на ответ. "
+            "Ответ HTTP 201 содержит подписанные ссылки и сроки их действия в UTC. Запрос PUT должен "
+            "завершиться до upload_expires_at "
+            "(обычно 15 минут), media_url действует до expires_at (обычно 7 дней). Используйте сроки, указанные "
+            "в ответе API. "
             "Отправляйте исходные байты, точные Content-Type и Content-Length; не JSON и не multipart. "
-            "upload_url уже содержит разрешение: API-ключ на адрес хранилища не передавайте. Не меняйте "
+            "Ссылка upload_url уже содержит данные авторизации. Не передавайте API-ключ хранилищу и не изменяйте "
             "query-параметры "
             "подписанных ссылок. Пример size_bytes=123456 нужно заменить реальным размером файла."
             if ru
@@ -789,7 +1044,8 @@ def render_errors(lang):
     body += (
         "<p>"
         + t(
-            "Проверяйте HTTP status до обработки результата. Ошибки имеют один из двух форматов ниже; detail "
+            "Перед обработкой ответа проверяйте код состояния HTTP. Ошибки возвращаются в одном из двух "
+            "форматов, приведённых ниже; поле detail "
             "также может быть массивом ошибок проверки запроса. Сохраняйте request_id или X-Request-Id для поддержки.",
             "Check HTTP status before processing results. Errors use either format below; detail may also be an array "
             "of request validation errors. Keep request_id or X-Request-Id when contacting support.",
@@ -797,6 +1053,21 @@ def render_errors(lang):
         + "</p>"
     )
     body += code({"detail": "invalid_request_contract"})
+    body += (
+        "<p>"
+        + t(
+            "При 422 invalid_request_contract заголовок X-Validation-Error может содержать безопасный код причины: "
+            "edit_requires_single_video, invalid_duration, invalid_generate_audio или unsupported_aspect_ratio. "
+            "Тело ответа сохраняет стандартный формат. "
+            "При request_validation средства не резервируются, запрос не выполняется.",
+            "For 422 invalid_request_contract, X-Validation-Error may contain a safe reason code: "
+            "edit_requires_single_video, invalid_duration, invalid_generate_audio or unsupported_aspect_ratio. "
+            "The response body retains its standard format. "
+            "A request_validation rejection does not reserve funds or execute the request.",
+        )
+        + "</p>"
+    )
+
     body += code(
         {
             "error": {"type": "request_already_submitted", "message": "request_already_submitted"},
@@ -807,17 +1078,17 @@ def render_errors(lang):
         (
             "401",
             "api_key_required / invalid_api_key",
-            t("Проверьте ключ и активность аккаунта.", "Check key and account status."),
+            t("Проверьте корректность API-ключа и статус аккаунта.", "Check key and account status."),
         ),
         (
             "402",
             "insufficient_balance",
-            t("Недостаточно доступного баланса для запроса.", "Insufficient available balance."),
+            t("Для выполнения запроса недостаточно доступных средств.", "Insufficient available balance."),
         ),
         (
             "403",
             "partner_not_active",
-            t("Обратитесь за активацией аккаунта.", "Contact support for account activation."),
+            t("Обратитесь в службу поддержки для активации аккаунта.", "Contact support for account activation."),
         ),
         (
             "404",
@@ -831,7 +1102,7 @@ def render_errors(lang):
             "409",
             "idempotency_conflict",
             t(
-                "Этот ключ уже использован с другим телом или методом.",
+                "Ключ идемпотентности уже использован для другого тела запроса или метода.",
                 "The key was used with a different body or method.",
             ),
         ),
@@ -839,14 +1110,22 @@ def render_errors(lang):
             "409",
             "request_already_submitted",
             t(
-                "Синхронный запрос уже принят, результат повторно не возвращается.",
-                "The synchronous request was accepted; its result is not replayed.",
+                "Синхронный запрос ещё выполняется либо был создан до поддержки восстановления ответа.",
+                "The synchronous request is still running or predates durable response recovery.",
             ),
         ),
         (
             "409",
             "capability_mismatch / media_asset_not_ready",
             t("Режим/размер недоступен либо файл ещё не готов.", "Mode/size unavailable, or file not ready."),
+        ),
+        (
+            "410",
+            "idempotent_result_expired",
+            t(
+                "Срок хранения ответа истёк. Старый ключ не запускает новую платную генерацию.",
+                "Response retention expired. The old key never starts a new paid generation.",
+            ),
         ),
         (
             "415",
@@ -857,8 +1136,8 @@ def render_errors(lang):
             "415",
             "media_upload_requires_json",
             t(
-                "Создайте upload ticket через application/json с описанием файла. "
-                "Затем отправьте байты отдельным PUT по upload_url.",
+                "Создайте запрос на загрузку с описанием файла в формате application/json. "
+                "Затем отправьте содержимое файла отдельным запросом PUT по адресу upload_url.",
                 "Create an upload ticket using application/json file metadata. "
                 "Then send the bytes with a separate PUT to upload_url.",
             ),
@@ -884,7 +1163,7 @@ def render_errors(lang):
             "429",
             "provider_rate_limited",
             t(
-                "Достигнут лимит запросов; учитывайте Retry-After, если присутствует.",
+                "Превышен лимит частоты запросов. Учитывайте значение заголовка Retry-After, если он присутствует.",
                 "Request limit reached; respect Retry-After when present.",
             ),
         ),
@@ -898,11 +1177,13 @@ def render_errors(lang):
         ),
         (
             "503",
-            "submission_outcome_unknown / provider_response_invalid / unexpected_provider_stream",
+            "provider_response_invalid / unexpected_provider_stream / request_deadline_exceeded",
             t(
-                "Результат отправки не определён. Не создавайте новый платный запрос автоматически; "
+                "Запрос завершён без результата и без оплаты. Для восстановления исходного ответа повторите тот же "
+                "ключ; "
                 "обратитесь в поддержку.",
-                "Submission outcome is uncertain. Do not automatically create another paid request; contact support.",
+                "Request closed without a result or charge. Reuse the original key to recover its response; contact "
+                "support if needed.",
             ),
         ),
     ]
@@ -911,15 +1192,20 @@ def render_errors(lang):
         "<p>"
         + t(
             "Для видео повторите то же тело с тем же Idempotency-Key: вернётся исходный request_id. "
-            "При наличии ID достаточно GET статуса. Для текста/изображений повтор с тем же ключом возвращает 409; "
-            "сохранённый статус изображения доступен по нашему ID или X-Client-Request-Id. Новый ключ означает новую "
+            "Если идентификатор запроса известен, используйте GET для проверки его статуса. Для завершённых "
+            "новых запросов текста/изображений тот же ключ "
+            "возвращает исходный ответ; "
+            "сохранённый статус изображения доступен по нашему ID или X-Client-Request-Id. Новый ключ "
+            "идемпотентности создаёт новую "
             "операцию и может привести к повторной оплате. "
-            "При timeout, обрыве сети или 5xx не меняйте ключ для автоматической повторной отправки. "
+            "При истечении времени ожидания, сетевой ошибке или ответе HTTP 5xx сохраняйте исходный ключ при "
+            "повторной отправке. "
             "У клиентов с автоматическими повторами POST отключите их; при однозначно отклонённом запросе "
-            "исправленный новый запрос отправляют с новым ключом. Фиксированная общая квота RPS здесь не "
+            "исправленный новый запрос отправляют с новым ключом. Единый фиксированный лимит запросов в секунду не "
             "гарантируется.",
             "For video, resubmit the same body with the same Idempotency-Key to get the original request_id. "
-            "If you have the ID, simply GET its status. For text/images, the same key returns 409; retrieve saved "
+            "If you have the ID, simply GET its status. Completed new text/image requests replay the original "
+            "response for the same key; retrieve saved "
             "image status by our ID or X-Client-Request-Id. "
             "A new key means a new operation and may incur another charge. After a timeout, network "
             "interruption or 5xx, "

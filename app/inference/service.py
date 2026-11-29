@@ -3,6 +3,7 @@
 import hashlib
 import json
 import logging
+from datetime import UTC, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import HTTPException
@@ -11,13 +12,13 @@ from sqlalchemy import select
 from app.api.dependencies import PartnerAuth
 from app.billing.service import (
     apply_cost_coverage_change,
-    apply_partner_balance_change,
     lock_partner_for_update,
     require_sufficient_balance,
 )
 from app.catalog.models import Model
 from app.catalog.pricing import effective_partner_prices
 from app.catalog.procurement import supports_free_rate
+from app.catalog.video_edit_pricing import edit_markup, retail_rate, video_input_cost, video_pricing_mode
 from app.contracts.registry import (
     MODELS,
     OBSERVATIONS,
@@ -29,9 +30,14 @@ from app.contracts.registry import (
 from app.generations.models import Generation
 from app.inference.accounting import MILLION, TOKEN_MODES, charges
 from app.infrastructure.config import get_settings
+from app.media.video_inputs import eligible_video_input, prepare_video_inputs, snapshot_is_fresh
 from app.providers.base import ProviderGenerationRequest
-from app.providers.models import ProviderAttempt
-from app.providers.service import get_active_provider_credential
+from app.providers.models import ProviderAttempt, ProviderCredential
+from app.providers.service import (
+    get_active_provider_credential,
+    has_provider_runtime_credential,
+    partner_credential_scope,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -94,29 +100,37 @@ async def reserve(
     idempotency_key: str,
     *,
     files_digest="",
+    reference_count: int | None = None,
     trial_telegram_id=None,
     client_request_id: str | None = None,
 ):
+    request_hash = fingerprint(protocol, body, files_digest)
+    prepared = None
+    if protocol == "videos/generations" and eligible_video_input(body):
+        # No financial row lock during bounded network/probe work. Completed
+        # idempotent admissions do not download or upload the media again.
+        existing = await _existing_generation(db, auth.partner.id, idempotency_key, request_hash, client_request_id)
+        if existing is not None:
+            return existing, None
+        from app.catalog.access import RESTRICTED_STATUS, has_model_grant
+
+        available = await db.scalar(
+            select(Model).where(Model.slug == body["model"], Model.status.in_(["production", RESTRICTED_STATUS]))
+        )
+        if (
+            auth.partner.status == "active"
+            and available is not None
+            and (available.status != RESTRICTED_STATUS or await has_model_grant(db, available.id, auth.partner.id))
+            and await has_provider_runtime_credential(db, auth.partner.id, "argolink", for_update=False)
+        ):
+            prepared = await prepare_video_inputs(db, auth.partner.id, body)
+            if prepared is not None and not snapshot_is_fresh(prepared):
+                prepared = None
     partner = await lock_partner_for_update(db, auth.partner.id)
     if partner.status != "active":
         raise InferenceAdmissionError(403, "partner_not_active", failure_stage="partner_status")
-    request_hash = fingerprint(protocol, body, files_digest)
-    existing = (
-        await db.execute(
-            select(Generation).where(
-                Generation.partner_id == partner.id,
-                Generation.idempotency_key == idempotency_key,
-            )
-        )
-    ).scalar_one_or_none()
-    if existing:
-        if (existing.request_payload or {}).get("request_hash") != request_hash:
-            raise InferenceAdmissionError(409, "idempotency_conflict", failure_stage="idempotency")
-        from app.inference.correlation import generation_client_request_id
-
-        stored_client_request_id = generation_client_request_id(existing)
-        if client_request_id is not None and stored_client_request_id != client_request_id:
-            raise InferenceAdmissionError(409, "idempotency_conflict", failure_stage="idempotency")
+    existing = await _existing_generation(db, partner.id, idempotency_key, request_hash, client_request_id)
+    if existing is not None:
         return existing, None
     from app.catalog.access import RESTRICTED_STATUS, has_model_grant
 
@@ -132,8 +146,31 @@ async def reserve(
         raise InferenceAdmissionError(404, "model_not_available", failure_stage="model_access")
     if model.status == RESTRICTED_STATUS and not await has_model_grant(db, model.id, partner.id):
         raise HTTPException(404, "model_not_available")
-    credential = await get_active_provider_credential(db, partner.id, "argolink")
-    if credential is None:
+    draft_context = (
+        await _resolve_draft_completion(db, partner.id, body)
+        if protocol == "videos/generations" and "draft_task" in body
+        else None
+    )
+    if draft_context is not None and isinstance(draft_context["credential_id"], str):
+        credential = await db.scalar(
+            select(ProviderCredential).where(
+                ProviderCredential.id == draft_context["credential_id"],
+                partner_credential_scope(partner.id, "argolink"),
+                ProviderCredential.provider == "argolink",
+                ProviderCredential.is_active.is_(True),
+                ProviderCredential.encrypted_api_key.is_not(None),
+            )
+        )
+        if credential is None:
+            raise InferenceAdmissionError(422, "invalid_draft_source", failure_stage="request_context")
+    elif draft_context is not None:
+        credential = None
+        settings = get_settings()
+        if not settings.argolink_shared_fallback_enabled or not settings.argolink_api_key:
+            raise InferenceAdmissionError(422, "invalid_draft_source", failure_stage="request_context")
+    else:
+        credential = await get_active_provider_credential(db, partner.id, "argolink")
+    if credential is None and not await has_provider_runtime_credential(db, partner.id, "argolink"):
         raise InferenceAdmissionError(503, "provider_temporarily_unavailable", failure_stage="provider_credential")
     prices = await effective_partner_prices(db, partner_id=partner.id, model_id=model.id)
     from app.billing.fx import current_fx
@@ -159,6 +196,14 @@ async def reserve(
             prices,
             fx=fx_data["rate"],
             trial=trial_telegram_id is not None,
+            reference_count=reference_count,
+            video_seconds=(
+                prepared["billable_seconds"]
+                if prepared
+                else draft_context["duration_seconds"]
+                if draft_context is not None
+                else None
+            ),
         )
     except HTTPException as exc:
         raise _admission_error(exc, "pricing") from exc
@@ -169,8 +214,14 @@ async def reserve(
     for key in rates:
         if key == "input_reserve":
             continue
-        mode = key if protocol in TEXT_PROTOCOLS else "default"
-        tier = "default" if protocol in TEXT_PROTOCOLS else key if protocol.startswith("images/") else resolution
+        mode = key if protocol in TEXT_PROTOCOLS else "reference_image" if key == "reference_images" else "default"
+        tier = (
+            "default"
+            if protocol in TEXT_PROTOCOLS or key == "reference_images"
+            else key
+            if protocol.startswith("images/")
+            else resolution
+        )
         if not await has_provider_capability(db, model.id, mode, tier):
             raise InferenceAdmissionError(409, "capability_mismatch", failure_stage="capability")
     divisor = MILLION if protocol in TEXT_PROTOCOLS else Decimal(1)
@@ -178,7 +229,14 @@ async def reserve(
     fx = fx_data["rate"]
     provider_cost_reserve_usdt = cost
     if protocol == "videos/generations":
-        video_body = normalized_video(body)
+        effective_body = (
+            prepared["body"]
+            if prepared
+            else draft_context["effective_body"]
+            if draft_context is not None
+            else body
+        )
+        video_body = normalized_video(effective_body)
 
         def media_url(value) -> str | None:
             if isinstance(value, str):
@@ -192,28 +250,16 @@ async def reserve(
         reference_audios = video_body.get("reference_audios", [])
         fallback_request = ProviderGenerationRequest(
             generation_id="reserve",
-            native_body=body,
+            native_body=effective_body,
             model_slug=model.slug,
             mode=protocol,
             resolution=resolution,
             prompt=str(video_body.get("prompt", "")),
-            duration_seconds=int(units.get("seconds", 1)),
+            duration_seconds=(int(video_body.get("duration", 5)) if prepared else int(units.get("seconds", 1))),
             aspect_ratio=video_body.get("aspect_ratio"),
-            reference_images=tuple(
-                url
-                for item in references
-                if (url := media_url(item)) is not None
-            ),
-            reference_videos=tuple(
-                url
-                for item in reference_videos
-                if (url := media_url(item)) is not None
-            ),
-            reference_audios=tuple(
-                url
-                for item in reference_audios
-                if (url := media_url(item)) is not None
-            ),
+            reference_images=tuple(url for item in references if (url := media_url(item)) is not None),
+            reference_videos=tuple(url for item in reference_videos if (url := media_url(item)) is not None),
+            reference_audios=tuple(url for item in reference_audios if (url := media_url(item)) is not None),
             start_image=media_url(video_body.get("start_image")),
             end_image=media_url(video_body.get("end_image")),
         )
@@ -228,10 +274,13 @@ async def reserve(
     coverage = (provider_cost_reserve_usdt * fx).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
     if trial_telegram_id is None and charge < cost * fx:
         raise InferenceAdmissionError(503, "provider_temporarily_unavailable", failure_stage="pricing")
-    try:
-        await require_sufficient_balance(partner, charge)
-    except HTTPException as exc:
-        raise _admission_error(exc, "balance") from exc
+    # A worst-case token / video quote is not an upfront partner debit.
+    # Require positive available balance (cash + approved credit); settle actual usage afterward.
+    if trial_telegram_id is None:
+        try:
+            await require_sufficient_balance(partner, Decimal("0.01"))
+        except HTTPException as exc:
+            raise _admission_error(exc, "balance") from exc
     from app.billing.capital import require_provider_capital
 
     try:
@@ -247,12 +296,32 @@ async def reserve(
         "request_hash": request_hash,
         "rates": rates,
         "reserved_units": units,
+        "partner_billing_policy": "actual_only",
+        "native_finality_policy": "v1",
+        "native_deadline_seconds": get_settings().native_request_timeout_seconds,
+        "native_usage_reconciliation_seconds": get_settings().native_usage_reconciliation_seconds,
         "api_key_id": auth.api_key.id,
     }
     if client_request_id is not None:
         snapshot["client_request_id"] = client_request_id
     if video:
         snapshot["native_body"] = body
+        if prepared:
+            snapshot["effective_native_body"] = prepared["body"]
+            snapshot["video_inputs"] = {key: value for key, value in prepared.items() if key != "body"}
+        if draft_context is not None:
+            snapshot["effective_native_body"] = draft_context["effective_body"]
+            snapshot["draft_source_generation_id"] = draft_context["generation_id"]
+            if isinstance(draft_context["credential_id"], str):
+                snapshot["draft_source_credential_id"] = draft_context["credential_id"]
+            else:
+                snapshot["draft_source_runtime_credential"] = True
+        if video_pricing_mode(body) == "edit":
+            snapshot["pricing_policy"] = {
+                "mode": "edit",
+                "type": "cost_plus",
+                "markup_rub_per_second": str(edit_markup(model.slug)),
+            }
     if trial_telegram_id is not None:
         snapshot["trial_telegram_id"] = trial_telegram_id
     generation = Generation(
@@ -276,22 +345,22 @@ async def reserve(
     )
     db.add(generation)
     await db.flush()
-    from app.providers.circuit import require_admission
+    from app.providers.circuit import native_image_circuit_provider, require_admission
 
     try:
         await require_admission(db, generation.id, claim=not video)
     except HTTPException as exc:
         raise _admission_error(exc, "provider_circuit") from exc
-    await apply_partner_balance_change(
-        db,
-        partner,
-        -charge,
-        "generation_reserve",
-        f"generation-reserve:{generation.id}",
-        generation.id,
-        "Native inference reserve",
-        allow_negative=False,
-    )
+    # The image circuit must not disable unrelated Argolink products.
+    image_provider = native_image_circuit_provider(model.slug) if not video else None
+    if image_provider:
+        try:
+            await require_admission(db, generation.id, provider=image_provider)
+        except HTTPException as exc:
+            # Before any paid POST: APIX may safely refund and must not fall back.
+            raise InferenceAdmissionError(
+                503, "provider_circuit_open", failure_stage="provider_circuit",
+            ) from exc
     await apply_cost_coverage_change(
         db,
         partner,
@@ -305,16 +374,19 @@ async def reserve(
     attempt = None
     if not video:
         attempt = ProviderAttempt(
-            generation_id=generation.id, provider="argolink", credential_id=credential.id, status="submitting"
+            generation_id=generation.id,
+            provider="argolink",
+            credential_id=credential.id if credential is not None else None,
+            status="submitting",
         )
         db.add(attempt)
     await db.commit()
     logger.info(
-        "generation_reserved",
+        "generation_admitted",
         extra={
             "trace_id": generation.id,
             "generation_id": generation.id,
-            "partner_id": generation.partner_id,
+            "partner_id": auth.partner.id,
             "api_key_id": auth.api_key.id,
             "model_id": generation.model_id,
             "attempt_id": attempt.id if attempt else None,
@@ -323,24 +395,84 @@ async def reserve(
     return generation, attempt
 
 
-def quote(protocol, body, prices, *, fx=None, trial=False):
+async def _resolve_draft_completion(db, partner_id: str, body: dict) -> dict[str, object]:
+    """Translate our public draft ID to the private task ID without exposing it."""
+    source_id = body["draft_task"]["id"]
+    source = await db.get(Generation, source_id)
+    if source is None or source.partner_id != partner_id or source.model_slug != "seedance-2.5":
+        raise InferenceAdmissionError(422, "invalid_draft_source", failure_stage="request_context")
+    source_body = (source.request_payload or {}).get("native_body")
+    created_at = source.created_at
+    if getattr(created_at, "tzinfo", None) is None:
+        created_at = created_at.replace(tzinfo=UTC)
+    from app.infrastructure.retry import utc_now
+
+    if (
+        source.status != "completed"
+        or not isinstance(source_body, dict)
+        or source_body.get("draft") is not True
+        or utc_now() - created_at > timedelta(days=7)
+    ):
+        raise InferenceAdmissionError(422, "invalid_draft_source", failure_stage="request_context")
+    attempt = await db.scalar(
+        select(ProviderAttempt)
+        .where(
+            ProviderAttempt.generation_id == source.id,
+            ProviderAttempt.provider == "argolink",
+            ProviderAttempt.status == "completed",
+            ProviderAttempt.provider_task_id.is_not(None),
+        )
+        .order_by(ProviderAttempt.created_at.desc(), ProviderAttempt.id.desc())
+        .limit(1)
+    )
+    duration = source_body.get("duration", 5)
+    if attempt is None or isinstance(duration, bool) or not isinstance(duration, int) or not 4 <= duration <= 30:
+        raise InferenceAdmissionError(422, "invalid_draft_source", failure_stage="request_context")
+    return {
+        "generation_id": source.id,
+        "credential_id": attempt.credential_id,
+        "duration_seconds": duration,
+        "effective_body": {
+            "model": "seedance-2.5",
+            "draft_task": {"id": attempt.provider_task_id},
+        },
+    }
+
+
+async def _existing_generation(db, partner_id, idempotency_key, request_hash, client_request_id):
+    from app.inference.correlation import generation_client_request_id
+
+    existing = await db.scalar(
+        select(Generation).where(Generation.partner_id == partner_id, Generation.idempotency_key == idempotency_key)
+    )
+    if existing is not None and (
+        (existing.request_payload or {}).get("request_hash") != request_hash
+        or (client_request_id is not None and generation_client_request_id(existing) != client_request_id)
+    ):
+        raise InferenceAdmissionError(409, "idempotency_conflict", failure_stage="idempotency")
+    return existing
+
+
+def quote(protocol, body, prices, *, fx=None, trial=False, video_seconds=None, reference_count=None):
     fx = fx if fx is not None else get_settings().rub_per_usdt
     rates = {}
 
-    def add(key, mode, resolution, unit):
+    def add(key, mode, resolution, unit, *, cost_override=None):
         price = next(
             (p for p in prices if p.mode == mode and p.resolution == resolution and p.billing_unit == unit), None
         )
         if price is None:
             raise HTTPException(503, "provider_temporarily_unavailable")
+        retail = retail_rate(body["model"], price, fx)
+        procurement = price.provider_cost_usdt if cost_override is None else cost_override
         # Check every rate individually; expensive cached/written tokens cannot
         # silently be sold below procurement just because the whole quote is positive.
         free_rate = supports_free_rate(body["model"], mode, resolution, unit)
         if (
-            price.provider_cost_usdt < 0
-            or price.price_rub < 0
-            or (not free_rate and (price.provider_cost_usdt == 0 or price.price_rub == 0))
-            or (not trial and price.price_rub < price.provider_cost_usdt * fx)
+            procurement < 0
+            or retail < 0
+            or (not free_rate and (procurement == 0 or retail == 0))
+            or (not trial and retail < procurement * fx)
         ):
             raise HTTPException(503, "provider_temporarily_unavailable")
         observed = OBSERVATIONS["manual_procurement_review"].get(body["model"])
@@ -350,7 +482,7 @@ def quote(protocol, body, prices, *, fx=None, trial=False):
             and price.provider_cost_usdt < Decimal(observed["observed_default_edit_usd"])
         ):
             raise HTTPException(503, "provider_temporarily_unavailable")
-        rates[key] = {"retail": str(price.price_rub), "cost": str(price.provider_cost_usdt)}
+        rates[key] = {"retail": str(retail), "cost": str(procurement)}
 
     if protocol in TEXT_PROTOCOLS:
 
@@ -371,11 +503,12 @@ def quote(protocol, body, prices, *, fx=None, trial=False):
                 key: {kind: str(Decimal(value) * multiplier) for kind, value in rate.items()}
                 for key, rate in rates.items()
             }
-        # Reserve a conservative context allowance for opaque multimodal/tool inputs.
-        # This is a financial hold, not a cap or a modification of the native body.
+        # An omitted output-token limit must not imply an enormous 2M-token
+        # procurement hold. 8192 is an admission estimate, NOT an output cap;
+        # the provider request remains unchanged and final billing uses usage.
         maximum = max(
             (body[k] for k in ("max_tokens", "max_completion_tokens", "max_output_tokens") if k in body),
-            default=2_097_152,
+            default=8192,
         )
         serialized = json.dumps(body)
         opaque = has_opaque_input(body)
@@ -397,8 +530,26 @@ def quote(protocol, body, prices, *, fx=None, trial=False):
             if body["model"].startswith("gpt-image")
             else image_tier(body)
         )
-        return rates, {tier: body.get("n", 1)}, tier
+        units = {tier: body.get("n", 1)}
+        if MODELS[body["model"]]["procurement"].get("reference_image_price") is not None:
+            count = len(body.get("images", [])) if reference_count is None else reference_count
+            if count:
+                add("reference_images", "reference_image", "default", "image_reference")
+                units["reference_images"] = count
+        return rates, units, tier
     video = normalized_video(body)
-    resolution = video.get("resolution", "768p" if body["model"] == "minimax-h3" else "720p")
-    add("seconds", "default", resolution, "second")
-    return rates, {"seconds": video_reserve_seconds(body)}, resolution
+    resolution = (
+        "1080p"
+        if "draft_task" in video
+        else "480p"
+        if video.get("draft") is True
+        else video.get("resolution", "768p" if body["model"] == "minimax-h3" else "720p")
+    )
+    video_cost = video_input_cost(body["model"], video, resolution)
+    add("seconds", video_pricing_mode(video), resolution, "second", cost_override=video_cost)
+    maximum = video_reserve_seconds(body)
+    if video_seconds is not None:
+        if isinstance(video_seconds, bool) or not isinstance(video_seconds, int) or not 1 <= video_seconds <= maximum:
+            raise HTTPException(503, "provider_temporarily_unavailable")
+        maximum = video_seconds
+    return rates, {"seconds": maximum}, resolution

@@ -17,8 +17,9 @@ from app.accounts.schemas import (
     RejectApplicationCreate,
     TransferTelegramCreate,
 )
+from app.infrastructure.config import get_settings
 from app.payments.crypto_pay import get_crypto_pay_client
-from app.payments.service import cancel_active_invoice, create_or_resume_invoice, credit_paid_invoice
+from app.payments.service import cancel_configured_invoice, create_configured_invoice, credit_paid_invoice
 from app.support.service import get_ticket
 from app.telegram.service import notify, partner_for, pending_action
 from app.telegram.ui import keyboard, show, status_label
@@ -44,6 +45,12 @@ async def confirm_action(event, db, telegram_id: str, action_id: str) -> None:
         from app.catalog.sync import import_reviewed_catalog
 
         await import_reviewed_catalog(db)
+    elif kind == "admin_argolink_pool_add":
+        from app.telegram.argolink_key_pool import execute_add_action
+
+        added = await execute_add_action(db, action, telegram_id)
+        result = f"Пул пополнен. Добавлено ключей: {added}. Значения ключей не отображаются."
+        markup = keyboard(("Открыть пул", "admin_argolink_pool"), back="admin_menu")
     elif kind == "admin_form":
         from app.telegram.admin_forms import execute
 
@@ -77,12 +84,14 @@ async def confirm_action(event, db, telegram_id: str, action_id: str) -> None:
         await delete_partner(partner.id, DeletePartnerCreate(), db)
         result = "Аккаунт удалён. Доступ и ключи отключены. Для новой заявки нажмите /start."
     elif kind == "invoice_create":
-        payment = await create_or_resume_invoice(
+        settings = get_settings()
+        payment = await create_configured_invoice(
             db,
             partner=partner,
             requested_rub=int(payload["amount"]),
             idempotency_key=f"telegram:{action.id}",
-            client=get_crypto_pay_client(),
+            buyer_email=payload.get("buyer_email"),
+            crypto_client=get_crypto_pay_client() if settings.payment_provider == "crypto_pay" else None,
         )
         result = f"Счёт {payment.id}\n{payment.requested_rub:.2f} ₽\n{status_label(payment.status)}"
         buttons = [("Проверить оплату", f"payment:{payment.id}")]
@@ -90,10 +99,51 @@ async def confirm_action(event, db, telegram_id: str, action_id: str) -> None:
             buttons.insert(0, ("Оплатить", payment.invoice_url))
         markup = keyboard(*buttons)
     elif kind == "invoice_cancel":
-        await cancel_active_invoice(
-            db, payment_id=payload["payment_id"], partner_id=partner.id, client=get_crypto_pay_client()
+        await cancel_configured_invoice(
+            db,
+            payment_id=payload["payment_id"],
+            partner_id=partner.id,
+            crypto_client=get_crypto_pay_client() if get_settings().crypto_pay_api_token else None,
         )
         result = "Счёт отменён."
+    elif kind == "admin_dev_quote":
+        from decimal import Decimal
+
+        from app.telegram.development_billing import set_quote
+
+        row = await set_quote(
+            db,
+            request_id=payload["request_id"],
+            total_price_rub=Decimal(payload["price"]),
+            buyer_email=payload["buyer_email"],
+            actor=telegram_id,
+        )
+        result = (
+            f"Цена проекта сохранена: {row.quoted_price_rub:.2f} ₽.\n"
+            f"Email для чека: {row.buyer_email}."
+        )
+        markup = keyboard(("Открыть заявку", f"admin_dev_view:{row.id}"), back="admin_dev:0")
+    elif kind == "admin_dev_invoice":
+        from app.payments.lava_top import LavaTopError, get_lava_top_client
+        from app.telegram.development_billing import create_development_invoice
+
+        try:
+            client = get_lava_top_client()
+        except LavaTopError as exc:
+            raise HTTPException(503, "payment_provider_not_configured") from exc
+        invoice = await create_development_invoice(
+            db,
+            request_id=payload["request_id"],
+            installment=payload["installment"],
+            idempotency_key=f"telegram-action:{action.id}",
+            client=client,
+        )
+        label = "Аванс 30%" if invoice.installment == "advance" else "Остаток 70%"
+        result = f"{label} выставлен: {invoice.requested_rub:.2f} ₽. Статус: {status_label(invoice.status)}."
+        buttons = [("Открыть заявку", f"admin_dev_view:{invoice.development_request_id}")]
+        if invoice.invoice_url:
+            buttons.insert(0, ("Открыть счёт", invoice.invoice_url))
+        markup = keyboard(*buttons, back="admin_dev:0")
     elif kind == "admin_approve":
         from app.telegram.admin_applications import approve_with_key
 

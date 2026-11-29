@@ -135,3 +135,71 @@ async def test_consumer_cancellation_closes_response():
         assert await anext(iterator) == b"first"
         await iterator.aclose()
     assert stream.closed
+
+
+async def test_infai_adapter_recovers_full_response_without_reposting_generation():
+    from app.providers.infai_video import InfaiVideoAdapter
+
+    calls = []
+    first_stream = Body([b"abc"], True)
+    second_stream = Body([b"def"])
+    url = "https://videos.tpkcur.xyz/result.mp4"
+
+    def handler(request):
+        calls.append(request)
+        assert request.method == "GET"
+        if request.url.host == "infai.cc":
+            return httpx.Response(200, json={"status": "succeeded", "content": {"video_url": url}})
+        assert str(request.url) == url
+        assert "authorization" not in request.headers and "cookie" not in request.headers
+        if "range" not in request.headers:
+            return httpx.Response(
+                200, headers={"content-length": "6", "etag": '"version1"', "accept-ranges": "bytes"},
+                stream=first_stream,
+            )
+        assert request.headers["range"] == "bytes=3-5"
+        assert request.headers["if-range"] == '"version1"'
+        return httpx.Response(
+            206, headers={"content-length": "3", "content-range": "bytes 3-5/6", "etag": '"version1"'},
+            stream=second_stream,
+        )
+
+    async with httpx.AsyncClient(
+        base_url="https://infai.cc", transport=httpx.MockTransport(handler),
+        auth=("private", "private"), cookies={"private": "cookie"},
+    ) as client:
+        stream = await InfaiVideoAdapter(api_key="key", client=client).open_result_stream(
+            "https://infai.cc/api/v3/contents/generations/tasks/job/content"
+        )
+        assert stream.status_code == 200 and stream.content_length == 6
+        assert b"".join([chunk async for chunk in stream.body]) == b"abcdef"
+    assert len(calls) == 3
+    assert first_stream.closed and second_stream.closed
+
+
+async def test_infai_adapter_does_not_resume_caller_range():
+    from app.providers.infai_video import InfaiVideoAdapter
+
+    calls = []
+    partial = Body([b"abc"], True)
+
+    def handler(request):
+        calls.append(request)
+        if request.url.host == "infai.cc":
+            return httpx.Response(200, json={
+                "status": "succeeded", "content": {"video_url": "https://videos.tpkcur.xyz/result.mp4"},
+            })
+        assert request.headers["range"] == "bytes=0-5"
+        return httpx.Response(
+            206, headers={"content-length": "6", "content-range": "bytes 0-5/6", "etag": '"version1"'},
+            stream=partial,
+        )
+
+    async with httpx.AsyncClient(base_url="https://infai.cc", transport=httpx.MockTransport(handler)) as client:
+        stream = await InfaiVideoAdapter(api_key="key", client=client).open_result_stream(
+            "https://infai.cc/api/v3/contents/generations/tasks/job/content", range_header="bytes=0-5"
+        )
+        with pytest.raises(httpx.RemoteProtocolError):
+            async for _ in stream.body:
+                pass
+    assert len(calls) == 2 and partial.closed

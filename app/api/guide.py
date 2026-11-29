@@ -1,5 +1,6 @@
 """Self-contained public inference documentation, without internal API exposure."""
 
+from decimal import Decimal
 from html import escape
 from importlib.resources import files
 
@@ -9,9 +10,15 @@ from sqlalchemy import select
 
 from app.api.dependencies import DbSession
 from app.api.marketing import marketing_page
+from app.api.model_explorer import render_catalog
+from app.api.model_integration import model_download, render_model_selection
+from app.api.native_video_reference import REVIEWED_VIDEO_MODELS, render_native_video_reference
 from app.api.partner_reference import render_reference, table
 from app.api.public_ui import page
+from app.api.referral_marketing import referral_marketing_page
+from app.api.seo import canonical_url, model_path, sitemap_xml
 from app.catalog.models import Model, PartnerPrice
+from app.catalog.video_edit_pricing import EDIT_MODE, EDIT_MODEL, edit_markup
 from app.contracts.registry import MODELS
 from app.infrastructure.config import get_settings
 
@@ -21,6 +28,12 @@ router = APIRouter()
 _ASSETS = {
     "brand.css": "text/css",
     "brand.js": "text/javascript",
+    "portal.css": "text/css",
+    "portal.js": "text/javascript",
+    "playground.css": "text/css",
+    "playground.js": "text/javascript",
+    "cabinet.css": "text/css",
+    "cabinet.js": "text/javascript",
     "logo-mark.svg": "image/svg+xml",
     "neuronych.webp": "image/webp",
 }
@@ -37,30 +50,62 @@ async def public_asset(asset: str):
     )
 
 
-async def _public_connection_guide(db: DbSession, lang: str) -> HTMLResponse:
+async def _public_connection_guide(db: DbSession, lang: str, model: str = "", output: str = "") -> Response:
     ru = lang == "ru"
     settings = get_settings()
     base_url = settings.public_api_base_url.rstrip("/")
-    title = "Нейроныч API — документация" if ru else "Neironych API reference"
+    title = ("Документация API нейросетей — интеграция и примеры | Нейроныч"
+             if ru else "AI API documentation and examples | Neironych")
 
     model_rows = (
         (await db.execute(select(Model).where(Model.status == "production").order_by(Model.slug))).scalars().all()
     )
 
     model_rows = [model for model in model_rows if model.slug in MODELS]
-    enabled = table(
-        ("Model", "Model ID", "Endpoint"),
-        [(model.name, model.slug, MODELS[model.slug]["endpoint"]) for model in model_rows],
+    if output:
+        return await model_download(model_rows, model, base_url, output)
+    if model and not any(row.slug == model for row in model_rows):
+        raise HTTPException(404, "model_not_available")
+    root = f"/docs?lang={lang}&integration=1"
+    integration = render_model_selection(model_rows, base_url, root, model, lang=lang)
+    enabled = (
+        f'<p class="doc-model-count">{len(model_rows)} '
+        + ("моделей в публичном каталоге" if ru else "publicly available models")
+        + "</p>"
+        + table(
+            (
+                "Модель" if ru else "Model",
+                "Model ID",
+                "Тип" if ru else "Type",
+                "Endpoint",
+            ),
+            [
+                (
+                    model.name,
+                    model.slug,
+                    {"llm": "Текст", "image": "Изображения", "video": "Видео"}.get(
+                        model.modality, model.modality
+                    ) if ru else model.modality,
+                    MODELS[model.slug]["endpoint"],
+                )
+                for model in model_rows
+            ],
+        )
     )
     if not model_rows:
         enabled += (
-            "<p>Публично включённых моделей пока нет.</p>"
+            "<p>В публичном каталоге пока нет доступных моделей.</p>"
             if ru
             else "<p>No models are currently enabled for public partner use.</p>"
         )
-    body = render_reference(base_url, lang, video_models={model.slug for model in model_rows}).replace(
+    video_models = {model.slug for model in model_rows}
+    body = render_reference(base_url, lang, video_models=video_models - REVIEWED_VIDEO_MODELS).replace(
         "<!-- enabled-models -->", enabled
     )
+    anchor = '<h2 id="uploads">'
+    body = body.replace(anchor, render_native_video_reference(lang, video_models) + anchor, 1)
+    model_anchor = '<h2 id="models">'
+    body = body.replace(model_anchor, integration + model_anchor, 1)
     return page(title, body, lang)
 
 
@@ -69,19 +114,42 @@ async def home(lang: str = Query(default="ru", pattern="^(ru|en)$")):
     return marketing_page(lang)
 
 
+@router.get("/partners", response_class=HTMLResponse, include_in_schema=False)
+async def partners():
+    return referral_marketing_page()
+
+
 @router.get("/docs", response_class=HTMLResponse, include_in_schema=False)
-async def docs(db: DbSession, lang: str = Query(default="ru", pattern="^(ru|en)$")):
-    return await _public_connection_guide(db, lang)
+async def docs(
+    db: DbSession,
+    lang: str = Query(default="ru", pattern="^(ru|en)$"),
+    model: str = Query(default="", max_length=80),
+    format: str = Query(default="", pattern="^(|pdf|agent)$"),
+):
+    return await _public_connection_guide(db, lang, model, format)
 
 
 @router.get("/guide", response_class=HTMLResponse, include_in_schema=False)
-async def guide(db: DbSession, lang: str = Query(default="ru", pattern="^(ru|en)$")):
-    return await _public_connection_guide(db, lang)
+async def guide(
+    db: DbSession,
+    lang: str = Query(default="ru", pattern="^(ru|en)$"),
+    model: str = Query(default="", max_length=80),
+    format: str = Query(default="", pattern="^(|pdf|agent)$"),
+):
+    return await _public_connection_guide(db, lang, model, format)
 
 
 @router.get("/price", response_class=HTMLResponse, include_in_schema=False)
 @router.get("/prices", response_class=HTMLResponse, include_in_schema=False)
+@router.get("/models", response_class=HTMLResponse, include_in_schema=False)
 async def prices(db: DbSession):
+    rows = await _priced_rows(db)
+    return page("Каталог нейросетей API — модели и цены в рублях | Нейроныч",
+                render_catalog(rows, await _catalog_fx(db, rows)), pricing=True)
+
+
+async def _priced_rows(db: DbSession):
+    """Public model explorer; must never expose private model grants or supplier cost."""
     rows = (
         await db.execute(
             select(Model, PartnerPrice)
@@ -90,35 +158,72 @@ async def prices(db: DbSession):
             .order_by(Model.slug, PartnerPrice.mode, PartnerPrice.resolution)
         )
     ).all()
-    units = {"million_tokens": "млн токенов", "second": "секунда", "generation": "изображение"}
-    body = '<h2 class="price-heading">Модели и цены</h2>'
-    body += "<p>Цены списания с партнёрского баланса. Цена вашей перепродажи определяется вами.</p>"
-    if not rows:
-        body += (
-            '<div class="empty-state"><h3>Приём заказов ещё не открыт.</h3>'
-            "<p>Публичных цен пока нет. Изучите документацию, чтобы подготовить интеграцию.</p>"
-            '<a class="button" href="/docs">Открыть документацию</a></div>'
-        )
-        return page("Цены для партнёров", body, pricing=True)
-    body += (
-        '<div class="price-tools" hidden><label for="price-search">Поиск по модели, режиму или размеру'
-        '<input id="price-search" type="search" placeholder="Название модели или 1080p" '
-        'autocomplete="off" aria-controls="price-table" aria-describedby="price-count"></label>'
-        '<button id="clear-search" type="button" class="button">Сбросить</button></div>'
-        f'<p class="price-count" id="price-count" role="status">Конфигураций: {len(rows)}</p>'
-        '<div id="price-table" class="table-scroll" tabindex="0" role="region" aria-label="Цены моделей">'
-        '<table><thead><tr><th scope="col">Модель</th><th scope="col">Режим / размер</th>'
-        '<th scope="col">Цена, ₽</th><th scope="col">Единица</th></tr></thead><tbody>'
-    )
-    for model, price in rows:
-        body += (
-            f"<tr><td>{escape(model.name)}</td><td>{escape(price.mode)} / {escape(price.resolution)}</td>"
-            f'<td class="price-number">{price.price_rub:.2f}</td>'
-            f"<td>{escape(units.get(price.billing_unit, price.billing_unit))}</td></tr>"
-        )
-    body += (
-        '</tbody></table></div><div id="no-results" class="empty-state" hidden>'
-        "<h3>Совпадений нет</h3><p>Попробуйте другое название, режим или размер. "
-        "Кнопка «Сбросить» вернёт все цены.</p></div>"
-    )
-    return page("Цены для партнёров", body, pricing=True)
+    rows = [
+        (model, price)
+        for model, price in rows
+        if not (model.slug == EDIT_MODEL and price.mode == EDIT_MODE and edit_markup(model.slug) is None)
+    ]
+    return rows
+
+
+async def _catalog_fx(db: DbSession, rows):
+    fx = Decimal(1)
+    if any(model.slug == EDIT_MODEL and price.mode == EDIT_MODE for model, price in rows):
+        from app.billing.fx import current_fx
+
+        fx = (await current_fx(db))["rate"]
+    return fx
+
+
+_CATEGORIES = {
+    "video": ("video", "Нейросети для генерации видео"),
+    "image": ("image", "Нейросети для генерации изображений"),
+    "text": ("llm", "Языковые модели и LLM"),
+}
+
+
+@router.get("/models/{slug}", response_class=HTMLResponse, include_in_schema=False)
+async def model_detail(slug: str, db: DbSession):
+    rows = [(model, price) for model, price in await _priced_rows(db) if model.slug in MODELS]
+    if slug in _CATEGORIES:
+        modality, heading = _CATEGORIES[slug]
+        rows = [(model, price) for model, price in rows if model.modality == modality]
+        if not rows:
+            raise HTTPException(status_code=404)
+        description = f"{heading} через единый API Нейроныч. Сравните доступные модели, режимы и тарифы в рублях."
+    else:
+        rows = [(model, price) for model, price in rows if model.slug == slug]
+        if not rows:
+            raise HTTPException(status_code=404)
+        model = rows[0][0]
+        name = "Seedance 2.0" if model.slug == "seedance-2.0" else model.name
+        capability = {"video": "генерация видео", "image": "генерация изображений",
+                      "llm": "работа с текстом"}.get(model.modality, "генерация контента")
+        heading = f"{name} API — {capability}"
+        description = (f"{name} через API Нейроныч: {capability}, актуальные тарифы в рублях, "
+                       "поддерживаемые конфигурации и документация для разработчиков.")
+    content = '<p><a href="/models">Все модели API</a> · <a href="/docs#models">Документация API</a></p>'
+    if slug not in _CATEGORIES:
+        endpoint = escape(MODELS[slug]["endpoint"])
+        content += (f'<section><h2>Интеграция {escape(name)}</h2>'
+                    f'<p>Model ID: <code>{escape(slug)}</code></p><p>Endpoint: <code>{endpoint}</code></p>'
+                    '<p>Получите API-ключ в личном кабинете и используйте параметры и примеры из '
+                    '<a href="/docs">документации</a>.</p></section>')
+    content += render_catalog(rows, await _catalog_fx(db, rows))
+    return page(f"{heading} — цены в рублях | Нейроныч", content, pricing=True,
+                seo_path=model_path(slug), seo_headline=heading, seo_description=description)
+
+
+@router.get("/robots.txt", include_in_schema=False)
+async def robots():
+    # Private paths remain crawlable to let search engines observe X-Robots-Tag: noindex.
+    return Response(f"User-agent: *\nAllow: /\nSitemap: {canonical_url('/sitemap.xml')}\n", media_type="text/plain")
+
+
+@router.get("/sitemap.xml", include_in_schema=False)
+async def sitemap(db: DbSession):
+    models = {model.slug: model.modality for model, _ in await _priced_rows(db) if model.slug in MODELS}
+    paths = ["/", "/?lang=en", "/docs", "/docs?lang=en", "/models", "/partners"]
+    paths.extend(model_path(slug) for slug, (modality, _) in _CATEGORIES.items() if modality in models.values())
+    paths.extend(model_path(slug) for slug in sorted(models))
+    return Response(sitemap_xml(paths), media_type="application/xml")

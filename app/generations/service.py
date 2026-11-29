@@ -1,5 +1,6 @@
 from decimal import ROUND_HALF_UP, Decimal
 
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,10 +10,12 @@ from app.billing.service import (
     release_generation_cost_reserve,
     release_generation_reserve,
     release_generation_reserves,
+    settle_confirmed_partner_charge,
     settle_generation_reserves,
 )
 from app.contracts.registry import normalized_video
 from app.generations.models import Generation
+from app.generations.video_recovery import active_video_poll_clause, is_usage_review, is_video_generation
 from app.infrastructure.config import get_settings
 from app.infrastructure.metrics import monotonic_seconds, observe_provider_request
 from app.infrastructure.retry import is_due, is_older_than, next_poll_at, next_retry_at, utc_now
@@ -31,6 +34,7 @@ from app.providers.service import (
     get_active_provider_credential,
     get_partner_provider_adapter,
     has_provider_runtime_credential,
+    partner_credential_scope,
 )
 from app.webhooks.service import ensure_terminal_webhook_event
 
@@ -38,9 +42,24 @@ PRIMARY_PROVIDER = "argolink"
 FALLBACK_PROVIDERS = ("infai", "asale")
 
 
+def _finalize_terminal_billing(generation: Generation) -> None:
+    """A final failure/cancellation cannot acquire a future customer charge.
+
+    Procurement status stays on the attempt. Processing timeouts are provisional
+    and deliberately excluded, preserving the accepted late-success contract.
+    The caller commits refunds, this disposition and the outbox atomically.
+    """
+    if generation.status not in {"failed", "cancelled"}:
+        return
+    if generation.billing_status == "charged" or generation.actual_charge_rub not in {None, Decimal("0")}:
+        raise HTTPException(409, "generation_already_charged")
+    generation.billing_status = "not_chargeable"
+    generation.client_finalized_at = generation.client_finalized_at or utc_now()
+
+
 def _provider_request_for_generation(generation: Generation) -> ProviderGenerationRequest:
     request_payload = generation.request_payload or {}
-    native_body = request_payload.get("native_body")
+    native_body = request_payload.get("effective_native_body", request_payload.get("native_body"))
     normalized: dict = {}
     if isinstance(native_body, dict):
         try:
@@ -65,7 +84,9 @@ def _provider_request_for_generation(generation: Generation) -> ProviderGenerati
         mode=generation.mode,
         resolution=str(normalized.get("resolution", generation.resolution)),
         prompt=str(normalized.get("prompt", generation.prompt)),
-        duration_seconds=int(normalized.get("duration", generation.duration_seconds)),
+        duration_seconds=int(normalized.get(
+            "duration", 5 if request_payload.get("video_inputs") else generation.duration_seconds
+        )),
         aspect_ratio=normalized.get("aspect_ratio", generation.aspect_ratio),
         start_image=media_url(normalized.get("start_image")) or media_url(request_payload.get("start_image")),
         end_image=media_url(normalized.get("end_image")) or media_url(request_payload.get("end_image")),
@@ -167,10 +188,10 @@ async def active_provider_for_generation(
 ) -> str | None:
     result = await db.execute(
         select(ProviderAttempt.provider)
+        .join(Generation, Generation.id == ProviderAttempt.generation_id)
         .where(
             ProviderAttempt.generation_id == generation_id,
-            ProviderAttempt.status.in_(("accepted", "processing", "retry_pending", "timeout")),
-            ProviderAttempt.provider_task_id.is_not(None),
+            active_video_poll_clause(),
         )
         .order_by(ProviderAttempt.created_at.desc(), ProviderAttempt.id.desc())
         .limit(1)
@@ -202,7 +223,31 @@ async def has_active_provider_credential(
     partner_id: str,
     provider: str = PRIMARY_PROVIDER,
 ) -> bool:
-    return await get_active_provider_credential(db, partner_id, provider) is not None
+    return await has_provider_runtime_credential(db, partner_id, provider)
+
+
+async def _guard_expired_video_inputs(db, generation, provider, attempt) -> bool:
+    input_snapshot = (generation.request_payload or {}).get("video_inputs")
+    if not input_snapshot:
+        return False
+    from app.media.video_inputs import snapshot_is_fresh
+
+    if snapshot_is_fresh(input_snapshot):
+        return False
+    prior = await db.scalar(select(ProviderAttempt.id).where(ProviderAttempt.generation_id == generation.id))
+    if prior is None:
+        generation.public_error_code = "input_media_expired"
+        await cancel_before_submit(db, generation, provider=provider)
+        return True
+    # Never refresh a mutable original, launch with expired assets, or
+    # discard an earlier provider's possibly charged obligation.
+    generation.status = "reconciliation_required"
+    generation.public_error_code = "input_media_expired"
+    if attempt is not None:
+        attempt.status = "reconciliation_required"
+        attempt.next_attempt_at = attempt.next_poll_at = None
+    await db.flush()
+    return True
 
 
 async def dispatch_generation_to_provider(
@@ -226,6 +271,11 @@ async def dispatch_generation_to_provider(
     else:
         attempt = None
 
+    if await _guard_expired_video_inputs(db, generation, provider, attempt):
+        return await db.scalar(select(ProviderAttempt).where(
+            ProviderAttempt.generation_id == generation.id, ProviderAttempt.provider == provider,
+        ))
+
     failed_tasks = (generation.request_payload or {}).get("provider_failed_tasks", [])
     retrying_failed_task = any(item.get("provider") == provider for item in failed_tasks)
     if retrying_failed_task and attempt and await _expire_generation_retry(db, generation, attempt):
@@ -240,7 +290,40 @@ async def dispatch_generation_to_provider(
 
     if not await admit(db, generation.id, provider=provider):
         return None
-    if provider == "infai":
+    draft_credential_id = (generation.request_payload or {}).get("draft_source_credential_id")
+    draft_runtime_credential = (generation.request_payload or {}).get("draft_source_runtime_credential") is True
+    if provider == PRIMARY_PROVIDER and draft_runtime_credential:
+        settings = get_settings()
+        api_key = settings.argolink_api_key
+        if not settings.argolink_shared_fallback_enabled or not api_key:
+            return await cancel_before_submit(db, generation, provider=provider)
+        from app.providers.registry import get_provider_adapter
+
+        credential = None
+        adapter = get_provider_adapter(provider, api_key=api_key)
+    elif provider == PRIMARY_PROVIDER and isinstance(draft_credential_id, str):
+        credential = (
+            await db.execute(
+                select(ProviderCredential)
+                .where(
+                    ProviderCredential.id == draft_credential_id,
+                    partner_credential_scope(generation.partner_id, provider),
+                    ProviderCredential.provider == PRIMARY_PROVIDER,
+                    ProviderCredential.is_active.is_(True),
+                    ProviderCredential.encrypted_api_key.is_not(None),
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if credential is None:
+            return await cancel_before_submit(db, generation, provider=provider)
+        adapter = await get_partner_provider_adapter(
+            db,
+            generation.partner_id,
+            provider,
+            credential_id=credential.id,
+        )
+    elif provider == "infai":
         # Pin the group-specific credential chosen with the procurement quote.
         # Rotation/revocation must not move a queued request to another group.
         pinned_id = (generation.request_payload or {}).get("fallback_credential_id")
@@ -269,7 +352,7 @@ async def dispatch_generation_to_provider(
                 select(ProviderCredential)
                 .where(
                     ProviderCredential.id == attempt.credential_id,
-                    ProviderCredential.partner_id == generation.partner_id,
+                    partner_credential_scope(generation.partner_id, provider),
                     ProviderCredential.provider == provider,
                     ProviderCredential.is_active.is_(True),
                     ProviderCredential.encrypted_api_key.is_not(None),
@@ -288,6 +371,11 @@ async def dispatch_generation_to_provider(
         await get_provider_rate_limiter(provider, "submit").acquire()
         if retrying_failed_task and attempt and await _expire_generation_retry(db, generation, attempt):
             return attempt
+        # Pacing and database locks can outlive a staged object's safe lifetime.
+        if await _guard_expired_video_inputs(db, generation, provider, attempt):
+            return await db.scalar(select(ProviderAttempt).where(
+                ProviderAttempt.generation_id == generation.id, ProviderAttempt.provider == provider,
+            ))
         # Persist the submit intent BEFORE the external side effect. If the process
         # dies after acceptance, a restart must not blindly create a second paid job.
         # A submitting attempt without an ID requires operator reconciliation.
@@ -299,6 +387,12 @@ async def dispatch_generation_to_provider(
         if credential is not None:
             attempt.credential_id = credential.id
         attempt.status = "submitting"
+        # The attempt row can predate a delayed retry. Fence each actual POST
+        # with its own durable start, without rewriting accounting history.
+        generation.request_payload = {
+            **(generation.request_payload or {}),
+            "provider_submission_started_at": utc_now().isoformat(),
+        }
         generation.status = "sent_to_provider"
         await db.commit()
         provider_started_at = monotonic_seconds()
@@ -318,6 +412,16 @@ async def dispatch_generation_to_provider(
             outcome="success",
             duration_seconds=monotonic_seconds() - provider_started_at,
         )
+        # A provider reply may arrive after the customer deadline sweeper. Re-read
+        # under the generation lock, preserving irreversible customer finality.
+        await db.refresh(generation, with_for_update=True)
+        if generation.billing_status in {"not_chargeable", "waived", "charged"}:
+            await db.refresh(attempt, with_for_update=True)
+            attempt.provider_task_id = result.provider_task_id
+            attempt.status = "reconciliation_required"
+            attempt.next_attempt_at = attempt.next_poll_at = None
+            await db.flush()
+            return attempt
         if attempt is None:
             attempt = ProviderAttempt(generation_id=generation.id, provider=provider)
             db.add(attempt)
@@ -336,6 +440,11 @@ async def dispatch_generation_to_provider(
         )
         generation.status = "sent_to_provider"
     except Exception as exc:
+        if attempt is not None and attempt.id is not None:
+            await db.refresh(generation, with_for_update=True)
+            if generation.billing_status in {"not_chargeable", "waived", "charged"}:
+                await db.refresh(attempt, with_for_update=True)
+                return attempt
         normalized = adapter.normalize_error(exc)
         if attempt is None:
             attempt = ProviderAttempt(generation_id=generation.id, provider=provider)
@@ -350,6 +459,7 @@ async def dispatch_generation_to_provider(
                 generation,
                 reason="Released partner reserve after provider submit failure",
             )
+            _finalize_terminal_billing(generation)
             await ensure_terminal_webhook_event(db, generation, provider=provider)
     await db.flush()
     await db.refresh(attempt)
@@ -375,10 +485,15 @@ async def poll_generation_provider(
         return generation
 
     settings = get_settings()
+    usage_review = is_usage_review(generation, attempt)
     reconciling_late_success = generation.status == "timeout" or attempt.status == "timeout"
-    if not reconciling_late_success and is_older_than(
-        attempt.created_at,
-        settings.worker_provider_processing_timeout_seconds,
+    if (
+        not usage_review
+        and not reconciling_late_success
+        and is_older_than(
+            attempt.created_at,
+            settings.worker_provider_processing_timeout_seconds,
+        )
     ):
         attempt.status = "timeout"
         attempt.public_error_code = "generation_timeout"
@@ -410,6 +525,7 @@ async def poll_generation_provider(
                 generation,
                 reason="Released partner reserve after provider processing timeout",
             )
+        _finalize_terminal_billing(generation)
         await ensure_terminal_webhook_event(db, generation, provider=provider)
         await db.flush()
         await db.refresh(generation)
@@ -451,7 +567,12 @@ async def poll_generation_provider(
         from app.providers.circuit import observe
 
         await observe(db, generation, outcome="error", provider=provider)
-        if reconciling_late_success:
+        if provider == PRIMARY_PROVIDER and is_video_generation(generation):
+            # A status-read failure never proves that an accepted paid job failed.
+            _defer_known_video_poll(
+                attempt, generation, normalized, review=usage_review, timed_out=reconciling_late_success
+            )
+        elif reconciling_late_success:
             attempt.public_error_code = normalized.public_code
             attempt.raw_error = normalized.raw_error
             attempt.last_error = normalized.raw_error or normalized.public_code
@@ -478,11 +599,25 @@ async def poll_generation_provider(
                         generation,
                         reason="Released partner reserve after terminal provider polling failure",
                     )
+                    _finalize_terminal_billing(generation)
                     await ensure_terminal_webhook_event(db, generation, provider=provider)
         await db.flush()
         await db.refresh(generation)
         return generation
 
+    if usage_review and (
+        not getattr(result, "task_identity_verified", False) or result.status not in {"completed", "failed"}
+    ):
+        _defer_known_video_poll(
+            attempt,
+            generation,
+            ProviderAdapterError("provider_temporarily_unavailable", "video_review_pending"),
+            review=True,
+        )
+        await db.flush()
+        return generation
+
+    prior_retry_count = attempt.retry_count
     attempt.status = result.status
     attempt.public_error_code = None
     attempt.raw_error = None
@@ -503,10 +638,18 @@ async def poll_generation_provider(
         elif (generation.request_payload or {}).get("rates"):
             from app.inference.accounting import settle_actual
 
-            seconds = (result.usage or {}).get("billed_seconds")
+            seconds = result.usage.get("billed_seconds") if isinstance(result.usage, dict) else None
             if isinstance(seconds, bool) or not isinstance(seconds, int) or seconds < 1:
                 generation.status = attempt.status = "reconciliation_required"
                 generation.public_error_code = "usage_reconciliation_required"
+                if usage_review:
+                    attempt.retry_count = prior_retry_count
+                _defer_known_video_poll(
+                    attempt,
+                    generation,
+                    ProviderAdapterError("provider_temporarily_unavailable", "video_usage_missing"),
+                    review=True,
+                )
                 from app.providers.circuit import observe
 
                 await observe(db, generation, provider=provider)
@@ -524,6 +667,42 @@ async def poll_generation_provider(
                     provider=provider,
                     actual_cost=Decimal(generation.provider_cost_usdt_snapshot),
                 )
+            if generation.status == "completed" and generation.actual_charge_rub is None:
+                payload = generation.request_payload or {}
+                if payload.get("billing_unit") == "second":
+                    usage = result.usage if isinstance(result.usage, dict) else {}
+                    # Legacy DTO accepts output duration but no reference-video
+                    # inputs. If the completed provider reply omits billed_seconds,
+                    # the contracted output duration is the verified billable unit.
+                    seconds = usage.get("billed_seconds", generation.duration_seconds)
+                    if isinstance(seconds, bool) or not isinstance(seconds, int) or seconds <= 0:
+                        generation.status = attempt.status = "reconciliation_required"
+                        generation.public_error_code = "usage_reconciliation_required"
+                    else:
+                        # Early jobs and worker-synthetic fixtures do not always
+                        # have unit_price_rub; never substitute today's tariff.
+                        # Reconstruct their immutable accepted unit rate using
+                        # the original stored quote and stored billing units.
+                        unit_price = payload.get("unit_price_rub")
+                        if unit_price is None:
+                            units = int(payload.get("billable_units") or generation.duration_seconds)
+                            if units <= 0:
+                                generation.status = attempt.status = "reconciliation_required"
+                                generation.public_error_code = "usage_reconciliation_required"
+                            else:
+                                unit_price = Decimal(generation.partner_price_rub) / Decimal(units)
+                        if generation.status == "completed":
+                            charge = (Decimal(str(unit_price)) * Decimal(seconds)).quantize(
+                                Decimal("0.01"), rounding=ROUND_HALF_UP
+                            )
+                            await settle_confirmed_partner_charge(db, generation, charge)
+                            generation.actual_charge_rub = charge
+                            generation.usage_snapshot = {"seconds": seconds}
+                else:
+                    charge = Decimal(generation.partner_price_rub)
+                    await settle_confirmed_partner_charge(db, generation, charge)
+                    generation.actual_charge_rub = charge
+                    generation.usage_snapshot = {}
         if result.result_url:
             await create_provider_ready_asset(
                 db=db,
@@ -531,14 +710,26 @@ async def poll_generation_provider(
                 provider=provider,
                 provider_content_url=result.result_url,
             )
+        _finalize_terminal_billing(generation)
         await ensure_terminal_webhook_event(db, generation, provider=provider)
     elif result.status == "failed":
         attempt.public_error_code = "provider_generation_failed"
         attempt.raw_error = result.raw_error
         attempt.next_poll_at = None
         if reconciling_late_success:
-            generation.status = "timeout"
-            generation.public_error_code = "generation_timeout"
+            # A processing timeout is provisional. If the provider later gives a
+            # definitive failed result, expose that terminal truth instead of
+            # leaving clients on "expired" forever.
+            generation.status = "failed"
+            generation.public_error_code = "provider_generation_failed"
+            if attempt.cost_status == "confirmed_free":
+                await release_generation_cost_reserve(
+                    db,
+                    generation,
+                    reason="Released procurement reserve after confirmed free provider failure",
+                )
+                if generation.actual_provider_cost_usdt is None:
+                    generation.actual_provider_cost_usdt = Decimal("0")
             if provider == "infai":
                 unresolved_prior = await db.scalar(
                     select(ProviderAttempt.id)
@@ -555,6 +746,8 @@ async def poll_generation_provider(
                         generation,
                         reason="Released fallback procurement reserve after definitive late failure",
                     )
+            _finalize_terminal_billing(generation)
+            await ensure_terminal_webhook_event(db, generation, provider=provider)
         elif provider == PRIMARY_PROVIDER and await _queue_fallback_after_safe_failure(
             db,
             generation,
@@ -606,6 +799,7 @@ async def poll_generation_provider(
                     generation,
                     reason="Released partner reserve after provider generation failure",
                 )
+            _finalize_terminal_billing(generation)
             await ensure_terminal_webhook_event(db, generation, provider=provider)
     elif result.status == "processing":
         if reconciling_late_success:
@@ -614,6 +808,8 @@ async def poll_generation_provider(
             attempt.status = "timeout"
         else:
             generation.status = "processing"
+            if getattr(result, "task_identity_verified", False):
+                generation.public_error_code = None
         attempt.poll_count += 1
         attempt.next_poll_at = next_poll_at(
             attempt.poll_count,
@@ -625,6 +821,34 @@ async def poll_generation_provider(
     await db.flush()
     await db.refresh(generation)
     return generation
+
+
+def _defer_known_video_poll(
+    attempt: ProviderAttempt,
+    generation: Generation,
+    error: ProviderAdapterError,
+    *,
+    review: bool = False,
+    timed_out: bool = False,
+) -> None:
+    settings = get_settings()
+    attempt.public_error_code = error.public_code
+    attempt.raw_error = attempt.last_error = error.raw_error or error.public_code
+    attempt.retry_count += 1
+    attempt.next_attempt_at = next_retry_at(
+        min(attempt.retry_count, 32),
+        base_seconds=settings.worker_retry_base_seconds,
+        max_seconds=settings.worker_retry_max_seconds,
+        retry_after_seconds=error.retry_after_seconds,
+    )
+    attempt.next_poll_at = None
+    if review:
+        generation.status = attempt.status = "reconciliation_required"
+    elif timed_out:
+        generation.status = attempt.status = "timeout"
+    else:
+        generation.status = "processing"
+        attempt.status = "retry_pending"
 
 
 def _attempt_cost_reserve(generation: Generation, provider: str) -> Decimal | None:
@@ -666,9 +890,15 @@ def _record_attempt_result_accounting(
     if cost is not None and cost.is_finite() and cost >= 0:
         attempt.provider_cost_usdt = cost
         attempt.cost_status = "reported"
+    elif attempt.provider == PRIMARY_PROVIDER and is_video_generation(generation):
+        # ArgoLink bills delivered video only. An explicit terminal failed
+        # status is proof of a free result, unlike timeout, transport errors
+        # or an unconfirmed submit. Provider-reported charges above take precedence.
+        attempt.provider_cost_usdt = Decimal("0")
+        attempt.cost_status = "confirmed_free"
     else:
-        # A terminal status proves completion of the task, not that the provider
-        # waived its charge. Keep a queryable obligation until reconciliation.
+        # Other providers and uncertain outcomes retain procurement coverage
+        # until a verified billing reconciliation.
         attempt.provider_cost_usdt = None
         attempt.cost_status = "unknown"
         if prior_cost_status != "unknown":
@@ -827,8 +1057,11 @@ async def _settle_provider_cost_reserve(
     )
     cost = Decimal(actual_cost)
     if not cost.is_finite() or cost < 0 or cost > reserve:
-        generation.status = "reconciliation_required"
-        generation.public_error_code = "usage_reconciliation_required"
+        # Keep a definitive client failure final. The attempt's reported cost
+        # remains available for procurement-only reconciliation.
+        if generation.status not in {"failed", "cancelled"}:
+            generation.status = "reconciliation_required"
+            generation.public_error_code = "usage_reconciliation_required"
         return
     actual_rub = (cost * Decimal(generation.rub_per_usdt_snapshot)).quantize(
         Decimal("0.01"),
@@ -836,8 +1069,11 @@ async def _settle_provider_cost_reserve(
     )
     refund = Decimal(generation.provider_cost_reserve_rub) - actual_rub
     if refund < 0:
-        generation.status = "reconciliation_required"
-        generation.public_error_code = "usage_reconciliation_required"
+        # Keep a definitive client failure final. The attempt's reported cost
+        # remains available for procurement-only reconciliation.
+        if generation.status not in {"failed", "cancelled"}:
+            generation.status = "reconciliation_required"
+            generation.public_error_code = "usage_reconciliation_required"
         return
     if refund > 0:
         partner = await lock_partner_for_update(db, generation.partner_id)
@@ -849,7 +1085,9 @@ async def _settle_provider_cost_reserve(
             idempotency_key=f"provider-cost-settlement:{generation.id}",
             generation_id=generation.id,
             description=f"Settled provider cost reserve for {provider}",
-            allow_negative=False,
+            # Returning an existing reservation is not admission of new spend.
+            # An already-negative coverage balance must not block a refund.
+            allow_negative=True,
         )
     generation.actual_provider_cost_usdt = cost
 
@@ -889,6 +1127,7 @@ async def _expire_generation_retry(db: AsyncSession, generation: Generation, att
     attempt.last_error = "provider_processing_timeout"
     attempt.next_attempt_at = attempt.next_poll_at = None
     await release_generation_reserves(db, generation, reason="Released partner reserve after retry deadline")
+    _finalize_terminal_billing(generation)
     await ensure_terminal_webhook_event(db, generation, provider=attempt.provider)
     await db.flush()
     return True
@@ -958,6 +1197,7 @@ async def cancel_before_submit(
     )
     attempt.next_attempt_at = attempt.next_poll_at = None
     await release_generation_reserves(db, generation, reason="Cancelled before provider submission")
+    _finalize_terminal_billing(generation)
     await ensure_terminal_webhook_event(db, generation, provider=provider)
     await db.flush()
     return attempt

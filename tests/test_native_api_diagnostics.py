@@ -57,12 +57,13 @@ async def test_native_524_preserves_diagnostics_without_replaying_or_exposing_pr
     response = await client.post("/v1/images/edits", headers=headers, json=body)
     assert response.status_code == 503
     result = response.json()
-    assert result["error"]["type"] == "submission_outcome_unknown"
+    assert result["error"]["type"] == "provider_temporarily_unavailable"
     generation = await db_session.get(Generation, result["request_id"])
     attempt = (
         await db_session.execute(select(ProviderAttempt).where(ProviderAttempt.generation_id == generation.id))
     ).scalar_one()
-    assert generation.status == attempt.status == "reconciliation_required"
+    assert generation.status == "failed" and generation.billing_status == "not_chargeable"
+    assert attempt.status == "reconciliation_required" and attempt.cost_status == "unknown"
     assert attempt.provider_task_id is None
     assert json.loads(calls[0].content) == body
     assert calls[0].extensions["timeout"]["read"] == 600
@@ -80,10 +81,10 @@ async def test_native_524_preserves_diagnostics_without_replaying_or_exposing_pr
     assert "0123456789abcdef-FRA" not in response.text
     assert "argolink" not in response.text
     duplicate = await client.post("/v1/images/edits", headers=headers, json=body)
-    assert duplicate.status_code == 409 and duplicate.json()["request_id"] == generation.id
+    assert duplicate.status_code == 503 and duplicate.json() == response.json()
     assert len(calls) == 1
     await db_session.refresh(partner)
-    assert partner.balance_rub == Decimal("999990")
+    assert partner.balance_rub == Decimal("1000000")
     assert any(getattr(r, "generation_id", None) == generation.id for r in caplog.records)
     await upstream.aclose()
 
@@ -222,9 +223,9 @@ async def test_body_read_failure_is_distinguished_from_connect_or_header_timeout
 @pytest.mark.parametrize(
     "exception, expected_state, expected_balance",
     [
-        (httpx.ReadTimeout, "reconciliation_required", Decimal("999990")),
-        (httpx.WriteTimeout, "reconciliation_required", Decimal("999990")),
-        (httpx.RemoteProtocolError, "reconciliation_required", Decimal("999990")),
+        (httpx.ReadTimeout, "reconciliation_required", Decimal("1000000")),
+        (httpx.WriteTimeout, "reconciliation_required", Decimal("1000000")),
+        (httpx.RemoteProtocolError, "reconciliation_required", Decimal("1000000")),
         (httpx.ConnectTimeout, "failed", Decimal("1000000")),
         (httpx.PoolTimeout, "failed", Decimal("1000000")),
         (httpx.ConnectError, "failed", Decimal("1000000")),
@@ -258,9 +259,8 @@ async def test_transport_failure_category_is_retained_without_secret_or_paid_rep
     assert partner.balance_rub == expected_balance
     assert "PRIVATE_TRANSPORT_MESSAGE_DO_NOT_LOG" not in attempt.raw_error + caplog.text + response.text
     duplicate = await client.post("/v1/images/edits", headers=headers, json=nano_body())
-    assert duplicate.status_code == 409 and len(calls) == 1
+    assert duplicate.status_code == 503 and duplicate.json() == response.json() and len(calls) == 1
     await upstream.aclose()
-
 
 
 async def test_validation_rejection_logs_partner_key_and_stage(client, db_session, monkeypatch, caplog):
@@ -275,9 +275,7 @@ async def test_validation_rejection_logs_partner_key_and_stage(client, db_sessio
     )
     await db_session.refresh(partner)
     partner_id = partner.id
-    key = (
-        await db_session.execute(select(ApiKey).where(ApiKey.partner_id == partner_id))
-    ).scalar_one()
+    key = (await db_session.execute(select(ApiKey).where(ApiKey.partner_id == partner_id))).scalar_one()
     key_id = key.id
     caplog.set_level(logging.WARNING, logger="app.inference.diagnostics")
     response = await client.post("/v1/images/edits", headers=headers, json={**nano_body(), "n": 0})
@@ -306,9 +304,7 @@ async def test_balance_rejection_logs_exact_stage_and_key(client, db_session, mo
     partner, headers, upstream = await nano_setup(db_session, monkeypatch, handler)
     await db_session.refresh(partner)
     partner_id = partner.id
-    key = (
-        await db_session.execute(select(ApiKey).where(ApiKey.partner_id == partner_id))
-    ).scalar_one()
+    key = (await db_session.execute(select(ApiKey).where(ApiKey.partner_id == partner_id))).scalar_one()
     key_id = key.id
     partner.balance_rub = Decimal("0")
     await db_session.commit()
@@ -342,9 +338,7 @@ async def test_provider_rejection_logs_provider_stage_without_body_or_secret(
     partner, headers, upstream = await nano_setup(db_session, monkeypatch, handler)
     await db_session.refresh(partner)
     partner_id = partner.id
-    key = (
-        await db_session.execute(select(ApiKey).where(ApiKey.partner_id == partner_id))
-    ).scalar_one()
+    key = (await db_session.execute(select(ApiKey).where(ApiKey.partner_id == partner_id))).scalar_one()
     key_id = key.id
     caplog.set_level(logging.WARNING, logger="app.inference.diagnostics")
     response = await client.post("/v1/images/edits", headers=headers, json=nano_body())
@@ -361,3 +355,102 @@ async def test_provider_rejection_logs_provider_stage_without_body_or_secret(
     assert sensitive not in caplog.text
     assert "partner-native-key" not in caplog.text
     await upstream.aclose()
+
+
+@pytest.mark.parametrize(
+    "provider_headers, expected_id",
+    [
+        ({"X-Client-Request-ID": "53A2E4C2-3D2F-4AB0-B36C-34DED9ECB803"},
+         "53a2e4c2-3d2f-4ab0-b36c-34ded9ecb803"),
+        ({"X-Client-Request-ID": "53a2e4c2-3d2f-4ab0-b36c-34ded9ecb803",
+          "X-Request-ID": "b47efc91-a661-4618-a321-9b856bc2bc26"},
+         "53a2e4c2-3d2f-4ab0-b36c-34ded9ecb803"),
+        ({"X-Client-Request-ID": "PRIVATE_DONT_LOG_PROVIDER_SECRET",
+          "X-Request-ID": "b47efc91-a661-4618-a321-9b856bc2bc26"},
+         "b47efc91-a661-4618-a321-9b856bc2bc26"),
+    ],
+)
+async def test_provider_client_request_id_is_safe_internal_correlation(
+    client, db_session, monkeypatch, caplog, provider_headers, expected_id,
+):
+    def handler(request):
+        return httpx.Response(503, headers=provider_headers)
+
+    partner, headers, upstream = await nano_setup(db_session, monkeypatch, handler)
+    response = await client.post("/v1/images/edits", headers=headers, json=nano_body())
+    attempt = (await db_session.execute(select(ProviderAttempt))).scalar_one()
+    assert json.loads(attempt.raw_error)["upstream_request_id"] == expected_id
+    assert any(getattr(record, "upstream_request_id", None) == expected_id for record in caplog.records)
+    assert response.json()["request_id"] == attempt.generation_id
+    assert expected_id not in response.text and attempt.provider_task_id is None
+    assert "PRIVATE_DONT_LOG_PROVIDER_SECRET" not in attempt.raw_error
+    await upstream.aclose()
+
+
+@pytest.mark.parametrize("header", ["X-Client-Request-ID", "X-Request-ID"])
+@pytest.mark.parametrize("value", [
+    "PRIVATE_DONT_LOG_PROVIDER_SECRET",
+    "Bearer secret-token",
+    "https://example.com/private?token=secret",
+    "53a2e4c23d2f4ab0b36c34ded9ecb803",
+    "{53a2e4c2-3d2f-4ab0-b36c-34ded9ecb803}",
+    "53a2e4c2-3d2f-4ab0-b36c-34ded9ecb803,other",
+    "x" * 1000,
+])
+def test_trace_rejects_arbitrary_request_id_header_values(header, value, caplog):
+    from app.inference.diagnostics import NativeRequestTrace
+
+    trace = NativeRequestTrace(context={})
+    attempt = ProviderAttempt()
+    trace.received_headers(attempt, httpx.Response(503, headers={header: value}))
+    assert "upstream_request_id" not in json.loads(attempt.raw_error)
+    assert value not in attempt.raw_error
+    assert all(value not in str(record.__dict__) for record in caplog.records)
+
+
+@pytest.mark.parametrize("reason", ["missing_usage", "invalid_usage", "invalid_cache_creation_usage"])
+def test_trace_preserves_allowlisted_token_usage_failure_reason(reason, caplog):
+    from app.inference.diagnostics import NativeRequestTrace
+
+    trace = NativeRequestTrace(context={})
+    attempt = ProviderAttempt()
+    trace.failed(attempt, ValueError(reason), phase="response_body_or_usage")
+    assert json.loads(attempt.raw_error)["validation_reason"] == reason
+    assert caplog.records[-1].validation_reason == reason
+
+
+@pytest.mark.parametrize("error", [
+    ValueError("PRIVATE_USAGE_ERROR_WITH_SECRET"),
+    ValueError("missing_usage", "PRIVATE_USAGE_ERROR_WITH_SECRET"),
+    RuntimeError("missing_usage"),
+])
+def test_trace_never_copies_arbitrary_usage_exception_text(error, caplog):
+    from app.inference.diagnostics import NativeRequestTrace
+
+    trace = NativeRequestTrace(context={})
+    attempt = ProviderAttempt()
+    trace.failed(attempt, error, phase="response_body_or_usage")
+    assert "validation_reason" not in json.loads(attempt.raw_error)
+    assert "PRIVATE_USAGE_ERROR_WITH_SECRET" not in attempt.raw_error
+    assert all("PRIVATE_USAGE_ERROR_WITH_SECRET" not in str(record.__dict__) for record in caplog.records)
+
+
+def test_client_request_id_survives_success_headers_then_body_failure(caplog):
+    import logging
+
+    from app.inference.diagnostics import NativeRequestTrace
+
+    request_id = "53a2e4c2-3d2f-4ab0-b36c-34ded9ecb803"
+    caplog.set_level(logging.INFO, logger="app.inference.diagnostics")
+    trace = NativeRequestTrace(context={})
+    attempt = ProviderAttempt()
+    trace.received_headers(attempt, httpx.Response(200, headers={"X-Client-Request-ID": request_id}))
+    assert attempt.raw_error is None
+    assert caplog.records[-1].upstream_request_id == request_id
+    trace.failed(attempt, httpx.ReadError("PRIVATE_BODY_ERROR"), phase="response_body_or_usage")
+    diagnostics = json.loads(attempt.raw_error)
+    assert diagnostics["upstream_request_id"] == request_id
+    assert diagnostics["upstream_status"] == 200
+    assert diagnostics["phase"] == "response_body_or_usage"
+    assert "PRIVATE_BODY_ERROR" not in attempt.raw_error
+    assert all("PRIVATE_BODY_ERROR" not in str(record.__dict__) for record in caplog.records)

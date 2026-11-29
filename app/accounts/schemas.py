@@ -15,7 +15,7 @@ class PartnerApplicationCreate(BaseModel):
 
 class PartnerApplicationRead(BaseModel):
     id: str
-    telegram_id: str
+    telegram_id: str | None
     company_name: str
     project_name: str
     status: str
@@ -27,11 +27,14 @@ class PartnerApplicationRead(BaseModel):
 
 class PartnerRead(BaseModel):
     id: str
-    telegram_id: str
+    telegram_id: str | None
     company_name: str
     project_name: str
+    payment_email: str | None
     status: str
     balance_rub: Decimal
+    credit_limit_rub: Decimal
+    available_balance_rub: Decimal
 
     model_config = {"from_attributes": True}
 
@@ -78,3 +81,13 @@ class TransferTelegramCreate(BaseModel):
 class PartnerStatusUpdate(BaseModel):
     enabled: bool
     reason: str = Field(min_length=3, max_length=2000)
+
+
+class PartnerLavaTopSurchargeExemptionUpdate(BaseModel):
+    exempt: bool
+    reason: str = Field(min_length=5, max_length=2000)
+
+
+class PartnerLavaTopSurchargeExemptionRead(BaseModel):
+    partner_id: str
+    exempt: bool

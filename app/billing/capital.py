@@ -1,8 +1,10 @@
 """Current cash cover is independent of historical partner coverage snapshots."""
 
-from datetime import UTC
+import logging
+from datetime import UTC, timedelta
 from decimal import Decimal
 
+import httpx
 from fastapi import HTTPException
 from sqlalchemy import case, func, select, text
 
@@ -15,7 +17,10 @@ from app.infrastructure.retry import utc_now
 from app.payments.crypto_pay import CryptoPayError, get_crypto_pay_client
 from app.payments.models import PaymentInvoice
 from app.providers.base import ProviderAdapterError
+from app.providers.models import ProviderAttempt
 from app.providers.service import get_partner_provider_adapter
+
+logger = logging.getLogger(__name__)
 
 ACTIVE = ("queued", "sent_to_provider", "processing", "timeout", "submitting", "reconciliation_required")
 
@@ -25,7 +30,7 @@ async def lock_capital(db):
         await db.execute(text("SELECT pg_advisory_xact_lock(728346019)"))
 
 
-async def wallet_balance(db):
+async def cached_wallet_balance(db):
     latest = (
         await db.execute(select(WalletSnapshot).order_by(WalletSnapshot.created_at.desc()).limit(1))
     ).scalar_one_or_none()
@@ -37,12 +42,20 @@ async def wallet_balance(db):
             - (latest.created_at.astimezone(UTC) if latest.created_at.tzinfo else latest.created_at.replace(tzinfo=UTC))
         ).total_seconds()
     )
-    if age is not None and age < get_settings().wallet_refresh_seconds:
-        return latest.available_usdt, age, "fresh"
+    if latest is None:
+        return None, None, "unavailable"
+    freshness = "fresh" if age < get_settings().wallet_refresh_seconds else "stale"
+    return latest.available_usdt, age, freshness
+
+
+async def wallet_balance(db):
+    cached, age, freshness = await cached_wallet_balance(db)
+    if freshness == "fresh":
+        return cached, age, freshness
     try:
         balance = await get_crypto_pay_client().get_available_usdt()
     except (CryptoPayError, ValueError):
-        return (latest.available_usdt, age, "stale") if latest else (None, None, "unavailable")
+        return (cached, age, "stale") if cached is not None else (None, None, "unavailable")
     db.add(WalletSnapshot(available_usdt=balance))
     await db.flush()
     return balance, 0, "fresh"
@@ -62,9 +75,9 @@ def paid_usdt(invoice):
     return amount * (Decimal(1) - invoice.refunded_rub / invoice.requested_rub)
 
 
-async def capital_state(db):
+async def capital_state(db, *, refresh_wallet=True):
     settings = get_settings()
-    wallet, age, freshness = await wallet_balance(db)
+    wallet, age, freshness = await (wallet_balance(db) if refresh_wallet else cached_wallet_balance(db))
     gross = case(
         (PaymentInvoice.paid_asset == "USDT", PaymentInvoice.paid_amount),
         else_=PaymentInvoice.paid_amount * PaymentInvoice.paid_usd_rate,
@@ -105,6 +118,7 @@ async def capital_state(db):
                 select(func.coalesce(func.sum(Generation.provider_cost_usdt_snapshot), 0)).where(
                     Generation.status == "completed",
                     Generation.actual_provider_cost_usdt.is_(None),
+                    Generation.client_finalized_at.is_(None),
                 )
             )
         ).scalar()
@@ -126,11 +140,7 @@ async def capital_state(db):
     )
     active = Decimal(
         (
-            await db.execute(
-                select(func.coalesce(func.sum(active_reserve), 0)).where(
-                    Generation.status.in_(ACTIVE)
-                )
-            )
+            await db.execute(select(func.coalesce(func.sum(active_reserve), 0)).where(Generation.status.in_(ACTIVE)))
         ).scalar()
     )
     rows = (
@@ -198,16 +208,26 @@ async def provider_capital_state(db, partner_id, provider="argolink"):
     try:
         balance = await adapter.prepaid_balance_usdt()
     except ProviderAdapterError as exc:
+        cause = exc.__cause__
+        logger.warning("provider_capital_balance_unavailable", extra={
+            "partner_id": partner_id, "provider": provider,
+            "error_type": type(cause).__name__ if cause is not None else type(exc).__name__,
+            "upstream_status": cause.response.status_code if isinstance(cause, httpx.HTTPStatusError) else None,
+        })
         raise HTTPException(503, "provider_temporarily_unavailable") from exc
     active_reserve = func.coalesce(
         Generation.provider_cost_reserve_usdt,
         Generation.provider_cost_usdt_snapshot,
     )
+    live_statuses = ("queued", "submitting", "sent_to_provider", "processing")
+    uncertain_statuses = ("timeout", "reconciliation_required")
+    uncertain_cutoff = utc_now() - timedelta(seconds=get_settings().worker_provider_processing_timeout_seconds)
     active = Decimal(
         (
             await db.execute(
                 select(func.coalesce(func.sum(active_reserve), 0)).where(
-                    Generation.status.in_(ACTIVE)
+                    (Generation.status.in_(live_statuses))
+                    | (Generation.status.in_(uncertain_statuses) & (Generation.created_at >= uncertain_cutoff))
                 )
             )
         ).scalar()
@@ -221,6 +241,27 @@ async def provider_capital_state(db, partner_id, provider="argolink"):
         if amount is None:
             raise HTTPException(503, "provider_temporarily_unavailable")
         pending += amount
+    # Admission covers recent unsettled work, not the entire historical risk
+    # ledger. The latter remains in capital_state() and cost reconciliation.
+    # Use the attempt's provider, amount and age: a generation may also include
+    # a different provider's fallback cost, or an old but already settled hold.
+    # Do not infer independent wallets from different partner credentials;
+    # same-provider reservations remain conservatively shared until accounts
+    # are explicitly mapped. Keep this under the existing admission lock.
+    terminal_hold = Decimal(
+        await db.scalar(
+            select(func.coalesce(func.sum(ProviderAttempt.cost_reserve_usdt), 0))
+            .join(Generation, Generation.id == ProviderAttempt.generation_id)
+            .where(
+                Generation.status.not_in(ACTIVE),
+                ProviderAttempt.provider == provider,
+                ProviderAttempt.cost_status == "unknown",
+                ProviderAttempt.created_at >= uncertain_cutoff,
+            )
+        )
+        or 0
+    )
+    active += terminal_hold
     required_float = get_settings().required_provider_float_usdt
     return {
         "balance": balance,
@@ -235,4 +276,10 @@ async def require_provider_capital(db, cost_usdt, *, partner_id, provider="argol
     await lock_capital(db)
     state = await provider_capital_state(db, partner_id, provider)
     if state["available"] < cost_usdt:
+        logger.warning("provider_capital_insufficient", extra={
+            "partner_id": partner_id, "provider": provider,
+            "required_usdt": str(cost_usdt), "available_usdt": str(state["available"]),
+            "balance_usdt": str(state["balance"]), "active_usdt": str(state["active"]),
+            "pending_usdt": str(state["pending"]), "float_usdt": str(state["float"]),
+        })
         raise HTTPException(503, "provider_temporarily_unavailable")

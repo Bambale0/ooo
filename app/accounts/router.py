@@ -9,6 +9,8 @@ from app.accounts.models import (
     Partner,
     PartnerAccountStateHistory,
     PartnerApplication,
+    PartnerIdentity,
+    PartnerLavaTopSurchargeHistory,
 )
 from app.accounts.schemas import (
     ApiKeyCreate,
@@ -18,6 +20,8 @@ from app.accounts.schemas import (
     DeletePartnerCreate,
     PartnerApplicationCreate,
     PartnerApplicationRead,
+    PartnerLavaTopSurchargeExemptionRead,
+    PartnerLavaTopSurchargeExemptionUpdate,
     PartnerRead,
     PartnerStatusUpdate,
     RejectApplicationCreate,
@@ -25,11 +29,19 @@ from app.accounts.schemas import (
 )
 from app.api.dependencies import DbSession, require_admin
 from app.infrastructure.config import get_settings
-from app.infrastructure.security import create_api_key, encrypt_secret
-from app.providers.models import ProviderCredential
+from app.infrastructure.security import create_api_key, encrypt_secret, hash_secret
+from app.providers.models import PartnerProviderCredentialBinding, ProviderCredential
 from app.webhooks.security import validate_public_webhook_url
 
 router = APIRouter()
+
+
+def _application_partner(application: PartnerApplication):
+    # NULL Telegram IDs must never match another independent Yandex account.
+    return (
+        Partner.telegram_id == application.telegram_id if application.telegram_id is not None
+        else Partner.application_id == application.id
+    )
 
 
 @router.post(
@@ -95,25 +107,90 @@ async def list_applications(db: DbSession) -> list[PartnerApplication]:
     dependencies=[Depends(require_admin)],
 )
 async def approve_application(application_id: str, db: DbSession) -> Partner:
+    return await _activate_application(
+        application_id,
+        db,
+        require_provider_credential=True,
+        require_dedicated_argolink_credential=True,
+        reason="application_approved",
+    )
+
+
+async def auto_activate_application(application_id: str, db: DbSession) -> Partner:
+    """Activate a self-service application without an administrator gate."""
+    from app.providers.key_pool import lock_key_hashes, provision_application_key, provision_shared_registration_key
+    from app.providers.service import get_active_provider_credential
+
+    application = await db.get(PartnerApplication, application_id, with_for_update=True)
+    if application is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="application_not_found")
+    await lock_key_hashes(db, [hash_secret(f"partner-registration:{application.registration_identity}")])
+    existing_partner = await db.scalar(
+        select(Partner)
+        .where(_application_partner(application), Partner.status != "deleted")
+        .with_for_update()
+    )
+    if existing_partner is not None:
+        existing_credential = await get_active_provider_credential(db, existing_partner.id, "argolink")
+        if existing_credential is None:
+            # Pool keys are only for genuinely new registrations. Existing
+            # legacy partners require an explicit admin credential workflow.
+            raise HTTPException(409, "existing_partner_requires_manual_provider_credential")
+    if get_settings().argolink_registration_shared_pool_item_id:
+        # Existing partners keep their current route; only a genuinely new account
+        # receives the shared binding. A repeated application cannot drain a pool.
+        credential = await provision_shared_registration_key(db) if existing_partner is None else None
+        partner = await _activate_application(
+            application_id,
+            db,
+            require_provider_credential=False,
+            require_dedicated_argolink_credential=(
+                True if existing_partner is None else existing_partner.requires_dedicated_argolink_credential
+            ),
+            reason="application_auto_approved",
+        )
+        if credential is not None:
+            db.add(PartnerProviderCredentialBinding(partner_id=partner.id, credential_id=credential.id))
+            await db.flush()
+        return partner
+    await provision_application_key(db, application_id)
+    return await _activate_application(
+        application_id,
+        db,
+        require_provider_credential=True,
+        require_dedicated_argolink_credential=True,
+        reason="application_auto_approved",
+    )
+
+
+async def _activate_application(
+    application_id: str,
+    db: DbSession,
+    *,
+    require_provider_credential: bool,
+    require_dedicated_argolink_credential: bool,
+    reason: str,
+) -> Partner:
     application = await db.get(PartnerApplication, application_id, with_for_update=True)
     if application is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="application_not_found")
     if application.status != "pending":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="application_already_decided")
 
-    provider_key_result = await db.execute(
-        select(ProviderCredential).where(
-            ProviderCredential.provider == "argolink",
-            ProviderCredential.partner_application_id == application.id,
-            ProviderCredential.is_active.is_(True),
-            ProviderCredential.encrypted_api_key.is_not(None),
+    if require_provider_credential:
+        provider_key_result = await db.execute(
+            select(ProviderCredential).where(
+                ProviderCredential.provider == "argolink",
+                ProviderCredential.partner_application_id == application.id,
+                ProviderCredential.is_active.is_(True),
+                ProviderCredential.encrypted_api_key.is_not(None),
+            )
         )
-    )
-    if provider_key_result.scalar_one_or_none() is None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="required_provider_key_missing")
+        if provider_key_result.scalar_one_or_none() is None:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="required_provider_key_missing")
 
     existing = await db.execute(
-        select(Partner).where(Partner.telegram_id == application.telegram_id, Partner.status != "deleted")
+        select(Partner).where(_application_partner(application), Partner.status != "deleted")
     )
     partner = existing.scalar_one_or_none()
     if partner is None:
@@ -122,6 +199,7 @@ async def approve_application(application_id: str, db: DbSession) -> Partner:
             telegram_id=application.telegram_id,
             company_name=application.company_name,
             project_name=application.project_name,
+            requires_dedicated_argolink_credential=require_dedicated_argolink_credential,
         )
         db.add(partner)
         await db.flush()
@@ -130,9 +208,22 @@ async def approve_application(application_id: str, db: DbSession) -> Partner:
                 partner_id=partner.id,
                 from_status=None,
                 to_status="active",
-                reason="application_approved",
+                reason=reason,
             )
         )
+    elif require_dedicated_argolink_credential:
+        partner.requires_dedicated_argolink_credential = True
+    if application.yandex_subject is not None:
+        identity = await db.scalar(select(PartnerIdentity).where(
+            PartnerIdentity.provider == "yandex", PartnerIdentity.subject == application.yandex_subject,
+        ))
+        if identity is None:
+            db.add(PartnerIdentity(partner_id=partner.id, provider="yandex", subject=application.yandex_subject))
+        elif identity.partner_id != partner.id:
+            raise HTTPException(409, "identity_already_linked")
+    from app.referrals.service import claim_partner_attribution
+
+    await claim_partner_attribution(db, partner)
     from app.catalog.pricing import snapshot_partner_prices
 
     await snapshot_partner_prices(db, partner.id)
@@ -150,6 +241,10 @@ async def approve_application(application_id: str, db: DbSession) -> Partner:
         )
         .values(partner_id=partner.id)
     )
+    if require_dedicated_argolink_credential:
+        from app.providers.key_pool import bind_claimed_key_to_partner
+
+        await bind_claimed_key_to_partner(db, application.id, partner.id)
     await db.flush()
     await db.refresh(partner)
     return partner
@@ -283,9 +378,11 @@ async def delete_partner(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="negative_balance_delete_forbidden")
     previous_status = partner.status
     partner.status = "deleted"
-    partner.telegram_id = "deleted:" + partner.id
+    if partner.telegram_id is not None:
+        partner.telegram_id = "deleted:" + partner.id
     partner.company_name = "Удалённый аккаунт"
     partner.project_name = "Удалённый аккаунт"
+    partner.payment_email = None
     db.add(
         PartnerAccountStateHistory(
             partner_id=partner.id,
@@ -317,6 +414,11 @@ async def transfer_telegram(partner_id: str, payload: TransferTelegramCreate, db
         raise HTTPException(409, "telegram_id_already_assigned")
     old = partner.telegram_id
     partner.telegram_id = payload.telegram_id
+    await db.execute(
+        update(ProviderCredential)
+        .where(ProviderCredential.partner_id == partner.id)
+        .values(registration_telegram_id=payload.telegram_id)
+    )
     db.add(
         PartnerAccountStateHistory(
             partner_id=partner.id,
@@ -344,3 +446,30 @@ async def change_partner_status(partner_id: str, payload: PartnerStatusUpdate, d
         partner.status = new_status
         await db.flush()
     return partner
+
+
+@router.put(
+    "/partners/{partner_id}/lava-top-surcharge-exemption",
+    response_model=PartnerLavaTopSurchargeExemptionRead,
+    dependencies=[Depends(require_admin)],
+)
+async def set_partner_lava_top_surcharge_exemption(
+    partner_id: str,
+    payload: PartnerLavaTopSurchargeExemptionUpdate,
+    db: DbSession,
+) -> PartnerLavaTopSurchargeExemptionRead:
+    """Change only future Lava.top checkout charges for one partner."""
+    partner = await db.get(Partner, partner_id, with_for_update=True)
+    if partner is None or partner.status == "deleted":
+        raise HTTPException(404, "partner_not_found")
+    if partner.lava_top_surcharge_exempt != payload.exempt:
+        db.add(PartnerLavaTopSurchargeHistory(
+            partner_id=partner.id,
+            old_exempt=partner.lava_top_surcharge_exempt,
+            new_exempt=payload.exempt,
+            actor="admin_api",
+            reason=payload.reason,
+        ))
+        partner.lava_top_surcharge_exempt = payload.exempt
+        await db.flush()
+    return PartnerLavaTopSurchargeExemptionRead(partner_id=partner.id, exempt=partner.lava_top_surcharge_exempt)

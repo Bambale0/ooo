@@ -1,11 +1,37 @@
 import asyncio
 import logging
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
+from app.infrastructure.config import get_settings
+
 logger = logging.getLogger(__name__)
+MSK = ZoneInfo("Europe/Moscow")
+
+
+def format_msk(value: object, fmt: str = "%d.%m.%Y %H:%M") -> str:
+    """Localize only rendered text; naive DB datetimes represent UTC.
+
+    Never depend on the process timezone or modify persisted timestamps.
+    This matches the existing Moscow timezone of the admin usage report.
+    """
+    if not isinstance(value, datetime):
+        return str(value or "—")
+    aware = value.replace(tzinfo=UTC) if value.tzinfo is None else value
+    return f"{aware.astimezone(MSK).strftime(fmt)} МСК"
+
+
+def transaction_label(operation_type: str) -> str:
+    return {
+        "generation_charge": "Списание",
+        "payment_credit": "Пополнение",
+        "payment_refund_adjustment": "Возврат платежа",
+        "manual_adjustment": "Корректировка баланса",
+    }.get(operation_type, "Операция")
 
 
 def keyboard(*buttons: tuple[str, str], back: str | None = "main_menu") -> InlineKeyboardMarkup:
@@ -18,6 +44,32 @@ def keyboard(*buttons: tuple[str, str], back: str | None = "main_menu") -> Inlin
     if back:
         builder.button(text="← Назад", callback_data=back, style="primary")
     return builder.adjust(1).as_markup()
+
+
+def home_keyboard(*, admin: bool = False) -> InlineKeyboardMarkup:
+    """Mobile-first hub: two primary paths, compact grouped secondary actions."""
+    builder = InlineKeyboardBuilder()
+    actions = [
+        ("🤖 Заказать разработку бота", "dev:start"),
+        ("🌐 Веб-кабинет", get_settings().public_api_base_url.rstrip("/") + "/cabinet"),
+        ("💳 Баланс", "balance"),
+        ("🔑 API-ключи", "api_keys:0"),
+        ("🧾 История", "history:0"),
+        ("🤝 Партнёрская программа", "referrals"),
+        ("📚 Документация", "docs"),
+        ("💬 Поддержка", "support"),
+        ("⚙️ Ещё", "more_menu"),
+    ]
+    if admin:
+        actions.append(("🛡 Администратор", "admin_menu"))
+    for label, callback in actions:
+        if callback.startswith("https://"):
+            builder.button(text=label, url=callback, style="primary")
+        else:
+            builder.button(text=label, callback_data=callback, style="primary")
+    builder.adjust(1, 1, 2, 2, 2, *([1] if admin else []))
+    return builder.as_markup()
+
 
 
 async def highlight_pressed(event: CallbackQuery) -> None:
@@ -67,6 +119,7 @@ STATUS = {
     "active": "Ожидает оплаты",
     "creating": "Счёт создаётся",
     "creation_unknown": "Создание счёта проверяется оператором",
+    "paid": "Оплачен",
     "paid_waiting_credit": "Оплачен, ожидает зачисления",
     "credited": "Зачислен",
     "expired": "Срок истёк",

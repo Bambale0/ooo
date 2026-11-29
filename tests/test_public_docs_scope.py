@@ -6,8 +6,9 @@ from importlib.resources import files
 
 import pytest
 
+from app.api.native_video_reference import LIMITS, render_native_video_reference
 from app.api.partner_reference import EXAMPLES, VIDEO_LIMITS
-from app.api.public_ui import TELEGRAM_APPLICATION_URL
+from app.api.public_ui import telegram_bot_url
 from app.api.text_reference import EXAMPLES as TEXT_EXAMPLES
 from app.api.text_reference import PUBLIC_TEXT_MODELS
 from app.catalog.models import Model
@@ -51,6 +52,10 @@ async def test_public_docs_are_self_contained_without_private_surface(client, la
     body = response.text
     assert get_settings().public_api_base_url.rstrip("/") in body
     assert "/v1/models" in body
+    assert "/v1/balance" in body
+    assert 'id="balance"' in body
+    assert "balance_rub" in body and "available_balance_rub" in body
+    assert "credit_limit_rub" in body and "no-store" in body
     assert "Authorization: Bearer" in body
 
     for term in (
@@ -94,7 +99,7 @@ async def test_public_docs_are_self_contained_without_private_surface(client, la
     # host must not proxy pricing or other account/internal endpoints.
     pricing_url = get_settings().public_api_base_url.rstrip("/") + "/price"
     assert all(
-        not link.startswith("http") or link in {pricing_url, TELEGRAM_APPLICATION_URL} for link in parsed.links
+        not link.startswith("http") or link in {pricing_url, telegram_bot_url()} for link in parsed.links
     )
 
     # Test the exact executable source customers copy, including HTML round-trip.
@@ -150,10 +155,14 @@ def test_published_video_duration_and_resolution_limits_match_contract(model, se
 
 
 def test_video_table_covers_every_published_video_model():
-    """Each reviewed video contract has limits before an operator enables it."""
+    """Each reviewed contract has rendered limits before an operator enables it."""
     published = {name for name, item in MODELS.items() if item["category"] == "video"}
-    documented = {row[0] for row in VIDEO_LIMITS}
+    documented = {row[0] for row in VIDEO_LIMITS} | set(LIMITS)
     assert documented == published
+    for lang in ("ru", "en"):
+        rendered = ReferenceHTML(render_native_video_reference(lang, set(LIMITS)))
+        assert set(LIMITS) <= rendered.ids
+        assert len(rendered.code) >= len(LIMITS)
 
 
 def test_text_metadata_is_explicitly_public_and_covers_supported_ids():
@@ -209,3 +218,13 @@ async def test_guide_alias_uses_same_public_reference(client):
     assert docs.status_code == 200
     assert guide.status_code == 200
     assert docs.text == guide.text
+
+
+@pytest.mark.parametrize('lang', ['ru', 'en'])
+async def test_docs_describe_client_billing_without_internal_economics(client, lang):
+    response = await client.get('/docs', params={'lang': lang})
+    assert response.status_code == 200
+    for phrase in ('проверку покрытия действующей розничной ценой', 'separate cost rates',
+                   'must be covered by the active retail rate', 'неизвестные внутренние ошибки не раскрываются',
+                   'unknown internal errors are not disclosed'):
+        assert phrase not in response.text

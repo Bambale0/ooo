@@ -237,3 +237,7 @@ Prompts, reference URLs, auth/cookie headers, response bodies and exception mess
 are excluded. The public API/error envelope and no-blind-replay billing semantics
 are unchanged. These diagnostics do not remove an upstream timeout or prove whether
 an uncertain image was accepted. Do not resubmit it with a new key without reconciliation.
+
+## Full UUIDs in Telegram payment queue
+
+The administrator's paid-invoice queue shows the complete payment UUID in the message body, not only the action button. Existing admin generation/payment/ledger screens already show their full IDs. Partner transaction history retains its finalized-transaction projection, not the internal reserve journal. No accounting or identifier changes.

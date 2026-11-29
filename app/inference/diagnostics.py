@@ -10,10 +10,35 @@ from uuid import UUID
 
 import httpx
 
+from app.contracts.validation_errors import VALIDATION_REASONS
 from app.generations.models import Generation
+from app.inference.images import ImageResultDimensionsMismatch, ImageResultFormatMismatch
 from app.providers.models import ProviderAttempt
 
 logger = logging.getLogger(__name__)
+
+# Only static codes raised by our response validators are safe to persist.
+# Never log arbitrary exception text: it can contain signed URLs or credentials.
+IMAGE_RESPONSE_FAILURE_REASONS = frozenset({
+    "content_policy_violation",
+    "invalid_image_count",
+    "image_result_missing_bytes",
+    "image_result_too_large",
+    "image_result_invalid_format",
+    "image_result_invalid_dimensions",
+    "image_dimensions_unavailable",
+    "unsupported_response_format",
+    "image_result_format_mismatch",
+    "provider_response_invalid",
+    "response_too_large",
+})
+
+
+TOKEN_USAGE_FAILURE_REASONS = frozenset({
+    "missing_usage",
+    "invalid_usage",
+    "invalid_cache_creation_usage",
+})
 
 
 def log_rejection(
@@ -29,6 +54,7 @@ def log_rejection(
     generation_id: str | None = None,
     attempt_id: str | None = None,
     upstream_status: int | None = None,
+    validation_reason: str | None = None,
 ) -> None:
     """One safe, queryable event for every public inference rejection."""
 
@@ -49,6 +75,8 @@ def log_rejection(
         event["attempt_id"] = attempt_id
     if isinstance(upstream_status, int):
         event["upstream_status"] = upstream_status
+    if validation_reason in VALIDATION_REASONS:
+        event["validation_reason"] = validation_reason
     logger.warning("native_inference_rejected", extra=event)
 
 
@@ -99,15 +127,20 @@ class NativeRequestTrace:
         ray = response.headers.get("cf-ray", "")
         if re.fullmatch(r"[a-fA-F0-9]{16,32}-[A-Z]{3}", ray):
             self.response_context["cf_ray"] = ray
-        request_id = response.headers.get("x-request-id", "")
-        if len(request_id) == 36:
+        # ArgoLink exposes its support correlation ID in X-Client-Request-ID.
+        # Retain the legacy fallback, but never relax UUID-only log validation:
+        # provider headers can contain arbitrary text, URLs or credentials.
+        for header in ("x-client-request-id", "x-request-id"):
+            request_id = response.headers.get(header, "")
+            if len(request_id) != 36:
+                continue
             try:
                 parsed = UUID(request_id)
             except ValueError:
-                pass
-            else:
-                if str(parsed) == request_id.lower():
-                    self.response_context["upstream_request_id"] = str(parsed)
+                continue
+            if str(parsed) == request_id.lower():
+                self.response_context["upstream_request_id"] = str(parsed)
+                break
         event = self._event("response_headers")
         if not response.is_success:
             attempt.raw_error = json.dumps(event, separators=(",", ":"))
@@ -136,6 +169,24 @@ class NativeRequestTrace:
 
     def failed(self, attempt: ProviderAttempt, error: Exception, *, phase: str) -> None:
         event = {**self._event(phase), "exception_class": type(error).__name__}
+        if (
+            type(error) is ValueError
+            and len(error.args) == 1
+            and isinstance(error.args[0], str)
+            and error.args[0] in IMAGE_RESPONSE_FAILURE_REASONS | TOKEN_USAGE_FAILURE_REASONS
+        ):
+            event["validation_reason"] = error.args[0]
+        if isinstance(error, ImageResultDimensionsMismatch):
+            # Safe numbers only. Never log source media, URL, prompt or bytes.
+            event["validation_reason"] = "image_result_invalid_dimensions"
+            event["actual_width"], event["actual_height"] = error.actual
+            event["expected_width"], event["expected_height"] = error.expected
+        if isinstance(error, ImageResultFormatMismatch):
+            # Known format labels only, never the raw response or image bytes.
+            event["validation_reason"] = "image_result_invalid_format"
+            if error.actual in {"PNG", "JPEG", "WEBP"} and error.expected in {"PNG", "JPEG", "WEBP"}:
+                event["actual_format"] = error.actual
+                event["expected_format"] = error.expected
         attempt.raw_error = json.dumps(event, separators=(",", ":"))
         # No exception string or exc_info: they may contain signed URLs or keys.
         logger.warning("native_inference_transport_or_decode_failed", extra=event)

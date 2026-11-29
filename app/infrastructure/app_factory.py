@@ -13,6 +13,7 @@ from app.infrastructure.logging import configure_logging
 from app.infrastructure.metrics import metrics_payload, monotonic_seconds, observe_http_request, refresh_db_pool_metrics
 from app.infrastructure.production_check import require_production_config
 from app.payments.crypto_pay import close_crypto_pay_client
+from app.payments.lava_top import close_lava_top_client
 from app.providers.http_client import close_provider_http_clients
 
 
@@ -25,6 +26,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         await close_crypto_pay_client()
+        await close_lava_top_client()
         await close_provider_http_clients()
 
 
@@ -42,15 +44,37 @@ def create_app() -> FastAPI:
     from app.api.guide import router as guide_router
 
     app.include_router(guide_router)
+    from app.dashboard.web import router as web_cabinet_router
+
+    app.include_router(web_cabinet_router)
     from app.providers.notifications import router as provider_notifications_router
 
     app.include_router(provider_notifications_router)
     from app.inference.router import router as inference_router
 
     app.include_router(inference_router, prefix="/v1", tags=["Native inference"])
+    from app.billing.router import partner_balance_router
+
+    app.include_router(partner_balance_router, prefix="/v1", tags=["Partner balance"])
     from app.inference.admin import router as reconciliation_router
 
     app.include_router(reconciliation_router, prefix=settings.api_prefix + "/providers", tags=["Reconciliation"])
+
+    @app.middleware("http")
+    async def search_index_policy(request: Request, call_next):
+        response = await call_next(request)
+        path = request.url.path
+        is_public_html = (
+            response.status_code == 200
+            and response.headers.get("content-type", "").startswith("text/html")
+            and (
+                path in {"/", "/docs", "/guide", "/price", "/prices", "/models", "/partners"}
+                or path.startswith("/models/")
+            )
+        )
+        if not is_public_html and path not in {"/robots.txt", "/sitemap.xml"} and not path.startswith("/ui/"):
+            response.headers["X-Robots-Tag"] = "noindex, nofollow"
+        return response
 
     @app.middleware("http")
     async def prometheus_http_metrics(request: Request, call_next):
@@ -110,7 +134,7 @@ def create_app() -> FastAPI:
             )
         ).scalar()
         PAYMENTS_PENDING_CREDIT.set(pending)
-        capital = await capital_state(db)
+        capital = await capital_state(db, refresh_wallet=False)
         SAFE_TO_WITHDRAW_USDT.set(capital["safe"] if capital["safe"] is not None else "NaN")
         refresh_db_pool_metrics(engine.sync_engine.pool)
         payload, content_type = metrics_payload()

@@ -6,6 +6,22 @@ import re
 import httpx
 
 
+def resumable_length(response: httpx.Response) -> int | None:
+    """Return a known byte length only for a complete, strongly validated object."""
+    length = response.headers.get("content-length", "")
+    etag = response.headers.get("etag", "")
+    if (
+        response.status_code == 200
+        and length.isascii() and length.isdigit() and len(length) <= 19
+        and re.fullmatch(r'"[\x21\x23-\x7e]+"', etag) is not None
+        and response.headers.get("accept-ranges", "").lower() == "bytes"
+        and response.headers.get("content-encoding", "identity").lower() == "identity"
+    ):
+        total = int(length)
+        return total if total > 0 else None
+    return None
+
+
 async def resumable_media_body(client: httpx.AsyncClient, response: httpx.Response):
     """Resume full responses only when a strong validator proves object identity.
 
@@ -13,16 +29,9 @@ async def resumable_media_body(client: httpx.AsyncClient, response: httpx.Respon
     client credentials to the CDN. Range requests from callers pass through.
     """
     current = response
-    length = response.headers.get("content-length", "")
+    total = resumable_length(response)
     etag = response.headers.get("etag", "")
-    total = int(length) if length.isascii() and length.isdigit() else None
-    resumable = (
-        response.status_code == 200
-        and total is not None
-        and re.fullmatch(r'"[\x21\x23-\x7e]+"', etag) is not None
-        and response.headers.get("accept-ranges", "").lower() == "bytes"
-        and response.headers.get("content-encoding", "identity").lower() == "identity"
-    )
+    resumable = total is not None
     sent = 0
     retries = 0
     try:
@@ -58,6 +67,7 @@ async def resumable_media_body(client: httpx.AsyncClient, response: httpx.Respon
                             },
                         ),
                         stream=True,
+                        auth=None,
                         follow_redirects=False,
                     )
                     expected_range = f"bytes {sent}-{total - 1}/{total}"

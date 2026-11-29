@@ -124,7 +124,7 @@ async def test_failed_accepted_task_is_never_resubmitted_to_same_provider(db_ses
         "failed",
         "original-failed-task",
     )
-    assert attempt.cost_status == "unknown"
+    assert attempt.cost_status == "confirmed_free"
     await dispatch_generation_to_provider(db_session, generation)
     adapter.submit_generation.assert_not_awaited()
     assert await _ledger(db_session, generation) == [
@@ -133,6 +133,40 @@ async def test_failed_accepted_task_is_never_resubmitted_to_same_provider(db_ses
     ]
     await db_session.refresh(partner)
     assert partner.balance_rub == Decimal("100")
+
+
+async def test_dedicated_only_mode_blocks_legacy_draft_shared_key(db_session, adapter, monkeypatch):
+    partner = Partner(
+        telegram_id=str(uuid4()),
+        company_name="Dedicated draft",
+        project_name="Dedicated draft",
+        balance_rub=Decimal("100"),
+    )
+    db_session.add(partner)
+    await db_session.flush()
+    generation = Generation(
+        partner_id=partner.id,
+        model_id="draft-model",
+        model_slug="seedance-2.5",
+        mode="videos/generations",
+        resolution="1080p",
+        duration_seconds=5,
+        idempotency_key=str(uuid4()),
+        partner_price_rub=Decimal("0"),
+        prompt="complete draft",
+        status="queued",
+        request_payload={"draft_source_runtime_credential": True},
+    )
+    db_session.add(generation)
+    await db_session.flush()
+    monkeypatch.setattr(get_settings(), "argolink_api_key", "legacy-shared-key")
+    monkeypatch.setattr(get_settings(), "argolink_shared_fallback_enabled", False)
+
+    attempt = await dispatch_generation_to_provider(db_session, generation)
+
+    assert attempt.status == "cancelled"
+    assert generation.status == "cancelled"
+    assert adapter.keys == []
 
 
 async def test_terminal_failed_task_stays_terminal_and_releases_retail_once(db_session, adapter):
@@ -194,9 +228,44 @@ async def test_terminal_failure_has_no_retry_deadline(db_session, adapter):
     assert (candidates, polled) == ([], 0)
 
 
-async def test_revoked_original_credential_does_not_change_terminal_failure_or_switch_keys(
-    db_session, adapter
-):
+async def test_definitive_late_provider_failure_replaces_timeout_status(db_session, adapter):
+    partner, generation, attempt, _ = await _seed(db_session)
+    attempt.created_at = utc_now() - timedelta(minutes=31)
+    await db_session.commit()
+
+    await poll_generation_provider(db_session, generation)
+    assert (generation.status, attempt.status, generation.public_error_code) == (
+        "timeout",
+        "timeout",
+        "generation_timeout",
+    )
+
+    attempt.next_poll_at = utc_now() - timedelta(seconds=1)
+    adapter.poll_generation.return_value = ProviderPollResult(
+        status="failed",
+        raw_error="The result could not be generated.",
+    )
+    await db_session.commit()
+
+    await poll_generation_provider(db_session, generation)
+
+    assert (generation.status, attempt.status, generation.public_error_code) == (
+        "failed",
+        "failed",
+        "provider_generation_failed",
+    )
+    assert attempt.raw_error == "The result could not be generated."
+    assert attempt.cost_status == "confirmed_free"
+    assert generation.actual_provider_cost_usdt == Decimal("0")
+    assert await _ledger(db_session, generation) == [
+        ("generation_reserve", Decimal("-80")),
+        ("generation_reserve_release", Decimal("80")),
+    ]
+    await db_session.refresh(partner)
+    assert partner.balance_rub == Decimal("100")
+
+
+async def test_revoked_original_credential_does_not_change_terminal_failure_or_switch_keys(db_session, adapter):
     partner, generation, attempt, _ = await _seed(db_session)
     await poll_generation_provider(db_session, generation)
     original = await db_session.get(ProviderCredential, attempt.credential_id)
@@ -210,8 +279,8 @@ async def test_revoked_original_credential_does_not_change_terminal_failure_or_s
     adapter.submit_generation.assert_not_awaited()
     assert (generation.status, attempt.status) == ("failed", "failed")
     assert generation.actual_charge_rub is None
-    assert generation.actual_provider_cost_usdt is None
-    assert attempt.cost_status == "unknown"
+    assert generation.actual_provider_cost_usdt == Decimal("0")
+    assert attempt.cost_status == "confirmed_free"
     assert await _ledger(db_session, generation) == [
         ("generation_reserve", Decimal("-80")),
         ("generation_reserve_release", Decimal("80")),
@@ -220,9 +289,10 @@ async def test_revoked_original_credential_does_not_change_terminal_failure_or_s
     assert partner.balance_rub == Decimal("100")
 
 
-async def test_native_terminal_failure_keeps_unknown_cost_and_emits_one_failed_webhook(db_session, adapter):
+async def test_native_terminal_failure_closes_confirmed_free_cost_and_emits_one_failed_webhook(db_session, adapter):
     partner, generation, attempt, _ = await _seed(db_session)
     partner.cost_coverage_rub = Decimal("100")
+    generation.mode = "videos/generations"
     generation.request_payload = {
         "protocol": "videos/generations",
         "rates": {"seconds": {"retail": "16", "cost": "0.1"}},
@@ -247,8 +317,8 @@ async def test_native_terminal_failure_keeps_unknown_cost_and_emits_one_failed_w
     adapter.submit_generation.assert_not_awaited()
     assert generation.status == "failed"
     assert generation.actual_charge_rub is None
-    assert generation.actual_provider_cost_usdt is None
-    assert attempt.cost_status == "unknown"
+    assert generation.actual_provider_cost_usdt == Decimal("0")
+    assert attempt.cost_status == "confirmed_free"
     assert await _ledger(db_session, generation) == [
         ("generation_reserve", Decimal("-80")),
         ("generation_reserve_release", Decimal("80")),
@@ -258,9 +328,10 @@ async def test_native_terminal_failure_keeps_unknown_cost_and_emits_one_failed_w
     )
     assert sorted((entry.operation_type, entry.amount_rub) for entry in coverage) == [
         ("provider_cost_reserve", Decimal("-50")),
+        ("provider_cost_reserve_adjustment", Decimal("50")),
     ]
     await db_session.refresh(partner)
-    assert (partner.balance_rub, partner.cost_coverage_rub) == (Decimal("100"), Decimal("50"))
+    assert (partner.balance_rub, partner.cost_coverage_rub) == (Decimal("100"), Decimal("100"))
 
 
 @pytest.mark.integration
