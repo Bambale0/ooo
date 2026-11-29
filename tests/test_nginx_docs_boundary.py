@@ -3,7 +3,7 @@ from pathlib import Path
 
 def _docs_server_block() -> str:
     config = Path("nginx/production.conf").read_text(encoding="utf-8")
-    marker = "server_name docs.нейроныч.online;"
+    marker = "server_name xn--e1aikcel5c5a.online;"
     start = config.index(marker)
     block_start = config.rfind("server {", 0, start)
     next_server = config.find("\nserver {", start)

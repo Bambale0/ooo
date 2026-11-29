@@ -101,3 +101,26 @@ async def test_partner_program_is_public_indexable_and_linked(client):
     assert 'href="/partners"' in (await client.get("/prices")).text
     assert 'href="/partners"' not in (await client.get("/docs")).text
     assert f"<loc>{base}/partners</loc>" in (await client.get("/sitemap.xml")).text
+
+
+async def test_external_docs_origin_keeps_api_and_public_reference_separate(client, monkeypatch, db_session):
+    settings = get_settings()
+    docs = "https://xn--e1aikcel5c5a.online/docs"
+    api = settings.public_api_base_url.rstrip("/")
+    monkeypatch.setattr(settings, "public_docs_url", docs)
+    db_session.add(Model(slug="seedance-2.5", name="Seedance 2.5", modality="video", status="production"))
+    await db_session.flush()
+
+    page = await client.get("/docs?lang=en")
+    assert page.status_code == 200
+    assert f'<link rel="canonical" href="{docs}?lang=en">' in page.text
+    assert f'href="{docs}?lang=ru"' in page.text
+    assert api in page.text
+    assert f'href="{api}/"' in page.text
+    assert f'href="{docs}?lang=ru#connect"' in (await client.get("/")).text
+    selected = await client.get("/docs", params={"model": "seedance-2.5"})
+    assert f'{docs}?lang=ru&amp;integration=1&amp;model=seedance-2.5&amp;format=pdf' in selected.text
+    agent = await client.get("/docs", params={"model": "seedance-2.5", "format": "agent"})
+    assert docs in agent.text and api in agent.text
+    assert docs not in (await client.get("/sitemap.xml")).text
+    assert f"<loc>{docs}</loc>" in (await client.get("/docs/sitemap.xml")).text

@@ -7,6 +7,7 @@ from fastapi.responses import HTMLResponse
 
 from app.api.seo import seo_head
 from app.infrastructure.config import get_settings
+from app.infrastructure.urls import docs_href
 
 
 def telegram_bot_url() -> str:
@@ -45,7 +46,9 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
 
     price_url = escape(get_settings().public_api_base_url.rstrip("/") + "/price", quote=True)
     cabinet_url = escape(get_settings().public_api_base_url.rstrip("/") + "/cabinet", quote=True)
-    docs_url = f"/guide?lang={lang}"
+    docs_url = escape(docs_href(f"?lang={lang}", legacy_path="/guide"), quote=True)
+    home_url = (escape(get_settings().public_api_base_url.rstrip("/") + "/", quote=True)
+                if get_settings().public_docs_url and not (landing or pricing or partners) else "/")
     contents = ""
     introduction = ""
     if '<nav class="contents">' in body:
@@ -116,7 +119,7 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
             '<span aria-hidden="true">↗</span></a></div></aside>'
         )
     language = ""
-    language_path = "/" if landing else "/guide"
+    language_path = "/" if landing else escape(docs_href(legacy_path="/guide"), quote=True)
     if not pricing and not partners:
         language = (
             f'<nav class="language" aria-label="{t("Язык", "Language")}">'
@@ -172,11 +175,11 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         f'</head><body class="{body_class}">'
         f'<a class="skip-link" href="#main">{t("К содержимому", "Skip to content")}</a>'
         '<header class="site-header"><div class="header-inner">'
-        f'<a class="brand" href="/" aria-label="{t("Нейроныч API — главная", "Neironych API — home")}">'
+        f'<a class="brand" href="{home_url}" aria-label="{t("Нейроныч API — главная", "Neironych API — home")}">'
         '<img src="/ui/logo-mark.svg" width="44" height="44" alt="">'
         f"<span>{t('Нейроныч', 'Neironych')}<small>API PLATFORM</small></span></a>"
         f'<nav class="primary-nav" aria-label="{t("Основная навигация", "Main navigation")}">'
-        f'<a href="/" {"aria-current=page" if landing else ""}>{t("Обзор", "Overview")}</a>'
+        f'<a href="{home_url}" {"aria-current=page" if landing else ""}>{t("Обзор", "Overview")}</a>'
         f'<a href="{docs_url}" {"aria-current=page" if not pricing and not landing and not partners else ""}>'
         f"{t('Документация', 'Documentation')}</a>"
         f'<a href="{price_url}" {"aria-current=page" if pricing else ""}>{t("Модели и цены", "Models & pricing")}</a>'

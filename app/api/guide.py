@@ -21,6 +21,7 @@ from app.catalog.models import Model, PartnerPrice
 from app.catalog.video_edit_pricing import EDIT_MODE, EDIT_MODEL, edit_markup
 from app.contracts.registry import MODELS
 from app.infrastructure.config import get_settings
+from app.infrastructure.urls import docs_href
 
 router = APIRouter()
 
@@ -66,7 +67,7 @@ async def _public_connection_guide(db: DbSession, lang: str, model: str = "", ou
         return await model_download(model_rows, model, base_url, output)
     if model and not any(row.slug == model for row in model_rows):
         raise HTTPException(404, "model_not_available")
-    root = f"/docs?lang={lang}&integration=1"
+    root = docs_href(f"?lang={lang}&integration=1")
     integration = render_model_selection(model_rows, base_url, root, model, lang=lang)
     enabled = (
         f'<p class="doc-model-count">{len(model_rows)} '
@@ -202,13 +203,14 @@ async def model_detail(slug: str, db: DbSession):
         heading = f"{name} API — {capability}"
         description = (f"{name} через API Нейроныч: {capability}, актуальные тарифы в рублях, "
                        "поддерживаемые конфигурации и документация для разработчиков.")
-    content = '<p><a href="/models">Все модели API</a> · <a href="/docs#models">Документация API</a></p>'
+    docs = escape(docs_href(), quote=True)
+    content = f'<p><a href="/models">Все модели API</a> · <a href="{docs}#models">Документация API</a></p>'
     if slug not in _CATEGORIES:
         endpoint = escape(MODELS[slug]["endpoint"])
         content += (f'<section><h2>Интеграция {escape(name)}</h2>'
                     f'<p>Model ID: <code>{escape(slug)}</code></p><p>Endpoint: <code>{endpoint}</code></p>'
                     '<p>Получите API-ключ в личном кабинете и используйте параметры и примеры из '
-                    '<a href="/docs">документации</a>.</p></section>')
+                    f'<a href="{docs}">документации</a>.</p></section>')
     content += render_catalog(rows, await _catalog_fx(db, rows))
     return page(f"{heading} — цены в рублях | Нейроныч", content, pricing=True,
                 seo_path=model_path(slug), seo_headline=heading, seo_description=description)
@@ -223,7 +225,15 @@ async def robots():
 @router.get("/sitemap.xml", include_in_schema=False)
 async def sitemap(db: DbSession):
     models = {model.slug: model.modality for model, _ in await _priced_rows(db) if model.slug in MODELS}
-    paths = ["/", "/?lang=en", "/docs", "/docs?lang=en", "/models", "/partners"]
+    paths = ["/", "/?lang=en", "/models", "/partners"]
+    # Sitemap entries must belong to the same host as the sitemap.
+    if not get_settings().public_docs_url or canonical_url("/docs") == canonical_url("/") + "docs":
+        paths.extend(["/docs", "/docs?lang=en"])
     paths.extend(model_path(slug) for slug, (modality, _) in _CATEGORIES.items() if modality in models.values())
     paths.extend(model_path(slug) for slug in sorted(models))
     return Response(sitemap_xml(paths), media_type="application/xml")
+
+
+@router.get("/docs/sitemap.xml", include_in_schema=False)
+async def docs_sitemap():
+    return Response(sitemap_xml(["/docs", "/docs?lang=en"]), media_type="application/xml")

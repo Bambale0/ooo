@@ -12,6 +12,7 @@ from app.api.seo import model_path
 from app.catalog.models import Model, PartnerPrice
 from app.catalog.video_edit_pricing import EDIT_MODE, EDIT_MODEL, retail_rate
 from app.contracts.registry import MODELS
+from app.infrastructure.urls import docs_href
 
 
 def _escape(value: object) -> str:
@@ -55,7 +56,7 @@ def render_catalog(rows: list[tuple[Model, PartnerPrice]], fx: Decimal) -> str:
             title
             + '<div class="empty-state"><h3>Приём заказов ещё не открыт.</h3>'
             '<p>Публичных цен пока нет. Изучите документацию, чтобы подготовить интеграцию.</p>'
-            '<a class="button" href="/docs">Открыть документацию</a></div>'
+            f'<a class="button" href="{_escape(docs_href())}">Открыть документацию</a></div>'
         )
 
     special_rule = ""
@@ -131,10 +132,11 @@ def render_catalog(rows: list[tuple[Model, PartnerPrice]], fx: Decimal) -> str:
             f'<strong class="price-number">{exact_price} ₽</strong>'
             f'<span>{_escape(_unit(price.billing_unit))}</span>'
         )
-        link_html = f'<a class="catalog-docs-link" href="/guide?lang=ru#{section}">Документация ↗</a>'
+        docs = _escape(docs_href(f"?lang=ru#{section}", legacy_path="/guide"))
+        link_html = f'<a class="catalog-docs-link" href="{docs}">Документация ↗</a>'
         if contract:
             link_html += (
-                f'<a class="catalog-docs-link" href="/docs?model={_escape(model.slug)}#integrations">'
+                f'<a class="catalog-docs-link" href="{_escape(docs_href())}?model={_escape(model.slug)}#integrations">'
                 'Интеграция ↗</a>'
             )
         entries.append(
