@@ -1160,7 +1160,7 @@ EPIC 05, EPIC 07.
 ## Scope
 
 Public docs domain:
-- `docs.нейроныч.online`;
+- `https://нейроныч.online/docs` (`PUBLIC_DOCS_URL`);
 - public `/docs` содержит самостоятельный справочник inference API (§128 product brief);
 - публичный full OpenAPI / Swagger / ReDoc отключён.
 

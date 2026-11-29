@@ -72,7 +72,11 @@ def create_app() -> FastAPI:
                 or path.startswith("/models/")
             )
         )
-        if not is_public_html and path not in {"/robots.txt", "/sitemap.xml"} and not path.startswith("/ui/"):
+        if (
+            not is_public_html
+            and path not in {"/robots.txt", "/sitemap.xml", "/docs/sitemap.xml"}
+            and not path.startswith("/ui/")
+        ):
             response.headers["X-Robots-Tag"] = "noindex, nofollow"
         return response
 

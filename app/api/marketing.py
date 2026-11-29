@@ -3,15 +3,15 @@
 from html import escape
 
 from app.api.public_ui import page
-from app.infrastructure.urls import docs_href
 from app.infrastructure.config import get_settings
+from app.infrastructure.urls import docs_href
 
 
 def marketing_page(lang: str):
     def t(ru, en):
         return ru if lang == "ru" else en
 
-    docs = docs_href(f"?lang={lang}", legacy_path="/guide")
+    docs = escape(docs_href(f"?lang={lang}", legacy_path="/guide"), quote=True)
     body = (
         '<section class="marketing-section" aria-labelledby="possibilities">'
         f'<p class="eyebrow">{t("Возможности", "Capabilities")}</p>'

@@ -21,6 +21,7 @@ from app.accounts.models import Partner
 from app.api.dependencies import DbSession
 from app.dashboard.portal import router as portal_router
 from app.infrastructure.config import get_settings
+from app.infrastructure.urls import docs_href
 
 router = APIRouter(tags=["Partner web cabinet"])
 _SESSION_COOKIE = "__Host-neironych_session"
@@ -143,7 +144,8 @@ def _document(title: str, body: str, *, login: bool = False, csrf: str = "") -> 
         '<img src="/ui/logo-mark.svg" alt="" width="36" height="36"> Нейроныч'
         '<span>API PLATFORM</span></a>'
         '<nav aria-label="Основная навигация">'
-        '<a href="/">Главная</a><a href="/prices">Тарифы</a><a href="/docs">Документация</a>'
+        '<a href="/">Главная</a><a href="/prices">Тарифы</a>'
+        f'<a href="{_safe(docs_href())}">Документация</a>'
         '<a aria-current="page" href="/cabinet">Личный кабинет</a></nav></header>'
         f'<main id="main" class="workspace">{body}</main>'
         '<footer class="footer">Нейроныч · Партнёрский кабинет</footer></body></html>'
