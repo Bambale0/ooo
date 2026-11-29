@@ -20,6 +20,7 @@ from app.payments.models import PaymentInvoice
 
 _SECTIONS = (
     ("overview", "Обзор", "▦", "Рабочее пространство"),
+    ("playground", "Песочница API", "▷", "Рабочее пространство"),
     ("activity", "Аналитика", "◫", "Использование"),
     ("logs", "Запросы", "≡", "Использование"),
     ("models", "Модели и тарифы", "◇", "Использование"),
@@ -28,6 +29,7 @@ _SECTIONS = (
     ("credits", "Баланс и пополнение", "◉", "Биллинг"),
     ("invoices", "Счета", "▤", "Биллинг"),
     ("ledger", "История операций", "⇄", "Биллинг"),
+    ("referrals", "Партнёрская программа", "◇", "Партнёрство"),
     ("settings", "Настройки", "⚙", "Аккаунт"),
 )
 _TITLES = {id_: label for id_, label, _, _ in _SECTIONS}
@@ -387,6 +389,8 @@ def logs_view(
             f'<div><span>Разрешение</span><strong>{_e(detail.resolution)}</strong></div>'
             f'<div><span>Длительность</span><strong>{_e(detail.duration_seconds)} с</strong></div>'
             f'<div><span>Списано</span><strong>{_e(_rub(detail.actual_charge_rub))}</strong></div></div>'
+            f'<a class="button button-secondary" href="/cabinet?section=playground&amp;generation_id={_e(detail.id)}">'
+            'Открыть результат в песочнице →</a>'
             '<h3>Запрос</h3>'
             f'<pre class="prompt-preview">{_e(prompt)}</pre>'
             f'<p class="small-muted">Создан: {_e(_dt(detail.created_at))} UTC'
@@ -434,7 +438,17 @@ async def models_view(db, tariff_rows: list, search: str) -> str:
             fx = (await current_fx(db))["rate"]
         except HTTPException:
             fx = Decimal("0")
-    rows = []
+    tariffs = {}
+    labels = {
+        "default": "Базовый тариф", "input_tokens": "Входные токены",
+        "output_tokens": "Выходные токены", "cached_input_tokens": "Входные токены из кэша",
+        "cache_write_tokens": "Запись в кэш", "video_input": "С видео на входе",
+        "reference_image": "Референсное изображение",
+    }
+    units = {
+        "generation": "за результат", "second": "за секунду",
+        "million_tokens": "за млн токенов", "image_reference": "за референс",
+    }
     for model, rate, snapshot in tariff_rows:
         if snapshot is not None:
             price = _rub(snapshot.price_rub)
@@ -442,22 +456,30 @@ async def models_view(db, tariff_rows: list, search: str) -> str:
             price = "По запросу"
         else:
             price = _rub(retail_rate(model.slug, rate, fx))
-        unit = {"generation": "за генерацию", "second": "за секунду", "million_tokens": "за млн токенов"}
-        rows.append((
+        label = labels.get(rate.mode, rate.mode)
+        if rate.resolution != "default":
+            label += f" · {rate.resolution}"
+        unit = units.get(rate.billing_unit, rate.billing_unit)
+        if rate.mode == "video_input":
+            unit = "за секунду входа и выхода"
+        if rate.mode == "cache_write_tokens" and price == _rub(Decimal("0")):
+            price = "Без доплаты"
+        _, items = tariffs.setdefault(model.slug, (model, []))
+        items.append(f'<li>{_e(label)} — <strong>{_e(price)}</strong> {_e(unit)}</li>')
+    rows = [
+        (
             f'<strong class="model-name">{_e(model.name)}</strong><small class="model-id">{_e(model.slug)}</small>',
             _e({"llm": "Текст", "image": "Изображение", "video": "Видео"}.get(model.modality, model.modality)),
-            f'<code>{_e(rate.mode)}</code> · {_e(rate.resolution)}',
-            f'<strong>{_e(price)}</strong>'
-            f'<small class="model-id">{_e(unit.get(rate.billing_unit, rate.billing_unit))}</small>',
-            '<span class="tag tag-positive">Доступна</span>',
-        ))
+            '<ul class="model-tariffs">' + "".join(items) + '</ul>',
+        )
+        for model, items in tariffs.values()
+    ]
     return (
         title + '<section class="surface">' + filters
         + '<p class="table-intro">Цены зависят от режима и настроек запроса. '
         'Фактическое списание отображается в журнале запросов.</p>'
-        + _table(("Модель", "Категория", "Режим", "Тариф", "Доступ"), rows, "Доступных моделей по запросу не найдено.")
-        + '</section><p class="footnote">Тарификация и валюта рассчитываются на сервере по действующим правилам. '
-        'Цены поставщика и внутренние закупочные лимиты не отображаются.</p>'
+        + _table(("Модель", "Категория", "Тарифы"), rows, "Доступных моделей по запросу не найдено.")
+        + "</section>"
     )
 
 
@@ -529,7 +551,6 @@ def credits_view(partner: Partner, invoices: list[PaymentInvoice], csrf: str, id
         ("Баланс", _rub(partner.balance_rub), "Доступные средства"),
         ("Кредитный лимит", _rub(partner.credit_limit_rub), "Установлен администратором"),
         ("Доступно", _rub(partner.available_balance_rub), "Баланс + кредитный лимит"),
-        ("Покрытие себестоимости", _rub(partner.cost_coverage_rub), "Расчётная величина"),
     ])
     form = (
         '<section class="surface action-surface"><div><h2>Пополнить баланс</h2>'
@@ -661,6 +682,65 @@ def ledger_view(items: list[LedgerEntry], total: int, current: int, selected_typ
         + _table(("Дата UTC", "Операция", "Сумма", "Баланс после"), rows, "Операций ещё нет.")
         + _pagination("ledger", total, current, extra=f"&type={quote(selected_type)}")
         + "</section>"
+    )
+
+
+def referrals_view(code: str, stats: dict, commissions: list, total: int, current: int) -> str:
+    from app.api.public_ui import telegram_bot_url
+    from app.referrals.service import API_TOPUP_RATE, DEVELOPMENT_ORDER_RATE, rate_percent
+
+    bot_url = telegram_bot_url()
+    link = f"{bot_url}?start=ref_{quote(code, safe='')}" if bot_url else ""
+    title = _heading(
+        "Партнёрство", "Партнёрская программа",
+        "Приглашайте клиентов и отслеживайте вознаграждение отдельно от API-баланса.",
+        '<a class="button button-secondary" href="/partners">Условия программы ↗</a>',
+    )
+    cards = _stats([
+        ("Приглашено", str(stats["invited"]), "Закреплённые рефералы"),
+        ("Начислено", _rub(stats["balance_rub"]), "С учётом корректировок"),
+        ("Пополнения API", rate_percent(API_TOPUP_RATE), "Пожизненно"),
+        ("Заказы на разработку", rate_percent(DEVELOPMENT_ORDER_RATE), "После полной оплаты"),
+    ])
+    if link:
+        link_field = (
+            '<div class="secret-field"><code id="referral-link">'
+            f'{_e(link)}</code><button class="button button-secondary" type="button" '
+            'data-copy-target="referral-link">Копировать ссылку</button></div>'
+        )
+    else:
+        link_field = (
+            f'<p>Ваш код: <code>{_e(code)}</code></p>'
+            '<p>Ссылка временно недоступна. Обратитесь в поддержку.</p>'
+        )
+    sharing = (
+        '<section class="surface action-surface"><div><h2>Ваша партнёрская ссылка</h2>'
+        '<p>Привязка действует при первом посещении Telegram-бота.</p></div>'
+        f'<div>{link_field}</div></section>'
+    )
+    rows = []
+    kinds = {
+        "api_topup": "Пополнение API",
+        "api_topup_refund": "Корректировка пополнения API",
+        "development_order": "Заказ на разработку",
+    }
+    for commission in commissions:
+        label = kinds.get(commission.kind, "Корректировка" if commission.amount_rub < 0 else "Вознаграждение")
+        rows.append((
+            _e(_dt(commission.created_at)), _e(label), _e(_rub(commission.base_amount_rub)),
+            _e(rate_percent(commission.rate)), _e(_rub(commission.amount_rub)),
+            '<span class="tag tag-negative">Корректировка</span>' if commission.amount_rub < 0
+            else '<span class="tag tag-positive">Начислено</span>',
+        ))
+    return (
+        title + cards + sharing
+        + '<section class="surface"><div class="section-top"><div><h2>История начислений</h2>'
+        '<p>Журнал вознаграждений и корректировок · UTC</p></div></div>'
+        + _table(("Дата", "Операция", "База", "Ставка", "Сумма", "Статус"), rows,
+                 "Поделитесь ссылкой: начисления появятся после подходящих оплаченных операций.")
+        + _pagination("referrals", total, current) + "</section>"
+        '<p class="footnote">Начисления не являются доступным балансом API или подтверждённой суммой к выводу. '
+        'По вопросам получения вознаграждения обратитесь в Telegram-поддержку.</p>'
     )
 
 
