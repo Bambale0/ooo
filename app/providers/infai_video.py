@@ -14,6 +14,7 @@ from app.providers.base import (
     ProviderSubmitResult,
 )
 from app.providers.http_client import get_provider_http_client
+from app.providers.media_stream import resumable_length, resumable_media_body
 
 INFAI_CREDENTIAL_LABEL = "infai-seedance-1"
 MODELS = {
@@ -361,7 +362,7 @@ class InfaiVideoAdapter:
         try:
             # Raw request prevents forwarding API authorization/cookies to storage.
             response = await self._client.send(
-                httpx.Request("GET", url, headers=headers), stream=True, follow_redirects=False
+                httpx.Request("GET", url, headers=headers), stream=True, auth=None, follow_redirects=False
             )
             response.raise_for_status()
         except httpx.HTTPError:
@@ -378,7 +379,11 @@ class InfaiVideoAdapter:
 
         length = response.headers.get("Content-Length", "")
         return ProviderResultStream(
-            body=body(),
+            body=(
+                resumable_media_body(self._client, response)
+                if range_header is None and resumable_length(response) is not None
+                else body()
+            ),
             status_code=response.status_code,
             content_type=response.headers.get("Content-Type"),
             content_length=int(length) if length.isdigit() else None,
