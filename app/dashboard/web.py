@@ -127,7 +127,7 @@ def _safe(value: object) -> str:
 
 def _document(title: str, body: str, *, login: bool = False, csrf: str = "") -> HTMLResponse:
     extra = (
-        '<script src="/ui/cabinet.js?v=1" defer></script>'
+        '<script src="/ui/cabinet.js?v=2" defer></script>'
         f'<meta name="tg-login-csrf" content="{escape(csrf, quote=True)}">'
         if login
         else ""
