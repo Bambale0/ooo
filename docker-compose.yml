@@ -12,6 +12,7 @@ services:
       DATABASE_POOL_RECYCLE_SECONDS: 1800
       REDIS_URL: redis://redis:6379/0
       ADMIN_API_TOKEN: change-me
+      BROADCAST_STORAGE_DIR: /data/support
       ARGOLINK_BASE_URL: https://argolink.io
       ARGOLINK_API_KEY: ""
       PROVIDER_CREDENTIALS_MASTER_KEY: change-this-to-a-random-secret-at-least-32-characters # pragma: allowlist secret
@@ -20,6 +21,8 @@ services:
     depends_on:
       - postgres
       - redis
+    volumes:
+      - support_data:/data/support
     ports:
       - "8000:8000"
 
@@ -108,3 +111,4 @@ services:
 
 volumes:
   postgres_data:
+  support_data:

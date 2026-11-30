@@ -32,7 +32,7 @@ _MAX_PERIOD = 90
 _ALLOWED_SECTIONS = frozenset(
     {
         "overview", "playground", "activity", "logs", "models", "keys",
-        "credits", "invoices", "ledger", "settings", "referrals", "integration",
+        "credits", "invoices", "ledger", "settings", "referrals", "integration", "notifications",
     }
 )
 
@@ -145,7 +145,11 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
     current_page = _int_value(request.query_params.get("page"), default=1, minimum=1, maximum=100000)
     notice = request.query_params.get("notice", "")[:40]
     period = _period(request)
-    if section == "playground":
+    from app.broadcasts.web import render_inbox, unread_count
+
+    if section == "notifications":
+        body = await render_inbox(db, partner, csrf, current_page)
+    elif section == "playground":
         from app.dashboard.playground_ui import playground_view
 
         body = playground_view(csrf)
@@ -302,7 +306,7 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
                 PartnerIdentity.partner_id == partner.id, PartnerIdentity.provider == "yandex",
             ))).scalar_one_or_none() is not None
         body = settings_view(partner, csrf, yandex_linked=linked)
-    return page_html(partner, section, body, csrf, notice=notice)
+    return page_html(partner, section, body, csrf, notice=notice, unread_count=await unread_count(db, partner.id))
 
 
 @router.post("/cabinet/action", include_in_schema=False)

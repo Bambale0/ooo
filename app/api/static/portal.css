@@ -236,3 +236,20 @@ td code,.mono-link{font:12px ui-monospace,Consolas,monospace;color:#c9b0fb!impor
 /* Documentation is a primary workflow, not a footer-only link. */
 .topbar-docs{min-height:34px;padding:6px 12px}
 @media(max-width:760px){.topbar-docs{display:none}}
+
+/* Broadcast inbox and composer. */
+.broadcast-card { margin-bottom: 16px; padding: 20px; }
+.broadcast-card h2 { margin: 0 0 12px; }
+.broadcast-copy { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
+.broadcast-copy a { text-decoration: underline; }
+.broadcast-media { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; margin: 14px 0; }
+.broadcast-media img, .broadcast-media video { max-width: min(100%, 520px); max-height: 420px; border-radius: 8px; }
+.broadcast-form { display: grid; gap: 14px; max-width: 760px; }
+.broadcast-form label { display: grid; gap: 6px; }
+.broadcast-form input:not([type=checkbox]), .broadcast-form select, .broadcast-form textarea {
+  width: 100%; padding: 10px; font: inherit; color: inherit; background: transparent;
+  border: 1px solid currentColor; border-radius: 6px; box-sizing: border-box;
+}
+.broadcast-form input[type=checkbox] { width: auto; }
+.broadcast-form select option { color: #eee; background: #171717; }
+.broadcast-card form { margin: 10px 0; }

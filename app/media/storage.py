@@ -68,8 +68,8 @@ class LocalMediaStorage(MediaStorage):
 
 
 class S3MediaStorage(MediaStorage):
-    def __init__(self, settings: Settings) -> None:
-        if not settings.s3_bucket:
+    def __init__(self, settings: Settings, *, bucket: str | None = None) -> None:
+        if not (bucket or settings.s3_bucket):
             raise MediaStorageError("S3_BUCKET is required")
         if not settings.s3_access_key_id or not settings.s3_secret_access_key:
             raise MediaStorageError("S3 credentials are required")
@@ -77,7 +77,7 @@ class S3MediaStorage(MediaStorage):
             import boto3
         except ImportError as exc:
             raise MediaStorageError("boto3 is required for s3 media storage") from exc
-        self.bucket = settings.s3_bucket
+        self.bucket = bucket or settings.s3_bucket
         self.client = boto3.client(
             "s3",
             endpoint_url=settings.s3_endpoint_url,

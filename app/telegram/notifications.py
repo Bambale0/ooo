@@ -67,4 +67,12 @@ async def notification_loop(bot) -> None:
             await deliver_notifications(bot)
         except Exception:
             logger.exception("notification_iteration_failed")
+        try:
+            from app.broadcasts.delivery import deliver_one
+
+            for _ in range(5):
+                if not await deliver_one(bot):
+                    break
+        except Exception:
+            logger.exception("broadcast_iteration_failed")
         await asyncio.sleep(3)
