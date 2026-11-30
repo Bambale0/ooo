@@ -1,10 +1,10 @@
 """Self-contained public inference documentation, without internal API exposure."""
 
+import json
 from decimal import Decimal
 from html import escape
-import json
-from urllib.parse import urlencode
 from importlib.resources import files
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse
@@ -245,10 +245,11 @@ async def model_detail(slug: str, db: DbSession, request: Request):
             '<h2>Примеры запросов</h2>' + example_html + '</section>'
         )
         root = docs_href("?lang=ru&integration=1")
-        content += render_model_selection([model for model, _ in rows[:1]], base_url, root, slug)
+        content += render_model_selection([model], base_url, root, slug)
     content += render_catalog(rows, await _catalog_fx(db, rows))
     response = page(f"{heading} — цены в рублях | Нейроныч", content, pricing=True,
-                    seo_path=model_path(slug), seo_headline=heading, seo_description=description)
+                    seo_path=model_path(slug), seo_headline=heading, seo_description=description,
+                    model_page=slug not in _CATEGORIES)
     if slug not in _CATEGORIES:
         # The authenticated variant contains a session-bound CSRF token, never cache it.
         response.headers["Cache-Control"] = "private, no-store"
