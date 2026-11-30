@@ -35,7 +35,40 @@ def _modality(modality: str) -> tuple[str, str]:
     }.get(modality, ("other", "Другое"))
 
 
-def render_catalog(rows: list[tuple[Model, PartnerPrice]], fx: Decimal) -> str:
+def _model_directory(rows: list[tuple[Model, PartnerPrice]], fx: Decimal) -> str:
+    """One entry per model; exact tariff configurations remain in the table."""
+    grouped: dict[str, list[tuple[Model, PartnerPrice]]] = {}
+    for model, price in rows:
+        grouped.setdefault(model.slug, []).append((model, price))
+    entries = []
+    for slug, variants in grouped.items():
+        model = variants[0][0]
+        _, label = _modality(model.modality)
+        by_unit: dict[str, Decimal] = {}
+        for _, price in variants:
+            rate = retail_rate(slug, price, fx)
+            unit = price.billing_unit
+            by_unit[unit] = min(by_unit.get(unit, rate), rate)
+        prices = "".join(
+            f'<span><strong>от {rate:.2f} ₽</strong> {_escape(_unit(unit))}</span>'
+            for unit, rate in sorted(by_unit.items())
+        )
+        name = f'<h3>{_escape(model.name)}</h3><code>{_escape(slug)}</code>'
+        if slug in MODELS:
+            url = _escape(model_path(slug))
+            name = f'<a class="model-directory-name" href="{url}">{name}</a>'
+            action = f'<a class="button" href="{url}#playground">Попробовать ↗</a>'
+        else:
+            action = ""
+        entries.append(
+            f'<li data-model-slug="{_escape(slug)}"><span class="directory-category">{_escape(label)}</span>'
+            f'<div class="directory-identity">{name}</div><div class="directory-prices">{prices}</div>'
+            f'<div class="directory-action">{action}</div></li>'
+        )
+    return '<ul id="model-directory" class="model-directory" hidden>' + "".join(entries) + '</ul>'
+
+
+def render_catalog(rows: list[tuple[Model, PartnerPrice]], fx: Decimal, *, directory: bool = True) -> str:
     """Return a progressive catalog: all published prices work with JS off."""
     title = (
         '<div class="catalog-intro">'
@@ -142,7 +175,7 @@ def render_catalog(rows: list[tuple[Model, PartnerPrice]], fx: Decimal) -> str:
             )
         entries.append(
             f'<tr data-kind="{kind}" data-name="{_escape(model.name.casefold() + " " + model.slug.casefold())}" '
-            f'data-price="{exact_price}">'
+            f'data-price="{exact_price}" data-model-slug="{_escape(model.slug)}">'
             f'<td>{model_html}</td>'
             f'<td><span class="catalog-type catalog-type-{kind}">{_escape(label)}</span></td>'
             f'<td class="catalog-variant">{variant_html}</td>'
@@ -166,4 +199,11 @@ def render_catalog(rows: list[tuple[Model, PartnerPrice]], fx: Decimal) -> str:
         'смотрите в кабинете. '
         'Внешний прайс не является историей фактических списаний.</p>'
     )
-    return title + special_rule + controls + table
+    view_switch = (
+        '<div class="catalog-view-switch" hidden role="group" aria-label="Вид каталога">'
+        '<button type="button" data-catalog-view="directory" aria-pressed="true" '
+        'aria-controls="model-directory">Модели</button>'
+        '<button type="button" data-catalog-view="table" aria-pressed="false" '
+        'aria-controls="price-table">Все тарифы</button></div>'
+    ) if directory else ""
+    return title + special_rule + controls + view_switch + (_model_directory(rows, fx) if directory else "") + table
