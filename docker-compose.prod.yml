@@ -5,6 +5,7 @@ x-runtime: &runtime
   environment:
     APP_ENV: production
     MEDIA_LOCAL_STORAGE_DIR: /data/generated-images
+    BROADCAST_STORAGE_DIR: /data/support
     APP_REVISION: ${APP_REVISION:?Set APP_REVISION to the image commit SHA}
   restart: unless-stopped
   read_only: true
@@ -22,7 +23,7 @@ services:
   app:
     <<: *runtime
     ports: ["127.0.0.1:8000:8000"]
-    volumes: ["generated_image_data:/data/generated-images"]
+    volumes: ["generated_image_data:/data/generated-images", "support_data:/data/support"]
   worker:
     <<: *runtime
     command: [python, -m, app.workers.generation_worker]
@@ -41,6 +42,7 @@ services:
       APP_ENV: production
       APP_REVISION: ${APP_REVISION}
       SUPPORT_STORAGE_DIR: /data/support
+      BROADCAST_STORAGE_DIR: /data/support
     volumes: ["support_data:/data/support"]
     healthcheck:
       disable: true

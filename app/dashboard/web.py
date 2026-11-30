@@ -310,3 +310,7 @@ router.include_router(portal_router)
 from app.dashboard.playground import router as playground_router  # noqa: E402
 
 router.include_router(playground_router)
+
+from app.broadcasts.web import router as broadcast_router  # noqa: E402
+
+router.include_router(broadcast_router)

@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.dependencies import DbSession
 from app.api.router import api_router
+from app.broadcasts import models as broadcast_models  # noqa: F401
 from app.infrastructure import state as infrastructure_state
 from app.infrastructure.config import get_settings
 from app.infrastructure.database import engine

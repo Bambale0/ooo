@@ -359,3 +359,86 @@ async def test_cabinet_links_to_configured_public_docs_origin(portal_browser, po
     page = await portal_browser.get("/cabinet")
     assert f'href="{docs}?lang=ru"' in page.text
     assert 'href="/cabinet?section=integration"' in page.text
+
+
+async def test_broadcast_admin_publish_upload_and_tenant_isolation(
+    portal_browser, portal_accounts, db_session, monkeypatch, tmp_path,
+):
+    from app.broadcasts.models import Attachment, Recipient
+
+    own, other, *_ = portal_accounts
+    outsider = Partner(telegram_id="602340103", company_name="Outsider", project_name="Other", status="active")
+    db_session.add(outsider)
+    await db_session.commit()
+    monkeypatch.setattr(get_settings(), "admin_telegram_id", own.telegram_id)
+    monkeypatch.setattr(get_settings(), "broadcast_storage_dir", str(tmp_path))
+    csrf = await _authenticate(portal_browser, own)
+    origin = {"Origin": get_settings().public_api_base_url.rstrip("/")}
+    response = await portal_browser.post(
+        "/cabinet/broadcasts", headers=origin, data={
+            "csrf": csrf, "title": "Новости API", "body": "See https://example.com/ <script>alert(1)</script>",
+            "button_label": "Docs", "button_url": "https://example.com/docs",
+        },
+    )
+    assert response.status_code == 303, response.text
+    path = response.headers["location"]
+    campaign_id = path.rsplit("/", 1)[-1]
+    response = await portal_browser.post(
+        path + "/upload", headers=origin, data={"csrf": csrf},
+        files=[("files", ("fake.jpg", b"<script>bad</script>", "image/jpeg"))],
+    )
+    assert response.status_code == 422
+    response = await portal_browser.post(
+        path + "/upload", headers=origin, data={"csrf": csrf},
+        files=[("files", ("report.pdf", b"%PDF-1.7\nbody", "application/pdf"))],
+    )
+    assert response.status_code == 303, response.text
+    attachment = (await db_session.execute(
+        select(Attachment).where(Attachment.broadcast_id == campaign_id)
+    )).scalar_one()
+    attachment_path = f"/cabinet/broadcast-files/{attachment.id}"
+    preview = await portal_browser.get(path)
+    assert preview.status_code == 200 and "&lt;script&gt;" in preview.text
+    assert (await portal_browser.get(attachment_path)).status_code == 200
+    assert (await portal_browser.post(
+        path + "/publish", headers=origin, data={"csrf": csrf, "audience": "all"},
+    )).status_code == 422
+    for _ in range(2):
+        response = await portal_browser.post(path + "/publish", headers=origin, data={
+            "csrf": csrf, "confirm": "yes", "audience": "selected", "recipient_ids": other.id,
+        })
+        assert response.status_code == 303, response.text
+    row = (await db_session.execute(select(Recipient).where(Recipient.broadcast_id == campaign_id))).scalar_one()
+    assert row.partner_id == other.id
+    recipient_id = row.id
+    assert (await portal_browser.post(
+        path + "/remove", headers=origin, data={"csrf": csrf, "attachment_id": attachment.id},
+    )).status_code == 409
+
+    portal_browser.cookies.clear()
+    await db_session.refresh(outsider)
+    outsider_csrf = await _authenticate(portal_browser, outsider)
+    assert (await portal_browser.get(path)).status_code == 403
+    assert (await portal_browser.get(attachment_path)).status_code == 404
+    assert "Новости API" not in (await portal_browser.get("/cabinet?section=notifications")).text
+    assert (await portal_browser.post(
+        f"/cabinet/broadcast-read/{recipient_id}", headers=origin, data={"csrf": outsider_csrf},
+    )).status_code == 404
+
+    portal_browser.cookies.clear()
+    await db_session.refresh(other)
+    other_csrf = await _authenticate(portal_browser, other)
+    inbox = await portal_browser.get("/cabinet?section=notifications")
+    assert "Новости API" in inbox.text and "Уведомления (1)" in inbox.text
+    assert "&lt;script&gt;" in inbox.text and "<script>alert(1)</script>" not in inbox.text
+    downloaded = await portal_browser.get(attachment_path)
+    assert downloaded.status_code == 200 and downloaded.content == b"%PDF-1.7\nbody"
+    assert downloaded.headers["content-disposition"].startswith("attachment")
+    assert (await portal_browser.post(
+        f"/cabinet/broadcast-read/{recipient_id}", headers=origin, data={"csrf": "bad"},
+    )).status_code == 403
+    assert (await portal_browser.post(
+        f"/cabinet/broadcast-read/{recipient_id}", headers=origin, data={"csrf": other_csrf},
+    )).status_code == 303
+    inbox = await portal_browser.get("/cabinet?section=notifications")
+    assert "Уведомления (1)" not in inbox.text and "Прочитано" in inbox.text

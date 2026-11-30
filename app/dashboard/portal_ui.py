@@ -31,6 +31,7 @@ _SECTIONS = (
     ("invoices", "Счета", "▤", "Биллинг"),
     ("ledger", "История операций", "⇄", "Биллинг"),
     ("referrals", "Партнёрская программа", "◇", "Партнёрство"),
+    ("notifications", "Уведомления", "◉", "Аккаунт"),
     ("settings", "Настройки", "⚙", "Аккаунт"),
 )
 _TITLES = {id_: label for id_, label, _, _ in _SECTIONS}
@@ -138,8 +139,9 @@ def page_html(
     csrf: str,
     *,
     notice: str = "",
+    unread_count: int = 0,
 ) -> HTMLResponse:
-    title = _TITLES.get(active, "Обзор")
+    title = "Рассылки" if active == "broadcasts" else _TITLES.get(active, "Обзор")
     settings = get_settings()
     bot = settings.telegram_bot_username or "apineurobrobot"
     info = (
@@ -148,6 +150,11 @@ def page_html(
         if notice == "updated"
         else ""
     )
+    admin_link = (
+        '<a href="/cabinet/broadcasts" class="nav-item">Рассылки · админ</a>'
+        if settings.admin_telegram_id and partner.telegram_id == settings.admin_telegram_id else ""
+    )
+    notification_label = f"Уведомления ({unread_count})" if unread_count else "Уведомления"
     html = (
         '<!doctype html><html lang="ru"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -167,7 +174,7 @@ def page_html(
         '<div class="workspace-chip"><span class="workspace-icon">N</span><span>'
         f'<strong>{_e(partner.project_name)}</strong><small>Рабочее пространство</small></span>'
         '<span class="workspace-chevron">⌄</span></div>'
-        f'<nav class="sidebar-nav" aria-label="Разделы кабинета">{_nav(active)}</nav>'
+        f'<nav class="sidebar-nav" aria-label="Разделы кабинета">{_nav(active)}{admin_link}</nav>'
         '<div class="sidebar-bottom"><span class="online-dot"></span> API PLATFORM · ONLINE'
         f'<a href="https://t.me/{_e(bot)}" target="_blank" rel="noopener noreferrer">'
         'Telegram-поддержка ↗</a></div></aside>'
@@ -178,6 +185,9 @@ def page_html(
         '<span class="breadcrumb-root">Партнёрский кабинет</span>'
         f'<span class="breadcrumb-divider">/</span><span class="breadcrumb-active">{_e(title)}</span></div>'
         '<div class="topbar-actions">'
+        '<a class="button button-secondary" href="/cabinet?section=notifications" '
+        f'aria-label="{_e(notification_label)}">'
+        f'🔔{f" {unread_count}" if unread_count else ""}</a>'
         f'<a class="button button-secondary topbar-docs" href="{_e(docs_href("?lang=ru", legacy_path="/guide"))}">'
         'Документация ↗</a>'
         '<span class="topbar-balance"><span>Баланс</span>'

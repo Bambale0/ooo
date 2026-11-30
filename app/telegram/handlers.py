@@ -770,6 +770,7 @@ async def admin_callback(event, db, dialog, data: str) -> None:
                 ("InfAI: модели и цены", "admin_infai"),
                 ("Поддержка", "admin_support"),
                 ("Партнёры", "admin_partners:0"),
+                ("Рассылки", get_settings().public_api_base_url.rstrip("/") + "/cabinet/broadcasts"),
                 ("Ключи ArgoLink для регистраций", "admin_argolink_pool"),
                 ("Состояние", "admin_health"),
             ),

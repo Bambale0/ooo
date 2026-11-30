@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     privacy_policy_url: str | None = None
     legal_document_version: str = "2026-09-19"
     support_storage_dir: str = "./var/support"
+    broadcast_storage_dir: str = "./var/broadcasts"
+    broadcast_storage_backend: Literal["local", "s3"] = "local"
+    broadcast_s3_bucket: str | None = None
+    broadcast_attachment_max_bytes: int = Field(default=49_000_000, ge=1024, le=49_000_000)
+    broadcast_max_attachments: int = Field(default=10, ge=1, le=20)
     log_level: str = "INFO"
     rub_per_usdt: Decimal = Field(default=Decimal("100.00"), gt=0)
     internal_min_rub_per_usdt: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
