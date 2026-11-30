@@ -73,6 +73,7 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         action = (
             f'{bot_action}'
             f'<a class="button" href="{docs_url}#connect">{t("Документация", "Documentation")} ↗</a>'
+            f'<a class="button" href="/models">{t("Каталог моделей", "Model catalog")} →</a>'
             f'<a class="button" href="{cabinet_url}">{t("Личный кабинет", "Partner cabinet")} →</a>'
         )
         side = ""
@@ -179,11 +180,11 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
     return HTMLResponse(
         f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        '<meta name="theme-color" content="#05070b">'
+        '<meta name="theme-color" content="#111111">'
         f'<meta name="description" content="{escape(description, quote=True)}"><title>{escape(title)}</title>'
         f'{seo_head(title, description, path, lang)}'
         '<link rel="icon" href="/ui/logo-mark.svg" type="image/svg+xml">'
-        '<link rel="stylesheet" href="/ui/brand.css?v=5"><script src="/ui/brand.js?v=2" defer></script>'
+        '<link rel="stylesheet" href="/ui/brand.css?v=6"><script src="/ui/brand.js?v=2" defer></script>'
         f'</head><body class="{body_class}">'
         f'<a class="skip-link" href="#main">{t("К содержимому", "Skip to content")}</a>'
         '<header class="site-header"><div class="header-inner">'
