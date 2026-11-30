@@ -6,7 +6,7 @@ def playground_view(csrf: str, *, model: str = "", embedded: bool = False) -> st
     heading = "h2" if embedded else "h1"
     return f'''
 <meta name="playground-csrf" content="{escape(csrf, quote=True)}">
-<link rel="stylesheet" href="/ui/playground.css?v=1">
+<link rel="stylesheet" href="/ui/playground.css?v=2">
 <script src="/ui/playground.js?v=2" defer></script>
 <div class="page-heading"><div><p class="eyebrow">РАЗРАБОТЧИКАМ</p><{heading}>Песочница API</{heading}>
 <p class="page-description">Реальные запросы с текущего баланса. Стоимость списывается по фактическому usage API.</p>
