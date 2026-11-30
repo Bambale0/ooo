@@ -246,7 +246,7 @@ async def model_detail(slug: str, db: DbSession, request: Request):
         )
         root = docs_href("?lang=ru&integration=1")
         content += render_model_selection([model], base_url, root, slug)
-    content += render_catalog(rows, await _catalog_fx(db, rows))
+    content += render_catalog(rows, await _catalog_fx(db, rows), directory=slug in _CATEGORIES)
     response = page(f"{heading} — цены в рублях | Нейроныч", content, pricing=True,
                     seo_path=model_path(slug), seo_headline=heading, seo_description=description,
                     model_page=slug not in _CATEGORIES)
