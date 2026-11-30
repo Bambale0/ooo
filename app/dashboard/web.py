@@ -138,7 +138,7 @@ def _document(title: str, body: str, *, login: bool = False, csrf: str = "") -> 
         '<meta name="color-scheme" content="dark">'
         f'<title>{_safe(title)} — Нейроныч</title>'
         '<link rel="icon" href="/ui/logo-mark.svg" type="image/svg+xml">'
-        '<link rel="stylesheet" href="/ui/cabinet.css?v=2">'
+        '<link rel="stylesheet" href="/ui/cabinet.css?v=3">'
         f'{extra}</head><body><a class="skip" href="#main">К содержимому</a>'
         '<header class="topbar"><a class="brand" href="/">'
         '<img src="/ui/logo-mark.svg" alt="" width="36" height="36"> Нейроныч'
