@@ -353,3 +353,30 @@ input::placeholder { color: var(--muted); }
   .model-page .hero-actions .button { white-space: normal; }
   .model-page .model-profile, .model-page .model-playground { margin: 18px 0; }
 }
+
+
+/* Editorial brand direction; the official artwork is the visual anchor. */
+.editorial-home { background: #101010; --bg: #101010; --panel: #181818;
+  --panel-raised: #242424; --line: #45414a; --line-strong: #70677b;
+  --text: #f0ede7; --soft: #d3ced5; --muted: #b4aeb9; --purple-soft: #c4aaff;
+  --button: #6940b9; --radius: 2px; --shadow: none; }
+.editorial-home .hero { border-radius: 0; min-height: 580px; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  background: #181818; box-shadow: none; margin-block: 24px 56px; }
+.editorial-home .hero-copy { align-self: center; padding: clamp(24px, 5vw, 64px); }
+.editorial-home .hero h1 { font-size: clamp(46px, 6.7vw, 106px); font-weight: 900; line-height: .96;
+  text-transform: uppercase; letter-spacing: -.055em; overflow-wrap: anywhere; }
+.editorial-home .hero-art { background: #19171c; border-left: 1px solid var(--line); }
+.editorial-home .hero-art img { max-width: 90%; height: auto; max-height: 540px; transform: none; filter: none; }
+.editorial-home .orbit,.editorial-home .art-code,.editorial-home .art-note { display: none; }
+.editorial-home .button,.editorial-home .capability-card { border-radius: 2px; box-shadow: none; }
+.editorial-home .marketing-section h2,.editorial-home .integration-section h2 {
+  font-size: clamp(32px, 4.5vw, 64px); line-height: 1.04; font-weight: 800; }
+.editorial-home .capability-card { background: transparent; padding: clamp(18px, 2.8vw, 34px); }
+.editorial-home .capability-card h3 { font-size: clamp(24px, 3vw, 40px); }
+@media (max-width: 760px) {
+  .editorial-home .hero { grid-template-columns: minmax(0, 1fr); min-height: auto; }
+  .editorial-home .hero-art { display: flex; min-height: 260px; border-left: 0; border-top: 1px solid var(--line); }
+  .editorial-home .hero-art img { max-height: 330px; }
+  .editorial-home .hero-copy { padding: 24px 18px; }
+  .editorial-home .hero h1 { font-size: clamp(36px, 9.5vw, 64px); }
+}
