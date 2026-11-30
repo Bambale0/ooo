@@ -162,7 +162,7 @@ def page_html(
         f'<title>{_e(title)} — Нейроныч API</title>'
         '<meta name="robots" content="noindex,nofollow">'
         '<link rel="icon" href="/ui/logo-mark.svg" type="image/svg+xml">'
-        '<link rel="stylesheet" href="/ui/portal.css?v=1">'
+        '<link rel="stylesheet" href="/ui/portal.css?v=2">'
         '<script src="/ui/portal.js?v=1" defer></script></head>'
         '<body class="portal-body">'
         '<a class="skip-link" href="#content">К содержимому</a>'
