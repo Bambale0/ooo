@@ -253,3 +253,26 @@ td code,.mono-link{font:12px ui-monospace,Consolas,monospace;color:#c9b0fb!impor
 .broadcast-form input[type=checkbox] { width: auto; }
 .broadcast-form select option { color: #eee; background: #171717; }
 .broadcast-card form { margin: 10px 0; }
+
+
+/* Integration reference must remain inside the card at every viewport. */
+.portal-body #integrations { min-width: 0; max-width: 100%; padding: clamp(16px, 3vw, 28px); }
+.portal-body #integrations h2 { margin: 14px 0 8px; overflow-wrap: anywhere; }
+.portal-body #integrations h3 { margin: 24px 0 8px; }
+.portal-body #integrations p { color: var(--p-sub); overflow-wrap: anywhere; }
+.portal-body #integrations a:not(.button) { color: var(--p-primary); text-decoration: underline; }
+.portal-body #integrations li, .portal-body #integrations code { overflow-wrap: anywhere; }
+.portal-body #integrations pre {
+  max-width: 100%; min-width: 0; max-height: 480px; overflow: auto;
+  white-space: pre-wrap; overflow-wrap: anywhere; padding: 18px;
+  background: var(--p-bg); border: 1px solid var(--p-border); border-radius: 6px;
+  font: 12px/1.7 ui-monospace, Consolas, monospace;
+}
+.portal-body #integrations .copy-button {
+  display: inline-flex; min-height: 40px; align-items: center; justify-content: center;
+  padding: 8px 14px; color: var(--p-ink); background: var(--p-purple);
+  border: 1px solid var(--p-border-strong); border-radius: 6px; cursor: pointer;
+}
+.portal-body #integrations .button, .portal-body #integrations .copy-button {
+  max-width: 100%; white-space: normal; margin: 4px 0;
+}
