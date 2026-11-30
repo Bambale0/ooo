@@ -64,7 +64,7 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         )
         side = ""
     elif landing:
-        headline = t("Нейросети.<br><span>В вашем продукте.</span>", "AI models.<br><span>In your product.</span>")
+        headline = t("Интеллект<br><span>без границ.</span>", "Intelligence<br><span>without limits.</span>")
         description = t(
             "Создавайте сервисы с генерацией текста, изображений и видео. "
             "Единый API, понятные контракты и расчёты в рублях.",
@@ -167,7 +167,10 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
     path = seo_path or ("/partners" if partners else "/" if landing else "/models" if pricing else "/docs")
     description = seo_description or description
     headline = escape(seo_headline) if seo_headline else headline
-    body_class = "pricing-page model-page" if model_page else "pricing-page" if pricing else "reference-page" if landing or partners else "docs-page"
+    body_class = (
+        "pricing-page model-page" if model_page else "pricing-page" if pricing
+        else "reference-page editorial-home" if landing else "reference-page" if partners else "docs-page"
+    )
     eyebrow = "Партнёрская программа" if partners else t("Нейроныч для разработчиков", "Neironych for developers")
     tags = ("API", "Разработка", "Реферальные начисления") if partners else (
         t("Текст", "Text"), t("Изображения", "Images"), t("Видео", "Video"),
