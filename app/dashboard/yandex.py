@@ -7,6 +7,7 @@ import json
 import re
 import secrets
 import time
+from html import escape
 from urllib.parse import urlencode, urlsplit
 
 import httpx
@@ -174,8 +175,12 @@ def _failure(status: int, detail: str) -> HTMLResponse:
 
 
 @router.post("/cabinet/yandex/start", include_in_schema=False)
-async def start(request: Request, db: DbSession, csrf: str = Form(...), mode: str = Form("login")):
+async def start(
+    request: Request, db: DbSession, csrf: str = Form(...), mode: str = Form("login"),
+    model: str = Form(""),
+):
     from app.dashboard.portal import _check_write
+    from app.dashboard.playground_ui import playground_return
     from app.dashboard.web import _HEADERS, _LOGIN_COOKIE, _partner_from_cookie, _session_key
 
     if not configured() or configuration_errors():
@@ -193,13 +198,15 @@ async def start(request: Request, db: DbSession, csrf: str = Form(...), mode: st
         bound = {"partner_id": partner.id, "session_key": _session_key(session)}
     elif mode in {"login", "register"}:
         if partner is not None:
-            return RedirectResponse("/cabinet", status_code=303, headers=_HEADERS)
+            return RedirectResponse(playground_return(model) if model else "/cabinet", status_code=303, headers=_HEADERS)
         origin = request.headers.get("origin", "")
         if origin != get_settings().public_api_base_url.rstrip("/"):
             return _failure(403, "invalid_login_origin")
         challenge = request.cookies.get(_LOGIN_COOKIE, "")
         if not challenge or not hmac.compare_digest(challenge, csrf):
             return _failure(403, "invalid_login_challenge")
+        if model and len(model) <= 80 and playground_return(model) != "/cabinet?section=settings":
+            bound["model"] = model
     else:
         return _failure(400, "invalid_login_mode")
     state, browser, verifier = (secrets.token_urlsafe(32) for _ in range(3))
@@ -295,6 +302,8 @@ async def callback(request: Request, db: DbSession):
                     return _failure(403, "partner_account_not_active")
                 from app.dashboard.yandex_signup import begin_signup
 
+                if flow.get("model"):
+                    return await begin_signup(subject, model=flow["model"])
                 return await begin_signup(subject)
             if partner.status != "active":
                 return _failure(403, "partner_account_not_active")
@@ -302,19 +311,21 @@ async def callback(request: Request, db: DbSession):
         await _store_session(token, partner.id)
     except RedisError:
         return _failure(503, "cabinet_session_unavailable")
-    return session_response(token)
+    return session_response(token, model=flow.get("model", ""))
 
 
-def session_response(token: str) -> HTMLResponse:
+def session_response(token: str, *, model: str = "") -> HTMLResponse:
+    from app.dashboard.playground_ui import playground_return
     from app.dashboard.web import _HEADERS, _LOGIN_COOKIE, _SESSION_COOKIE, _SESSION_TTL
 
+    target = escape(playground_return(model), quote=True)
     # A same-origin document starts a fresh navigation so Strict session cookies work
     # even in browsers that retain a cross-site redirect chain after OAuth.
     response = HTMLResponse(
         '<!doctype html><html lang="ru"><head><meta charset="utf-8">'
-        '<meta http-equiv="refresh" content="0;url=/cabinet?section=settings">'
+        f'<meta http-equiv="refresh" content="0;url={target}">'
         "<title>Вход выполнен</title></head><body>"
-        '<a href="/cabinet?section=settings">Открыть личный кабинет</a></body></html>',
+        f'<a href="{target}">Открыть личный кабинет</a></body></html>',
         headers=_HEADERS,
     )
     response.set_cookie(
