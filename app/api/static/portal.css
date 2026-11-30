@@ -1,11 +1,11 @@
 /* Нейроныч control plane — quiet industrial SaaS, dense but legible. */
 :root{
   color-scheme:dark;
-  --p-bg:#080a10;--p-sidebar:#0c0e17;--p-surface:#11141e;--p-surface2:#171a27;
-  --p-border:#282a39;--p-border-strong:#3c3458;
-  --p-ink:#f5f3fc;--p-sub:#a5a7b9;--p-soft:#797f96;
-  --p-primary:#9e74f9;--p-purple:#7c48d6;--p-hover:#211b36;
-  --p-green:#71dcaf;--p-red:#ff8e9b;--p-radius:13px;
+  --p-bg:#111111;--p-sidebar:#151515;--p-surface:#191919;--p-surface2:#232323;
+  --p-border:#363338;--p-border-strong:#59515e;
+  --p-ink:#eee9df;--p-sub:#d3ced5;--p-soft:#aaa4ae;
+  --p-primary:#c4aaff;--p-purple:#6940b9;--p-hover:#292231;
+  --p-green:#71dcaf;--p-red:#ff8e9b;--p-radius:4px;
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
@@ -28,7 +28,7 @@ body.portal-body{margin:0;background:var(--p-bg);color:var(--p-ink);
 .brand-symbol{width:36px;height:36px;display:flex;align-items:center;justify-content:center;flex:none}
 .workspace-chip{display:flex;align-items:center;gap:10px;border:1px solid var(--p-border-strong);
   padding:12px 11px;border-radius:11px;background:#161425;margin:0 4px 25px;min-width:0}
-.workspace-icon{width:33px;height:33px;display:grid;place-items:center;background:linear-gradient(135deg,#a67aff,#6336b2);
+.workspace-icon{width:33px;height:33px;display:grid;place-items:center;background:var(--p-purple);
   border-radius:9px;color:#fff;font-size:16px;font-weight:800;flex:none}
 .workspace-chip>span:nth-child(2){min-width:0}
 .workspace-chip strong{display:block;color:#f6f2ff;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -85,7 +85,7 @@ body.portal-body{margin:0;background:var(--p-bg);color:var(--p-ink);
   border-radius:8px;padding:7px;min-height:40px;min-width:40px}
 .mobile-menu{display:none}
 .metric-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:26px}
-.metric-card{background:linear-gradient(155deg,#181723,#10131c 76%);border:1px solid var(--p-border);
+.metric-card{background:var(--p-surface);border:1px solid var(--p-border);
   border-radius:var(--p-radius);padding:22px;min-width:0;position:relative;overflow:hidden}
 .metric-card::before{content:"";position:absolute;width:60px;height:60px;right:-30px;top:-30px;
   border:1px solid #955cf52b;border-radius:50%}
@@ -108,7 +108,7 @@ body.portal-body{margin:0;background:var(--p-bg);color:var(--p-ink);
 .chart-column{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;
   justify-content:flex-end;gap:8px;position:relative}
 .chart-bar{width:clamp(7px,55%,40px);min-height:3px;border-radius:5px 5px 2px 2px;
-  background:linear-gradient(180deg,#b38aff,#7247b5);box-shadow:0 0 18px #9561fa18;
+  background:var(--p-primary);box-shadow:none;
   transition:opacity .14s}
 .chart-column:hover .chart-bar{opacity:.65}
 .chart-tick{font-size:9px;color:#70768b;white-space:nowrap}
@@ -187,7 +187,7 @@ td code,.mono-link{font:12px ui-monospace,Consolas,monospace;color:#c9b0fb!impor
 .settings-card .detail-grid{padding:8px 0 3px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .settings-card form{margin-top:17px}
 .secret-container{max-width:700px;margin:36px auto;padding:40px;border-radius:20px;
-  background:linear-gradient(135deg,#1b1730,#11141e);border:1px solid #534278}
+  background:var(--p-surface);border:1px solid #534278}
 .secret-container h1{font-size:31px}
 .secret-container p{color:var(--p-sub)}
 .secret-icon{height:54px;width:54px;border-radius:50%;display:grid;place-items:center;
@@ -253,3 +253,49 @@ td code,.mono-link{font:12px ui-monospace,Consolas,monospace;color:#c9b0fb!impor
 .broadcast-form input[type=checkbox] { width: auto; }
 .broadcast-form select option { color: #eee; background: #171717; }
 .broadcast-card form { margin: 10px 0; }
+
+
+/* Integration reference must remain inside the card at every viewport. */
+.portal-body #integrations { min-width: 0; max-width: 100%; padding: clamp(16px, 3vw, 28px); }
+.portal-body #integrations h2 { margin: 14px 0 8px; overflow-wrap: anywhere; }
+.portal-body #integrations h3 { margin: 24px 0 8px; }
+.portal-body #integrations p { color: var(--p-sub); overflow-wrap: anywhere; }
+.portal-body #integrations a:not(.button) { color: var(--p-primary); text-decoration: underline; }
+.portal-body #integrations li, .portal-body #integrations code { overflow-wrap: anywhere; }
+.portal-body #integrations pre {
+  max-width: 100%; min-width: 0; max-height: 480px; overflow: auto;
+  white-space: pre-wrap; overflow-wrap: anywhere; padding: 18px;
+  background: var(--p-bg); border: 1px solid var(--p-border); border-radius: 6px;
+  font: 12px/1.7 ui-monospace, Consolas, monospace;
+}
+.portal-body #integrations .copy-button {
+  display: inline-flex; min-height: 40px; align-items: center; justify-content: center;
+  padding: 8px 14px; color: var(--p-ink); background: var(--p-purple);
+  border: 1px solid var(--p-border-strong); border-radius: 6px; cursor: pointer;
+}
+.portal-body #integrations .button, .portal-body #integrations .copy-button {
+  max-width: 100%; white-space: normal; margin: 4px 0;
+}
+
+
+/* Same editorial palette as the public brand, reduced to functional controls. */
+.portal-topbar,.workspace-chip,.period-tabs,.inline-form,.secret-field { background:var(--p-sidebar); }
+.workspace-chip,.workspace-icon,.nav-item,.button,.icon-button,.period-tabs,.period-tab,
+.inline-form,.secret-container,.secret-field,.prompt-preview,.toast-success { border-radius:var(--p-radius); }
+.nav-item:hover,.button-secondary,.portal-body input,.portal-body select { background:var(--p-surface2); }
+.nav-item.active,.period-tab.selected { background:var(--p-hover); }
+.metric-card::before { display:none; }
+.portal-body .page-heading h1 { font-weight:800; letter-spacing:-.04em; font-size:clamp(29px,3vw,40px); }
+.portal-body .section-top h2 { font-size:18px; }
+.portal-body th { background:var(--p-surface2); color:var(--p-sub); }
+.portal-body td { border-color:var(--p-border); }
+.portal-body tbody tr:hover { background:var(--p-surface2); }
+.portal-body .nav-caption,.portal-body .sidebar-bottom,.portal-body .portal-footer,.chart-tick { color:var(--p-soft); }
+.portal-body .button { min-height:40px; }
+.portal-body .model-name { white-space:normal; overflow-wrap:anywhere; }
+.portal-body .pg-panel { background:var(--p-surface); border:1px solid var(--p-border); }
+.portal-body .pg-panel input,.portal-body .pg-panel select,.portal-body .pg-panel textarea { min-height:44px; }
+.portal-body .pg-panel input[type=number] { width:100%; }
+.portal-body .pg-panel textarea { font:inherit; }
+.portal-body .pg-panel pre { background:var(--p-bg); color:var(--p-ink); }
+@media(max-width:760px){.portal-body .button { min-height:44px; }}

@@ -26,7 +26,7 @@ def _telegram_icon() -> str:
 
 def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, landing: bool = False,
          seo_path: str | None = None, seo_description: str | None = None,
-         seo_headline: str | None = None, partners: bool = False) -> HTMLResponse:
+         seo_headline: str | None = None, partners: bool = False, model_page: bool = False) -> HTMLResponse:
     ru = lang == "ru"
     bot_url = telegram_bot_url()
     bot_action = (
@@ -64,7 +64,7 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         )
         side = ""
     elif landing:
-        headline = t("Нейросети.<br><span>В вашем продукте.</span>", "AI models.<br><span>In your product.</span>")
+        headline = t("Интеллект<br><span>без границ.</span>", "Intelligence<br><span>without limits.</span>")
         description = t(
             "Создавайте сервисы с генерацией текста, изображений и видео. "
             "Единый API, понятные контракты и расчёты в рублях.",
@@ -73,7 +73,17 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         action = (
             f'{bot_action}'
             f'<a class="button" href="{docs_url}#connect">{t("Документация", "Documentation")} ↗</a>'
+            f'<a class="button" href="/models">{t("Каталог моделей", "Model catalog")} →</a>'
             f'<a class="button" href="{cabinet_url}">{t("Личный кабинет", "Partner cabinet")} →</a>'
+        )
+        side = ""
+    elif model_page:
+        headline = ""
+        description = ""
+        action = (
+            '<a class="button primary" href="#playground">Попробовать модель ↗</a>'
+            '<a class="button" href="#examples">Примеры API</a>'
+            '<a class="button" href="#integrations">Интеграция</a>'
         )
         side = ""
     elif pricing:
@@ -158,7 +168,10 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
     path = seo_path or ("/partners" if partners else "/" if landing else "/models" if pricing else "/docs")
     description = seo_description or description
     headline = escape(seo_headline) if seo_headline else headline
-    body_class = "pricing-page" if pricing else "reference-page" if landing or partners else "docs-page"
+    body_class = (
+        "pricing-page model-page" if model_page else "pricing-page" if pricing
+        else "reference-page editorial-home" if landing else "reference-page" if partners else "docs-page"
+    )
     eyebrow = "Партнёрская программа" if partners else t("Нейроныч для разработчиков", "Neironych for developers")
     tags = ("API", "Разработка", "Реферальные начисления") if partners else (
         t("Текст", "Text"), t("Изображения", "Images"), t("Видео", "Video"),
@@ -167,11 +180,11 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
     return HTMLResponse(
         f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        '<meta name="theme-color" content="#05070b">'
+        '<meta name="theme-color" content="#111111">'
         f'<meta name="description" content="{escape(description, quote=True)}"><title>{escape(title)}</title>'
         f'{seo_head(title, description, path, lang)}'
         '<link rel="icon" href="/ui/logo-mark.svg" type="image/svg+xml">'
-        '<link rel="stylesheet" href="/ui/brand.css?v=4"><script src="/ui/brand.js?v=2" defer></script>'
+        '<link rel="stylesheet" href="/ui/brand.css?v=7"><script src="/ui/brand.js?v=3" defer></script>'
         f'</head><body class="{body_class}">'
         f'<a class="skip-link" href="#main">{t("К содержимому", "Skip to content")}</a>'
         '<header class="site-header"><div class="header-inner">'
@@ -194,7 +207,7 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         '<span class="orbit orbit-one"></span><span class="orbit orbit-two"></span>'
         '<span class="art-code">{ }</span><img src="/ui/neuronych.webp" width="473" height="1000" alt="">'
         f'<span class="art-note">{t("Умно. Просто. По делу.", "Smart. Simple. To the point.")}</span></div></section>'
-        f'<div class="{"landing-layout" if landing or partners else "document-layout"}">{side}'
+        f'<div class="{"landing-layout" if landing or partners or model_page else "document-layout"}">{side}'
         f'<article class="document" aria-label="{escape(title, quote=True)}">'
         f"{'<div class=reference-intro>' + introduction + '</div>' if introduction else ''}"
         f"{docs_tools}{body}</article></div>"

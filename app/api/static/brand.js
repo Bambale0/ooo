@@ -129,6 +129,12 @@
     const sorting = document.querySelector('#price-sort');
     const table = document.querySelector('#price-table');
     const filterButtons = [...categories.querySelectorAll('[data-kind]')];
+    const directory = document.querySelector('#model-directory');
+    const viewSwitch = document.querySelector('.catalog-view-switch');
+    const viewButtons = viewSwitch ? [...viewSwitch.querySelectorAll('[data-catalog-view]')] : [];
+    const directoryItems = new Map(directory ? [...directory.children].map(item => [item.dataset.modelSlug, item]) : []);
+    let activeView = directory ? 'directory' : 'table';
+    if (viewSwitch) viewSwitch.hidden = false;
     let activeKind = 'all';
     const normalize = value => value.toLocaleLowerCase('ru').replace(/ё/g, 'е').trim();
     const indexed = rows.map((row, i) => ({
@@ -143,10 +149,14 @@
         return a.name.localeCompare(b.name, 'ru') || a.i - b.i;
       });
       let shown = 0;
+      const matchingModels = new Set();
       sorted.forEach(item => {
         const visible = (activeKind === 'all' || item.kind === activeKind) && item.text.includes(query);
         item.row.hidden = !visible;
-        if (visible) shown++;
+        if (visible) {
+          shown++;
+          matchingModels.add(item.row.dataset.modelSlug);
+        }
         tbody.appendChild(item.row);
       });
       count.textContent = t(
@@ -154,7 +164,19 @@
         'Configurations shown: ' + shown + ' of ' + rows.length
       );
       empty.hidden = shown > 0;
-      table.hidden = shown === 0;
+      table.hidden = shown === 0 || activeView !== 'table';
+      if (directory) {
+        directory.hidden = shown === 0 || activeView !== 'directory';
+        directoryItems.forEach((item, slug) => { item.hidden = !matchingModels.has(slug); });
+        matchingModels.forEach(slug => {
+          const item = directoryItems.get(slug);
+          if (item) directory.appendChild(item);
+        });
+        if (activeView === 'directory') count.textContent = t(
+          'Показано моделей: ' + matchingModels.size + ' из ' + directoryItems.size,
+          'Models shown: ' + matchingModels.size + ' of ' + directoryItems.size
+        );
+      }
       clear.disabled = !search.value && activeKind === 'all' && sorting.value === 'name';
     }
     filterButtons.forEach(button => {
@@ -168,6 +190,11 @@
         update();
       });
     });
+    viewButtons.forEach(button => button.addEventListener('click', () => {
+      activeView = button.dataset.catalogView;
+      viewButtons.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+      update();
+    }));
     search.addEventListener('input', update);
     sorting.addEventListener('change', update);
     clear.addEventListener('click', () => {

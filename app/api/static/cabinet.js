@@ -15,7 +15,12 @@ window.NeironychTelegramAuth = async function (user) {
       body: JSON.stringify({ ...user, csrf })
     });
     if (!response.ok) throw new Error("login_rejected");
-    window.location.assign("/cabinet");
+    const params = new URLSearchParams(location.search);
+    const model = params.get("model");
+    const target = params.get("section") === "playground" && model && /^[a-zA-Z0-9._-]{1,80}$/.test(model)
+      ? "/cabinet?" + new URLSearchParams({section: "playground", model})
+      : "/cabinet";
+    window.location.assign(target);
   } catch (_error) {
     if (error) {
       error.textContent = "Не удалось войти. Убедитесь, что аккаунт партнёра активен, и повторите попытку.";

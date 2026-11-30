@@ -1,10 +1,10 @@
 :root {
-  color-scheme:dark; --bg:#05070b; --panel:#0c1019; --raised:#111726; --text:#f4f0fc;
-  --soft:#b6b2c1; --purple:#aa73ff; --line:rgba(173,124,255,.24); --green:#87e8af;
+  color-scheme:dark; --bg:#111111; --panel:#191919; --raised:#232323; --text:#eee9df;
+  --soft:#d3ced5; --purple:#c4aaff; --line:#45414a; --green:#87e8af;
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{margin:0;background:radial-gradient(ellipse at 65% 0,rgba(147,73,252,.11),transparent 600px),var(--bg);
+body{margin:0;background:var(--bg);
   color:var(--text);font:15px/1.6 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 a{color:#d1adff;text-underline-offset:4px}
 a:hover{color:white}
@@ -12,7 +12,7 @@ a:hover{color:white}
 .skip{position:absolute;left:12px;top:-100px;padding:12px;color:white;background:#6535ac;z-index:20}
 .skip:focus{top:12px}
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:26px;min-height:78px;padding:12px max(5vw,18px);
-  border-bottom:1px solid var(--line);background:rgba(5,7,11,.93);position:sticky;top:0;z-index:5;backdrop-filter:blur(14px)}
+  border-bottom:1px solid var(--line);background:var(--bg);position:sticky;top:0;z-index:5;backdrop-filter:none}
 .brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--text);font-weight:800;font-size:20px;white-space:nowrap}
 .brand span{font-size:9px;color:#b5aec0;letter-spacing:2px;font-weight:500}
 .topbar nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -25,7 +25,7 @@ p{color:var(--soft)}
 .eyebrow{margin:0 0 12px;color:var(--purple);font-size:11px;text-transform:uppercase;letter-spacing:2px;font-weight:750}
 .login-card{max-width:520px;margin:clamp(52px,10vw,100px) auto 35px;text-align:center;
   padding:clamp(24px,5vw,52px);border:1px solid var(--line);border-radius:20px;
-  background:linear-gradient(155deg,#161027,var(--panel) 65%);box-shadow:0 24px 90px rgba(0,0,0,.3)}
+  background:var(--panel);box-shadow:none}
 .login-card p{margin:18px auto}
 .login-options,.signup-form{display:grid;gap:14px}
 .signup-form{text-align:left;margin:24px 0}
@@ -54,7 +54,7 @@ section[id]{scroll-margin-top:115px}
 .stat span{font-size:12px;color:var(--soft);display:block;margin-bottom:10px}
 .stat strong{display:block;font-size:clamp(20px,2.5vw,29px);letter-spacing:-.5px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .help-banner{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:18px 22px;
-  border:1px solid var(--line);background:linear-gradient(100deg,#211437,#121622);border-radius:14px}
+  border:1px solid var(--line);background:var(--panel);border-radius:14px}
 .help-banner p{margin:0;max-width:620px}
 section[id]:not(#overview){margin-top:38px}
 .section-heading{margin:0 0 18px}
@@ -76,3 +76,13 @@ code{font-size:12px;color:#dabfff;word-break:break-all}
   .topbar nav a{white-space:nowrap}.stats{gap:9px}.stat{padding:15px}.stat strong{font-size:19px}
   .welcome{align-items:start}.help-banner{flex-direction:column;align-items:start}
   .login-card{margin-top:45px;padding:24px 14px}}
+
+/* Authentication and signup retain existing forms and focus behavior. */
+.login-card,.signup-form input:not([type=checkbox]),.outline,.primary,.topbar nav a,
+.error,.stat,.help-banner,.table-wrap,.empty { border-radius:4px; }
+.login-card { max-width:560px; text-align:left; }
+.login-card h1 { font-size:clamp(34px,5vw,56px); font-weight:850; letter-spacing:-.05em; }
+.login-card .telegram-widget { justify-content:flex-start; }
+.login-card .outline,.login-card .primary { width:100%; }
+.login-card .hint { margin-bottom:0; }
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
