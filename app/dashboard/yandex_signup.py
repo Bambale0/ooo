@@ -48,7 +48,7 @@ async def _read(token: str, *, consume: bool = False) -> dict | None:
         await client.aclose()
 
 
-async def begin_signup(subject: str) -> HTMLResponse:
+async def begin_signup(subject: str, *, model: str = "") -> HTMLResponse:
     from app.dashboard.web import _HEADERS, _LOGIN_COOKIE
     from app.dashboard.yandex import _COOKIE as oauth_cookie
 
@@ -56,6 +56,7 @@ async def begin_signup(subject: str) -> HTMLResponse:
     await _save(token, {
         "subject": subject, "csrf": secrets.token_urlsafe(32),
         "legal_version": get_settings().legal_document_version,
+        **({"model": model} if model else {}),
     })
     # A same-origin document allows the following navigation to send Strict cookies.
     response = HTMLResponse(
@@ -194,7 +195,7 @@ async def register(
         await db.commit()
         session = secrets.token_urlsafe(32)
         await _store_session(session, partner.id)
-        return session_response(session)
+        return session_response(session, model=data.get("model", ""))
     except RedisError:
         await db.rollback()
         return _failure(503, "cabinet_session_unavailable")
