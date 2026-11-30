@@ -155,7 +155,7 @@ def _document(title: str, body: str, *, login: bool = False, csrf: str = "") -> 
     return HTMLResponse(html, headers={**_HEADERS, "Referrer-Policy": "same-origin"})
 
 
-def _login_page(csrf: str) -> HTMLResponse:
+def _login_page(csrf: str, *, model: str = "") -> HTMLResponse:
     from app.dashboard.yandex import configuration_errors, configured
 
     bot = get_settings().telegram_bot_username or ""
@@ -192,6 +192,7 @@ def _login_page(csrf: str) -> HTMLResponse:
         body += (
             '<form class="login-options" method="post" action="/cabinet/yandex/start">'
             f'<input type="hidden" name="csrf" value="{escape(csrf, quote=True)}">'
+            f'<input type="hidden" name="model" value="{escape(model, quote=True)}">'
             '<button type="submit" name="mode" value="login" class="outline">Войти с Яндекс ID</button>'
             '<button type="submit" name="mode" value="register" class="outline">'
             'Зарегистрироваться с Яндекс ID</button></form>'
@@ -230,7 +231,8 @@ async def cabinet(request: Request, db: DbSession) -> HTMLResponse:
     partner, session_id = await _partner_from_cookie(request, db)
     if partner is None or session_id is None:
         csrf = secrets.token_urlsafe(32)
-        response = _login_page(csrf)
+        model = request.query_params.get("model", "")[:80] if request.query_params.get("section") == "playground" else ""
+        response = _login_page(csrf, model=model)
         response.set_cookie(
             _LOGIN_COOKIE, csrf, max_age=_AUTH_TTL, secure=True, httponly=True, samesite="strict", path="/"
         )
