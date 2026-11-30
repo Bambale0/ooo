@@ -1,5 +1,15 @@
 """Playground markup. All interactive output uses DOM text, never HTML injection."""
 from html import escape
+from urllib.parse import urlencode
+
+from app.contracts.registry import MODELS
+
+
+def playground_return(model: str) -> str:
+    """Return only a local, contracted model destination; never an arbitrary URL."""
+    if model in MODELS:
+        return "/cabinet?" + urlencode({"section": "playground", "model": model})
+    return "/cabinet?section=settings"
 
 
 def playground_view(csrf: str, *, model: str = "", embedded: bool = False) -> str:
