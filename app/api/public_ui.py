@@ -184,7 +184,7 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         f'<meta name="description" content="{escape(description, quote=True)}"><title>{escape(title)}</title>'
         f'{seo_head(title, description, path, lang)}'
         '<link rel="icon" href="/ui/logo-mark.svg" type="image/svg+xml">'
-        '<link rel="stylesheet" href="/ui/brand.css?v=6"><script src="/ui/brand.js?v=2" defer></script>'
+        '<link rel="stylesheet" href="/ui/brand.css?v=7"><script src="/ui/brand.js?v=3" defer></script>'
         f'</head><body class="{body_class}">'
         f'<a class="skip-link" href="#main">{t("К содержимому", "Skip to content")}</a>'
         '<header class="site-header"><div class="header-inner">'
