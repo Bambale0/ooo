@@ -435,3 +435,20 @@ async def test_link_survives_session_store_failure_without_duplicate_account(
     assert await db_session.scalar(select(func.count()).select_from(Partner)) == 2
     await db_session.refresh(partner)
     assert partner.balance_rub == Decimal("123.45")
+
+
+@pytest.mark.parametrize("model, expected", [
+    ("gpt-image-2.5-sunburst", "/cabinet?section=playground&amp;model=gpt-image-2.5-sunburst"),
+    ("https://attacker.example", "/cabinet?section=settings"),
+])
+async def test_login_returns_only_to_validated_model(browser, oauth, web_partner, db_session, model, expected):
+    partner, _, _ = web_partner
+    db_session.add(PartnerIdentity(partner_id=partner.id, provider="yandex", subject="1234567"))
+    await db_session.commit()
+    page = await browser.get("/cabinet", params={"section": "playground", "model": model})
+    assert 'name="model"' in page.text
+    result = await _finish(browser, await _start(browser, model=model))
+    assert result.status_code == 200
+    assert f'content="0;url={expected}"' in result.text
+    assert "attacker.example" not in result.text
+    assert await web._read_session(browser.cookies[web._SESSION_COOKIE]) == partner.id
