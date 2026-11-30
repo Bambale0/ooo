@@ -27,6 +27,7 @@ from app.payments.service import (
     create_configured_invoice,
     credit_paid_invoice,
     get_partner_payment,
+    lava_checkout_matches,
     record_confirmed_refund,
     sync_lava_provider_invoice,
 )
@@ -42,8 +43,14 @@ async def create_invoice(
     partner: Partner = Depends(get_current_partner),
 ) -> PaymentInvoice:
     settings = get_settings()
+    from app.payments.methods import LAVA_ASSETS, available_methods
+
+    method = payload.payment_method
+    if method is not None and method not in available_methods():
+        raise HTTPException(503, "payment_provider_not_configured")
+    chosen = method or settings.payment_provider
     lava_client = None
-    if settings.payment_provider == "lava_top":
+    if chosen in LAVA_ASSETS:
         if not payload.buyer_email and not partner.payment_email:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="buyer_email_required")
         try:
@@ -59,8 +66,9 @@ async def create_invoice(
         requested_rub=payload.requested_rub,
         idempotency_key=payload.idempotency_key,
         buyer_email=payload.buyer_email,
-        crypto_client=get_crypto_pay_client() if settings.payment_provider == "crypto_pay" else None,
+        crypto_client=get_crypto_pay_client() if chosen == "crypto_pay" else None,
         lava_client=lava_client,
+        method=method,
     )
 
 
@@ -310,7 +318,7 @@ async def reconcile_invoice(payment_id: str, payload: PaymentReconcileCreate, db
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="payment_provider_temporarily_unavailable",
             ) from exc
-        if provider is None or provider.currency.upper() != "RUB" or Decimal(provider.amount) != payment.amount_due_rub:
+        if provider is None or not lava_checkout_matches(payment, provider):
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="invoice_reconciliation_mismatch")
         if payment.provider_reference not in {None, provider.invoice_id}:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="payment_provider_id_conflict")

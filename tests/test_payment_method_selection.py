@@ -176,3 +176,36 @@ async def test_lava_exempt_partner_sees_exact_due_and_is_charged_no_surcharge(
     assert payment.requested_rub == Decimal("3000")
     assert payment.amount_due_rub == Decimal("3000")
     assert both_methods[1].created == [(3000, "buyer@example.org")]
+
+
+async def test_new_lava_methods_visible_and_selected_paypal_uses_usd(cabinet, db_session, both_methods, monkeypatch):
+    from app.payments.lava_top import LavaTopInvoice
+
+    settings = get_settings()
+    for flag in ("lava_top_card_enabled", "lava_top_visa_enabled", "lava_top_paypal_enabled"):
+        monkeypatch.setattr(settings, flag, True)
+    feed, _ = cabinet
+    await partner(db_session)
+    screen = (await feed(callback="topup"))[-1]
+    callbacks = {b.callback_data for row in screen.reply_markup.inline_keyboard for b in row}
+    assert {"topup_method:lava_card", "topup_method:lava_visa", "topup_method:lava_paypal"} <= callbacks
+    await feed(callback="topup_method:lava_paypal")
+    await feed(text="buyer@example.org")
+    preview = (await feed(text="3000"))[-1]
+    assert "30.00 USD" in preview.text and "3,000 ₽" in preview.text
+    action = (await db_session.scalars(select(BotAction))).one()
+    calls = []
+
+    async def create_checkout(*, method, amount, buyer_email, payment_id):
+        calls.append((method, amount))
+        return LavaTopInvoice(
+            str(uuid4()), "active", str(amount), "USD", "https://app.lava.top/test",
+            None, buyer_email, payment_id,
+        )
+
+    monkeypatch.setattr(both_methods[1], "create_checkout_invoice", create_checkout, raising=False)
+    await feed(callback=f"confirm:{action.id}")
+    await feed(callback=f"confirm:{action.id}")
+    payment = (await db_session.scalars(select(PaymentInvoice))).one()
+    assert payment.provider == "lava_top" and payment.accepted_assets == "USD:PAYPAL"
+    assert calls == [("lava_paypal", Decimal("30.00"))]

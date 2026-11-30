@@ -434,7 +434,7 @@ async def handle_callback(event, db, dialog) -> None:
         dialog.state, dialog.data = "payment_email", {}
         await show(
             event,
-            "Отправьте новый email для чеков и оплаты через СБП. Он будет сохранён для следующих пополнений.\n\n"
+            "Отправьте новый email для чеков и оплаты через Lava.top. Он будет сохранён для следующих пополнений.\n\n"
             "Отменить изменение можно командой /cancel.",
         )
     elif data.startswith("payments:"):
@@ -476,11 +476,13 @@ async def handle_callback(event, db, dialog) -> None:
                 buttons.append(("Оплатить", payment.invoice_url))
             if payment.provider == "crypto_pay":
                 buttons.append(("Отменить счёт", f"payment_cancel:{payment.id}"))
-        destination = "СБП через Lava.top" if payment.provider == "lava_top" else "Crypto Pay"
+        from app.payments.methods import LABELS, checkout_label, invoice_method
+
+        destination = LABELS.get(invoice_method(payment), payment.provider)
         await show(
             event,
             f"Счёт {payment.id}\nСумма пополнения: {payment.requested_rub:.2f} ₽\n"
-            f"К оплате: {payment.amount_due_rub:.2f} ₽\n"
+            f"К оплате: {checkout_label(payment)}\n"
             f"Статус: {status_label(payment.status)}\n\n"
             "Кнопка «Обновить» проверяет текущее состояние счёта. "
             f"Если оплата ещё доступна, ниже появится кнопка перехода в {destination}. "

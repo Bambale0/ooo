@@ -1,5 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -23,6 +24,7 @@ class PaymentInvoiceCreate(BaseModel):
     requested_rub: int = Field(ge=1000)
     idempotency_key: str = Field(min_length=8, max_length=160)
     buyer_email: str | None = Field(default=None, min_length=3, max_length=320)
+    payment_method: Literal["lava_top", "lava_card", "lava_visa", "lava_paypal", "crypto_pay"] | None = None
 
     @field_validator("buyer_email")
     @classmethod
@@ -39,6 +41,8 @@ class PaymentInvoiceRead(BaseModel):
     requested_rub: Decimal
     amount_due_rub: Decimal
     accepted_assets: str
+    checkout_currency: str
+    checkout_amount: Decimal
     invoice_url: str | None
     expires_at: datetime | None
     paid_asset: str | None

@@ -554,6 +554,17 @@ def keys_view(keys: list[ApiKey], csrf: str) -> str:
 
 
 def credits_view(partner: Partner, invoices: list[PaymentInvoice], csrf: str, idempotency: str) -> str:
+    from app.payments.methods import LABELS, available_methods, checkout_label
+
+    choices = available_methods()
+    method_select = ""
+    if choices:
+        default = get_settings().payment_provider
+        options = "".join(
+            f'<option value="{_e(method)}" {"selected" if method == default else ""}>{_e(LABELS[method])}</option>'
+            for method in choices
+        )
+        method_select = f'<label>Способ оплаты<select name="payment_method">{options}</select></label>'
     title = _heading(
         "БИЛЛИНГ / CREDITS", "Баланс и пополнение",
         "Без скрытых списаний: история всех операций доступна в кабинете.",
@@ -573,7 +584,8 @@ def credits_view(partner: Partner, invoices: list[PaymentInvoice], csrf: str, id
         f'<input type="hidden" name="idempotency_key" value="{_e(idempotency)}">'
         '<label>Сумма, ₽ <input type="number" name="requested_rub" min="1000" step="1"'
         ' value="1000" required></label>'
-        '<label>Email для чека<input type="email" name="buyer_email"'
+        + method_select
+        + '<label>Email для чека<input type="email" name="buyer_email"'
         f' value="{_e(partner.payment_email or "")}" placeholder="email@example.com" autocomplete="email"></label>'
         '<button type="submit" class="button button-primary">Создать счёт →</button>'
         '</form></section>'
@@ -588,7 +600,8 @@ def credits_view(partner: Partner, invoices: list[PaymentInvoice], csrf: str, id
             )
         rows.append((
             _e(_dt(inv.created_at)),
-            f'<strong>{_e(_rub(inv.requested_rub))}</strong>',
+            f'<strong>{_e(_rub(inv.requested_rub))}</strong>'
+            f'<small class="model-id">К оплате: {_e(checkout_label(inv))}</small>',
             _status(inv.status),
             link,
         ))
@@ -602,6 +615,8 @@ def credits_view(partner: Partner, invoices: list[PaymentInvoice], csrf: str, id
 
 
 def invoices_view(items: list[PaymentInvoice], total: int, current: int, selected_status: str, csrf: str) -> str:
+    from app.payments.methods import LABELS, checkout_label, invoice_method
+
     title = _heading(
         "БИЛЛИНГ / INVOICES", "Счета",
         "История выставления счетов и статусы поступления средств.",
@@ -616,7 +631,7 @@ def invoices_view(items: list[PaymentInvoice], total: int, current: int, selecte
                 f' href="{_e(inv.invoice_url)}">Перейти к оплате ↗</a>'
             )
         cancel = ""
-        if inv.status == "active":
+        if inv.status == "active" and inv.provider == "crypto_pay":
             cancel = (
                 '<form method="post" action="/cabinet/action" data-confirm="Отменить этот счёт?">'
                 '<input type="hidden" name="action" value="cancel_invoice">'
@@ -626,8 +641,9 @@ def invoices_view(items: list[PaymentInvoice], total: int, current: int, selecte
             )
         rows.append((
             f'<code>{_e(inv.id[:8])}…</code><small class="model-id">{_e(_dt(inv.created_at))} UTC</small>',
-            _e(inv.provider),
-            f'<strong>{_e(_rub(inv.requested_rub))}</strong>',
+            _e(LABELS.get(invoice_method(inv), inv.provider)),
+            f'<strong>{_e(_rub(inv.requested_rub))}</strong>'
+            f'<small class="model-id">К оплате: {_e(checkout_label(inv))}</small>',
             _status(inv.status),
             link + cancel,
         ))

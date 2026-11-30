@@ -322,6 +322,7 @@ async def portal_action(
     requested_rub: str = Form(""),
     idempotency_key: str = Form(""),
     buyer_email: str = Form(""),
+    payment_method: str = Form(""),
     payment_id: str = Form(""),
 ) -> Response:
     from app.dashboard.portal_ui import secret_page
@@ -379,6 +380,7 @@ async def portal_action(
                 requested_rub=amount,
                 idempotency_key=idempotency_key,
                 buyer_email=buyer_email.strip() or None,
+                payment_method=payment_method or None,
             )
         except (ValueError, ValidationError) as exc:
             raise HTTPException(422, "invalid_invoice_request") from exc

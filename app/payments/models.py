@@ -1,4 +1,4 @@
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import JSON, BigInteger, Boolean, DateTime, ForeignKey, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
@@ -46,6 +46,25 @@ class PaymentInvoice(Base):
     def amount_due_rub(self) -> Decimal:
         """Gross checkout amount; legacy invoices had no separate provider amount."""
         return Decimal(self.provider_amount_rub if self.provider_amount_rub is not None else self.requested_rub)
+
+
+    @property
+    def checkout_currency(self) -> str:
+        return "USD" if self.provider == "lava_top" and self.accepted_assets in {"USD:CARD", "USD:PAYPAL"} else "RUB"
+
+    @property
+    def checkout_amount(self) -> Decimal:
+        if self.checkout_currency == "RUB":
+            return self.amount_due_rub
+        # A foreign checkout must have a persisted amount. Never fall back to RUB.
+        value = (self.fx_snapshot or {}).get("lava_checkout_amount")
+        try:
+            amount = Decimal(str(value))
+        except (InvalidOperation, ValueError, TypeError) as exc:
+            raise ValueError("invalid_lava_checkout_snapshot") from exc
+        if not amount.is_finite() or amount <= 0 or amount != amount.quantize(Decimal("0.01")):
+            raise ValueError("invalid_lava_checkout_snapshot")
+        return amount
 
 
 class CryptoPayWebhookEvent(Base):

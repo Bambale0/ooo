@@ -442,3 +442,31 @@ async def test_broadcast_admin_publish_upload_and_tenant_isolation(
     )).status_code == 303
     inbox = await portal_browser.get("/cabinet?section=notifications")
     assert "Уведомления (1)" not in inbox.text and "Прочитано" in inbox.text
+
+
+async def test_web_cabinet_selects_lava_paypal(portal_browser, portal_accounts, monkeypatch):
+    from pydantic import SecretStr
+
+    from app.infrastructure.config import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "lava_top_api_key", SecretStr("test-lava"))
+    monkeypatch.setattr(settings, "lava_top_offer_id", "11111111-1111-4111-8111-111111111111")
+    monkeypatch.setattr(settings, "lava_top_webhook_secret", SecretStr("test-lava-webhook"))
+    for flag in ("lava_top_card_enabled", "lava_top_visa_enabled", "lava_top_paypal_enabled"):
+        monkeypatch.setattr(settings, flag, True)
+    own, *_ = portal_accounts
+    csrf = await _authenticate(portal_browser, own)
+    response = await portal_browser.get("/cabinet?section=credits")
+    assert response.status_code == 200
+    assert all(f'value="{method}"' in response.text for method in ("lava_card", "lava_visa", "lava_paypal"))
+    observed = []
+
+    async def create(payload, db, partner):
+        observed.append(payload.payment_method)
+
+    monkeypatch.setattr("app.payments.router.create_invoice", create)
+    response = await _post(portal_browser, csrf, "create_invoice", requested_rub="1500",
+                           idempotency_key="web-paypal-test", buyer_email="buyer@example.org",
+                           payment_method="lava_paypal")
+    assert response.status_code == 303 and observed == ["lava_paypal"]
