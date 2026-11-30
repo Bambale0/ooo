@@ -179,8 +179,8 @@ async def start(
     request: Request, db: DbSession, csrf: str = Form(...), mode: str = Form("login"),
     model: str = Form(""),
 ):
-    from app.dashboard.portal import _check_write
     from app.dashboard.playground_ui import playground_return
+    from app.dashboard.portal import _check_write
     from app.dashboard.web import _HEADERS, _LOGIN_COOKIE, _partner_from_cookie, _session_key
 
     if not configured() or configuration_errors():
@@ -198,7 +198,8 @@ async def start(
         bound = {"partner_id": partner.id, "session_key": _session_key(session)}
     elif mode in {"login", "register"}:
         if partner is not None:
-            return RedirectResponse(playground_return(model) if model else "/cabinet", status_code=303, headers=_HEADERS)
+            target = playground_return(model) if model else "/cabinet"
+            return RedirectResponse(target, status_code=303, headers=_HEADERS)
         origin = request.headers.get("origin", "")
         if origin != get_settings().public_api_base_url.rstrip("/"):
             return _failure(403, "invalid_login_origin")
