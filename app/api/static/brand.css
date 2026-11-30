@@ -431,3 +431,47 @@ input::placeholder { color: var(--muted); }
 @media print {
   .model-playground,.editorial-home .hero-art { display: none; }
 }
+
+
+/* Compact catalogue index: one model, one link, all tariff variants remain available. */
+.catalog-view-switch { display:flex; gap:0; margin:18px 0 0; border-bottom:1px solid var(--line); }
+.catalog-view-switch button { background:transparent; color:var(--soft); border:0;
+  border-bottom:2px solid transparent; padding:12px 18px; font:inherit; font-weight:650; cursor:pointer; min-height:44px; }
+.catalog-view-switch button[aria-pressed=true] { border-bottom-color:var(--purple-soft); color:var(--text); }
+.model-directory { list-style:none; margin:0; padding:0; }
+.model-directory li { display:grid; grid-template-columns: minmax(84px,.65fr) minmax(0,2fr) minmax(0,1.3fr) auto;
+  gap:20px; align-items:center; padding:24px 12px; border-bottom:1px solid var(--line); }
+.model-directory .directory-category { font-size:11px; text-transform:uppercase; font-weight:700; color:var(--muted); }
+.directory-identity,.directory-prices,.directory-action { min-width:0; }
+.directory-identity h3 { font-size:clamp(20px,2.4vw,30px); line-height:1.13; margin:0 0 8px; letter-spacing:-.03em; }
+.directory-identity code { display:block; font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
+.model-directory-name { color:var(--text); text-decoration:none; }
+.model-directory-name:hover { color:var(--purple-soft); }
+.directory-prices { display:grid; gap:6px; font-size:12px; }
+.directory-prices strong { font-size:16px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.directory-action .button { white-space:normal; }
+@media screen and (max-width:760px) {
+  .model-directory li { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:8px 14px; padding:18px 2px; }
+  .directory-category,.directory-identity { grid-column:1/-1; }
+  .directory-action { justify-self:end; }
+  .directory-prices strong { font-size:14px; white-space:normal; }
+}
+@media print {
+  .catalog-view-switch,.model-directory { display:none!important; }
+  .catalog-table[hidden] { display:block!important; }
+}
+
+/* Printed texture stays behind the real artwork, never on readable text. */
+.editorial-home .hero-art::before {
+  content:""; position:absolute; inset:0; pointer-events:none; opacity:.5;
+  background-image:radial-gradient(circle,#70677b 0.6px,transparent 0.9px);
+  background-size:5px 5px;
+  mask-image:linear-gradient(to bottom,transparent,#000 45%,#000);
+}
+@media screen and (prefers-reduced-motion:no-preference) {
+  .editorial-home .hero-art img { animation:editorial-reveal .6s ease-out both; }
+  @keyframes editorial-reveal {
+    from { opacity:0; transform:translateY(12px); }
+    to { opacity:1; transform:none; }
+  }
+}
