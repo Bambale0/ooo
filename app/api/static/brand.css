@@ -1,24 +1,26 @@
-/* Brand source: neuronuch-deploy marketing-v3.css + matte_neon.py. */
+/* Editorial AI — public site, catalogue and reference surfaces. */
 :root {
   color-scheme: dark;
-  --bg: #05070b;
-  --panel: #0b0f16;
-  --panel-raised: #101520;
-  --line: rgba(176,119,255,.23);
-  --line-strong: rgba(176,119,255,.5);
-  --text: #f6f3fb;
-  --soft: #c2bdca;
-  --muted: #aaa5b6;
-  --purple: #9856ff;
-  --purple-soft: #c087ff;
-  --button: #7435d3;
+  --bg: #111111;
+  --panel: #191919;
+  --panel-raised: #232323;
+  --line: #45414a;
+  --line-strong: #70677b;
+  --text: #eee9df;
+  --soft: #d3ced5;
+  --muted: #b4aeb9;
+  --purple: #9b65f5;
+  --purple-soft: #c4aaff;
+  --button: #6940b9;
   --green: #7ee2a8;
-  --shadow: 0 24px 70px rgba(0,0,0,.24);
-  --radius: 14px;
+  --shadow: none;
+  --radius: 2px;
+  --paper: #eee9df;
+  --ink: #111111;
 }
 * { box-sizing: border-box; }
 html { background: var(--bg); scroll-padding-top: 105px; }
-body { margin: 0; color: var(--text); background: radial-gradient(ellipse at 70% 0,rgba(136,68,244,.09),transparent 700px),var(--bg); font: 16px/1.65 ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+body { margin: 0; color: var(--text); background: var(--bg); font: 16px/1.65 ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
 a { color: var(--purple-soft); text-decoration-thickness: 1px; text-underline-offset: 4px; }
 a:hover { color: var(--text); }
 button,input { font: inherit; }
@@ -355,28 +357,77 @@ input::placeholder { color: var(--muted); }
 }
 
 
-/* Editorial brand direction; the official artwork is the visual anchor. */
-.editorial-home { background: #101010; --bg: #101010; --panel: #181818;
-  --panel-raised: #242424; --line: #45414a; --line-strong: #70677b;
-  --text: #f0ede7; --soft: #d3ced5; --muted: #b4aeb9; --purple-soft: #c4aaff;
-  --button: #6940b9; --radius: 2px; --shadow: none; }
-.editorial-home .hero { border-radius: 0; min-height: 580px; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
-  background: #181818; box-shadow: none; margin-block: 24px 56px; }
-.editorial-home .hero-copy { align-self: center; padding: clamp(24px, 5vw, 64px); }
-.editorial-home .hero h1 { font-size: clamp(46px, 6.7vw, 106px); font-weight: 900; line-height: .96;
-  text-transform: uppercase; letter-spacing: -.055em; overflow-wrap: anywhere; }
-.editorial-home .hero-art { background: #19171c; border-left: 1px solid var(--line); }
-.editorial-home .hero-art img { max-width: 90%; height: auto; max-height: 540px; transform: none; filter: none; }
-.editorial-home .orbit,.editorial-home .art-code,.editorial-home .art-note { display: none; }
-.editorial-home .button,.editorial-home .capability-card { border-radius: 2px; box-shadow: none; }
-.editorial-home .marketing-section h2,.editorial-home .integration-section h2 {
-  font-size: clamp(32px, 4.5vw, 64px); line-height: 1.04; font-weight: 800; }
-.editorial-home .capability-card { background: transparent; padding: clamp(18px, 2.8vw, 34px); }
-.editorial-home .capability-card h3 { font-size: clamp(24px, 3vw, 40px); }
-@media (max-width: 760px) {
+
+/* Editorial brand direction. Shared tokens; no decorative glow. */
+@media screen {
+  .hero { border-radius: 0; background: var(--panel); box-shadow: none; }
+  .hero-art { background: #19171c; border-left: 1px solid var(--line); }
+  .hero-art img { max-width: 90%; height: auto; max-height: 540px; transform: none; filter: none; }
+  .orbit,.art-code,.art-note { display: none; }
+  .primary-nav a,.language a,.telegram-link,.button,.contents a,.reference-intro,
+  .code-frame,pre,.table-scroll,.document details,.section-menu,input[type=search],
+  .docs-base,.docs-base .copy-button,.docs-aside #docs-nav-search,.toast,
+  .catalog-summary>span,.catalog-filter,.price-tools select,.docs-quicklinks>a,
+  .capability-card,.marketing-cta { border-radius: var(--radius); box-shadow: none; }
+  .docs-page .hero,.pricing-page .hero { min-height: 0; background: var(--panel); }
+  .docs-page .hero h1,.pricing-page .hero h1 { font-size: clamp(30px, 4vw, 52px); }
+  .model-page .hero h1 { font-size: clamp(32px, 5vw, 64px); }
+  .docs-base { background: var(--panel); }
+  .docs-base .copy-button { background: var(--panel-raised); }
+  .catalog-table tbody tr:hover { background: var(--panel-raised); }
+  .primary-nav a { white-space: nowrap; }
+  .header-inner { gap: clamp(12px, 2vw, 30px); }
+  .primary-nav { min-width: 0; overflow-x: auto; gap: 2px; }
+  .editorial-home .hero { min-height: 580px; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    margin-block: 24px 56px; }
+  .editorial-home .hero-copy { align-self: center; padding: clamp(24px, 5vw, 64px); }
+  .editorial-home .hero h1 { font-size: clamp(46px, 6.7vw, 106px); font-weight: 900; line-height: .96;
+    text-transform: uppercase; letter-spacing: -.055em; overflow-wrap: anywhere; }
+  .editorial-home .marketing-section h2,.editorial-home .integration-section h2,
+  .reference-page .marketing-cta h2 { font-size: clamp(32px, 4.5vw, 64px); line-height: 1.04; font-weight: 800; }
+  .editorial-capabilities { background: var(--paper); color: var(--ink); padding: clamp(22px, 5vw, 64px); }
+  .editorial-capabilities h2,.editorial-capabilities h3,.editorial-capabilities strong { color: var(--ink); }
+  .editorial-capabilities p,.editorial-capabilities code { color: #464149; }
+  .editorial-capabilities .eyebrow,.editorial-capabilities .card-number { color: #57369a; }
+  .capability-index { border-top: 1px solid #a6a0a0; margin-top: 38px; }
+  .capability-row { display: grid; grid-template-columns: 42px minmax(0, 1fr) minmax(0, .9fr) auto;
+    align-items: center; gap: 24px; padding: 26px 0; border-bottom: 1px solid #a6a0a0; }
+  .capability-row h3 { margin: 0; font-size: clamp(30px, 4vw, 57px); font-weight: 850; letter-spacing: -.045em; }
+  .capability-row p { margin: 0 0 8px; }
+  .capability-link { color: var(--ink); text-decoration: none; font-weight: 700; min-height: 44px;
+    display: inline-flex; gap: 16px; align-items: center; padding: 6px 12px; border: 1px solid #777; }
+  .capability-link:hover { color: #57369a; border-color: #57369a; }
+  .editorial-capabilities :focus-visible { outline-color: #57369a; }
+  .editorial-home .onboarding-steps { border-top: 1px solid var(--line); padding-top: 26px; }
+  .editorial-billing { background: var(--purple); border: 0; color: var(--ink); padding: clamp(24px, 5vw, 62px); }
+  .editorial-billing p,.editorial-billing .eyebrow { color: var(--ink); }
+  .editorial-billing .button.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  .editorial-billing .button.primary:hover { background: #292929; }
+  .editorial-billing :focus-visible { outline-color: var(--ink); }
+  .model-profile h2,.model-playground h2 { border: 0; padding-top: 0; }
+  .model-page #integrations { border-top: 1px solid var(--line); padding-top: 20px; }
+  .model-page #integrations pre { max-height: 480px; }
+  .model-page .pg-grid .panel { min-width: 0; }
+  .referral-reward-grid .capability-card { background: var(--panel); }
+  .site-footer { flex-wrap: wrap; }
+}
+@media screen and (max-width: 1050px) {
+  .header-inner { flex-wrap: wrap; padding-block: 10px; }
+  .primary-nav { order: 3; width: 100%; margin-left: 0; }
+  .brand { margin-right: auto; }
+}
+@media screen and (max-width: 760px) {
   .editorial-home .hero { grid-template-columns: minmax(0, 1fr); min-height: auto; }
   .editorial-home .hero-art { display: flex; min-height: 260px; border-left: 0; border-top: 1px solid var(--line); }
   .editorial-home .hero-art img { max-height: 330px; }
   .editorial-home .hero-copy { padding: 24px 18px; }
   .editorial-home .hero h1 { font-size: clamp(36px, 9.5vw, 64px); }
+  .capability-row { grid-template-columns: 30px minmax(0, 1fr); gap: 8px 12px; }
+  .capability-row>div,.capability-row>a { grid-column: 2; }
+  .capability-row>a { justify-self: start; }
+  .hero-tags { flex-wrap: wrap; gap: 8px 16px; }
+  .model-page .hero-actions .button { flex: 1 1 150px; }
+}
+@media print {
+  .model-playground,.editorial-home .hero-art { display: none; }
 }
