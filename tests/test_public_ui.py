@@ -10,7 +10,12 @@ async def test_root_is_a_working_public_entry(client):
     root = await client.get("/")
     docs = await client.get("/docs")
     assert root.status_code == 200
-    assert "В вашем продукте." in root.text
+    assert "Интеллект<br><span>без границ.</span>" in root.text
+    assert 'href="/models"' in root.text
+    assert 'class="capability-index"' in root.text
+    for category in ("text", "image", "video"):
+        assert f'href="/models/{category}"' in root.text
+    assert 'src="/ui/neuronych.webp"' in root.text
     assert 'href="/guide?lang=ru#connect"' in root.text
     assert 'href="/price"' in root.text
     assert root.text != docs.text
