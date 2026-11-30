@@ -138,6 +138,7 @@ def render_catalog(rows: list[tuple[Model, PartnerPrice]], fx: Decimal) -> str:
             link_html += (
                 f'<a class="catalog-docs-link" href="{_escape(docs_href())}?model={_escape(model.slug)}#integrations">'
                 'Интеграция ↗</a>'
+                f'<a class="catalog-docs-link" href="{_escape(model_path(model.slug))}#playground">Попробовать ↗</a>'
             )
         entries.append(
             f'<tr data-kind="{kind}" data-name="{_escape(model.name.casefold() + " " + model.slug.casefold())}" '
