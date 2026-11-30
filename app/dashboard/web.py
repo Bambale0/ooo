@@ -231,7 +231,9 @@ async def cabinet(request: Request, db: DbSession) -> HTMLResponse:
     partner, session_id = await _partner_from_cookie(request, db)
     if partner is None or session_id is None:
         csrf = secrets.token_urlsafe(32)
-        model = request.query_params.get("model", "")[:80] if request.query_params.get("section") == "playground" else ""
+        model = (
+            request.query_params.get("model", "")[:80] if request.query_params.get("section") == "playground" else ""
+        )
         response = _login_page(csrf, model=model)
         response.set_cookie(
             _LOGIN_COOKIE, csrf, max_age=_AUTH_TTL, secure=True, httponly=True, samesite="strict", path="/"
