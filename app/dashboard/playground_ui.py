@@ -2,16 +2,17 @@
 from html import escape
 
 
-def playground_view(csrf: str) -> str:
+def playground_view(csrf: str, *, model: str = "", embedded: bool = False) -> str:
+    heading = "h2" if embedded else "h1"
     return f'''
 <meta name="playground-csrf" content="{escape(csrf, quote=True)}">
 <link rel="stylesheet" href="/ui/playground.css?v=1">
-<script src="/ui/playground.js?v=1" defer></script>
-<div class="page-heading"><div><p class="eyebrow">РАЗРАБОТЧИКАМ</p><h1>Песочница API</h1>
+<script src="/ui/playground.js?v=2" defer></script>
+<div class="page-heading"><div><p class="eyebrow">РАЗРАБОТЧИКАМ</p><{heading}>Песочница API</{heading}>
 <p class="page-description">Реальные запросы с текущего баланса. Стоимость списывается по фактическому usage API.</p>
 </div><a class="button button-secondary" href="/cabinet?section=logs">История и расходы →</a></div>
 <p id="pg-status" role="status" aria-live="polite">Загружаем доступные модели…</p>
-<div class="pg-grid" id="pg-app" hidden>
+<div class="pg-grid" id="pg-app" data-model="{escape(model, quote=True)}" hidden>
 <section class="panel pg-panel"><h2>Запрос</h2>
 <form id="pg-form">
 <label>Модель<select id="pg-model" required></select></label>
