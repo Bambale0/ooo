@@ -327,3 +327,29 @@ input::placeholder { color: var(--muted); }
 .referral-faq summary { cursor: pointer; color: var(--text); font-weight: 650; }
 .referral-faq details p { margin-bottom: 0; }
 @media(max-width: 700px) { .referral-reward-grid { grid-template-columns: 1fr; } }
+
+
+/* Editorial model profile: a quiet, high-contrast work surface. */
+.model-page .hero { border-radius: 0; background: var(--panel); }
+.model-page .hero h1 { font-size: clamp(32px, 5vw, 64px); letter-spacing: -.045em; }
+.model-page .hero-copy { max-width: 100%; }
+.model-profile, .model-playground {
+  min-width: 0; margin: 28px 0; padding: clamp(16px, 3vw, 32px);
+  border: 1px solid var(--line); background: var(--panel); scroll-margin-top: 120px;
+}
+.model-profile > .eyebrow, .model-playground > .eyebrow { color: var(--purple-soft); }
+.model-page .model-profile h2, .model-page .model-playground h2 { margin-top: 12px; }
+.model-page .pg-grid { gap: 16px; }
+.model-page .pg-panel { background: var(--bg); border: 1px solid var(--line); }
+.model-page .pg-panel h2, .model-page .pg-panel h3 { margin-top: 0; }
+.model-page .pg-panel .button-primary { background: var(--button); border-color: var(--purple); }
+.model-page .pg-panel pre { margin: 0; }
+.model-page .pg-panel .hint { color: var(--soft); font-size: 13px; }
+.model-page .pg-panel video, .model-page .pg-panel img { height: auto; }
+.model-page .document pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.model-page #integrations { scroll-margin-top: 120px; }
+.model-page #integrations a, .model-page #integrations button { margin: 4px 0; }
+@media (max-width: 760px) {
+  .model-page .hero-actions .button { white-space: normal; }
+  .model-page .model-profile, .model-page .model-playground { margin: 18px 0; }
+}
