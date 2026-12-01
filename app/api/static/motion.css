@@ -210,3 +210,35 @@
   .motion-scroll,.motion-chrome,.motion-visual,.motion-editorial-pair,.motion-api-art,.motion-controls { display:none; }
   .motion-capability { display:block; min-height:0; }
 }
+
+@media screen {
+  .site-footer { flex-wrap:wrap; gap:18px 30px; }
+  .site-footer nav { display:flex; flex-wrap:wrap; gap:12px 24px; }
+  .site-footer nav a { min-height:44px; display:inline-flex; align-items:center; }
+  .motion-use-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:28px; }
+  .motion-use-grid article { border-top:1px solid var(--cult-border-strong); padding:22px 0; min-width:0; }
+  .motion-use-grid h3 { font-family:var(--cult-serif); font-weight:500; font-size:clamp(23px,2.4vw,36px); line-height:1.15; }
+  .motion-use-grid p { color:var(--cult-soft); line-height:1.7; }
+  .motion-use-grid a,.motion-category-guide a { display:inline-flex; align-items:center; min-height:44px; }
+  .motion-faq details { border-top:1px solid var(--cult-border-strong); padding:16px 0; }
+  .motion-faq details:last-child { border-bottom:1px solid var(--cult-border-strong); }
+  .motion-faq summary { cursor:pointer; padding:8px 0; font-size:clamp(17px,1.8vw,22px); }
+  .motion-faq details p { max-width:76ch; color:var(--cult-soft); padding-right:12px; }
+  .model-breadcrumb,.model-section-nav { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; }
+  .model-breadcrumb { font-size:13px; margin-block:0 20px; color:var(--cult-muted); }
+  .model-breadcrumb a,.model-section-nav a { min-height:44px; display:inline-flex; align-items:center; }
+  .model-section-nav { margin-block:0 28px; border-block:1px solid var(--cult-border); }
+  .model-section-nav a { padding-inline:10px; text-decoration:none; }
+  .model-section-nav a:hover,.model-section-nav a:focus-visible { background:var(--cult-panel); }
+  .motion-category-guide { margin:0 0 32px; border-bottom:1px solid var(--cult-border); padding:0 0 18px; }
+  .motion-category-guide h2 { border:0; margin-top:0; }
+  .motion-category-guide p { color:var(--cult-soft); }
+  #model-overview,#model-tariffs,#playground,#examples,#integrations,#possibilities { scroll-margin-top:24px; }
+  @media(max-width:859px) {
+    .motion-use-grid { grid-template-columns:minmax(0,1fr); gap:8px; }
+    .site-footer nav { gap:8px 16px; }
+    .model-section-nav { gap:0 3px; }
+    .model-section-nav a { padding-inline:8px; }
+    #model-overview,#model-tariffs,#playground,#examples,#integrations,#possibilities { scroll-margin-top:70px; }
+  }
+}
