@@ -49,7 +49,6 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
     api_origin = get_settings().public_api_base_url.rstrip("/")
     price_url = escape(api_origin + "/price", quote=True)
     models_url = escape(api_origin + "/models", quote=True)
-    partners_url = escape(api_origin + "/partners", quote=True)
     cabinet_url = escape(get_settings().public_api_base_url.rstrip("/") + "/cabinet", quote=True)
     docs_url = escape(docs_href(f"?lang={lang}", legacy_path="/guide"), quote=True)
     home_url = (escape(get_settings().public_api_base_url.rstrip("/") + "/", quote=True)
@@ -162,12 +161,17 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
             f'<small>{t("Надёжная интеграция", "Reliable integration")}</small></a>'
             '</div></section>'
         )
-    # Cross-origin navigation targets the configured API site, including from the documentation host.
-    cabinet_nav_link = f'<a href="{cabinet_url}">{t("Личный кабинет", "Cabinet")}</a>'
-    partner_link = "/partners" if landing or pricing or partners else partners_url
-    partner_nav_link = (
-        f'<a href="{partner_link}" {"aria-current=page" if partners else ""}>{t("Партнёрам", "Partners")}</a>'
+    # Keep the documentation host self-contained; only the configured public price link crosses origins.
+    site_navigation = landing or pricing or partners
+    cabinet_nav_link = (
+        f'<a href="{cabinet_url}">{t("Личный кабинет", "Cabinet")}</a>' if site_navigation else ""
     )
+    partner_nav_link = (
+        f'<a href="/partners" {"aria-current=page" if partners else ""}>{t("Партнёрам", "Partners")}</a>'
+        if site_navigation else ""
+    )
+    catalog_href = models_url if site_navigation else price_url
+    footer_docs_link = f'<a href="{docs_url}">{t("Документация", "Documentation")}</a>' if site_navigation else ""
     path = seo_path or ("/partners" if partners else "/" if landing else "/models" if pricing else "/docs")
     description = seo_description or description
     headline = escape(seo_headline) if seo_headline else headline
@@ -219,7 +223,7 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         f'<a href="{home_url}" {"aria-current=page" if landing else ""}>{t("Обзор", "Overview")}</a>'
         f'<a href="{docs_url}" {"aria-current=page" if not pricing and not landing and not partners else ""}>'
         f"{t('Документация', 'Documentation')}</a>"
-        f'<a href="{models_url}" {"aria-current=page" if pricing else ""}>{t("Модели и цены", "Models & pricing")}</a>'
+        f'<a href="{catalog_href}" {"aria-current=page" if pricing else ""}>{t("Модели и цены", "Models & pricing")}</a>'
         f'{partner_nav_link}{cabinet_nav_link}</nav>'
         f'{bot_header}'
         f'{language}</div></header><main id="main" tabindex="-1" class="container">'
@@ -234,8 +238,8 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         f"{docs_tools}{body}</article></div>"
         '</main><footer class="site-footer container"><span>Нейроныч · API</span>'
         f'<nav aria-label="{t("Разделы сайта", "Site links")}">'
-        f'<a href="{models_url}">{t("Каталог", "Catalog")}</a>'
-        f'<a href="{docs_url}">{t("Документация", "Documentation")}</a>'
+        f'<a href="{catalog_href}">{t("Каталог", "Catalog")}</a>'
+        f'{footer_docs_link}'
         f'{partner_nav_link}{cabinet_nav_link}</nav>'
         f'<a href="#main">{t("Наверх", "Back to top")} ↑</a></footer>'
         '<p class="toast" role="status" aria-live="polite" aria-atomic="true"></p></body></html>'
