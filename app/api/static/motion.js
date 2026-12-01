@@ -12,11 +12,13 @@
   const chrome = document.querySelector('#motion-chrome');
   const section = document.querySelector('.motion-scroll');
   const stage = document.querySelector('.motion-stage');
-  const toggle = document.querySelector('#motion-play');
+  const toggles = [...document.querySelectorAll('[data-motion-toggle]')];
+  const header = document.querySelector('.site-header');
   const replay = document.querySelector('#motion-replay');
   const canvas = document.querySelector('.motion-halftone');
   let paused = false;
-  let heroVisible = true, transformVisible = false, chromeVisible = false;
+  let heroVisible = Boolean(hero && hero.getBoundingClientRect().top < innerHeight && hero.getBoundingClientRect().bottom > 0);
+  let transformVisible = false, chromeVisible = false;
   let heroDone = false, failedTransform = false, failedHero = false;
   let frame = 0, canvasFrame = 0;
   let mouse = null;
@@ -26,6 +28,7 @@
 
   function load(video) {
     if (!video || video.hasAttribute('src')) return;
+    video.preload = video === transform ? 'auto' : 'metadata';
     video.src = video.dataset.src;
     video.load();
   }
@@ -117,12 +120,13 @@
   }
 
   function sync() {
+    root.classList.toggle('motion-supported', supported());
     root.classList.toggle('motion-enabled', enabled());
-    if (toggle) {
+    toggles.forEach(toggle => {
       toggle.hidden = !supported();
       toggle.setAttribute('aria-pressed', String(enabled()));
       toggle.textContent = enabled() ? t('Движение: включено', 'Motion: on') : t('Движение: выключено', 'Motion: off');
-    }
+    });
     if (replay) replay.hidden = !supported() || !enabled() || failedHero;
     syncHero();
     syncChrome();
@@ -145,7 +149,7 @@
       if (hero.readyState >= 1) hero.currentTime = 0;
       sync();
     });
-    toggle?.addEventListener('click', () => { paused = !paused; sync(); });
+    toggles.forEach(toggle => toggle.addEventListener('click', () => { paused = !paused; sync(); }));
   }
   if (transform) {
     transform.addEventListener('loadedmetadata', requestSeek);
@@ -189,7 +193,13 @@
   }, {passive:true});
   stage?.addEventListener('pointerleave', () => { mouse = null; requestDraw(); });
   window.addEventListener('scroll', () => { requestSeek(); requestDraw(); }, {passive:true});
-  window.addEventListener('resize', () => { requestSeek(); requestDraw(); }, {passive:true});
+  function resize() {
+    if (header) root.style.setProperty('--motion-header-height', Math.round(header.getBoundingClientRect().height) + 'px');
+    requestSeek(); requestDraw();
+  }
+  window.addEventListener('resize', resize, {passive:true});
+  if (header && 'ResizeObserver' in window) new ResizeObserver(resize).observe(header);
+  resize();
   document.addEventListener('visibilitychange', sync);
   [reduced, desktop, pointer].forEach(media => media.addEventListener?.('change', sync));
   connection?.addEventListener?.('change', sync);
