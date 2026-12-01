@@ -521,3 +521,37 @@ async def test_react_integration_data_uses_session_and_contracts(portal_browser,
     missing = await portal_browser.get(url, params={"model": "not-a-public-model"})
     assert missing.status_code == 404
     assert "no-store" in missing.headers["cache-control"]
+
+
+async def test_packaged_react_shell_preserves_auth_and_classic_fallback(
+    portal_browser, portal_accounts, monkeypatch, tmp_path,
+):
+    from app.dashboard import react_ui
+
+    own, _, _, _, raw_secret = portal_accounts
+    monkeypatch.setattr(react_ui, "_BUILD_ROOT", tmp_path)
+    (tmp_path / "index.html").write_text("<html>React shell</html>", encoding="utf-8")
+    assets = tmp_path / "_next" / "static"
+    assets.mkdir(parents=True)
+    (assets / "test.js").write_text("console.log('static')", encoding="utf-8")
+    anonymous = await portal_browser.get("/cabinet-ui/", follow_redirects=False)
+    assert anonymous.status_code == 303
+    assert anonymous.headers["location"].startswith("/cabinet?section=integration")
+    await _authenticate(portal_browser, own)
+    entry = await portal_browser.get("/cabinet?section=integration", follow_redirects=False)
+    assert entry.status_code == 303
+    assert entry.headers["location"] == "/cabinet-ui/"
+    shell = await portal_browser.get("/cabinet-ui/")
+    assert shell.status_code == 200 and "React shell" in shell.text
+    assert raw_secret not in shell.text
+    assert "no-store" in shell.headers["cache-control"]
+    assert "cookie" in shell.headers["vary"].lower()
+    classic = await portal_browser.get("/cabinet?section=integration&ui=classic")
+    assert classic.status_code == 200
+    assert 'id="integrations"' in classic.text
+    static = await portal_browser.get("/cabinet-ui/_next/static/test.js")
+    assert static.status_code == 200 and "console.log" in static.text
+    assert (await portal_browser.get("/cabinet-ui/_next/static/%2e%2e/%2e%2e/index.html")).status_code == 404
+    (tmp_path / "index.html").unlink()
+    unavailable = await portal_browser.get("/cabinet-ui/", follow_redirects=False)
+    assert unavailable.status_code == 303
