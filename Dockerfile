@@ -1,3 +1,11 @@
+FROM docker.io/library/node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS frontend-builder
+ENV NEXT_TELEMETRY_DISABLED=1
+WORKDIR /frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-fund --no-audit
+COPY frontend ./
+RUN npm run build
+
 FROM docker.io/library/python:3.12-slim-trixie@sha256:2b4f19dae3a777dfc3b76730bda1e82e1f66ab2a2686fa93ca78edbfb4f04ffe AS builder
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /build
@@ -18,6 +26,7 @@ RUN mkdir -p /data/support /data/generated-images && chown neironych:neironych /
 COPY --from=builder /install /usr/local
 COPY alembic ./alembic
 COPY alembic.ini ./
+COPY --from=frontend-builder /frontend/out /app/cabinet-ui
 USER neironych
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \

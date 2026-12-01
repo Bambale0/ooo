@@ -490,3 +490,68 @@ async def test_public_model_profile_and_authenticated_inline_playground(
     direct = await portal_browser.get("/cabinet", params={"section": "playground", "model": slug})
     assert direct.status_code == 200
     assert f'data-model="{slug}"' in direct.text
+
+
+async def test_react_integration_data_uses_session_and_contracts(portal_browser, db_session, portal_accounts):
+    own, _, _, _, raw_secret = portal_accounts
+    slug = "gpt-image-2.5-sunburst"
+    model = await db_session.scalar(select(Model).where(Model.slug == slug))
+    if model is None:
+        model = Model(slug=slug, name="GPT Image 2.5 Sunburst", modality="image", status="production")
+        db_session.add(model)
+    else:
+        model.status = "production"
+    await db_session.commit()
+    url = "/cabinet/integration-data"
+    anonymous = await portal_browser.get(url, params={"model": slug})
+    assert anonymous.status_code == 401
+    assert "no-store" in anonymous.headers["cache-control"]
+    await _authenticate(portal_browser, own)
+    response = await portal_browser.get(url, params={"model": slug})
+    assert response.status_code == 200
+    assert response.json()["balanceDisplay"] == "420.75 ₽"
+    selected = response.json()["model"]
+    assert selected["id"] == slug
+    assert selected["endpoint"] == "/v1/images/generations"
+    assert slug in selected["agentInstructions"]
+    assert "Foreign Tenant Secret" not in response.text
+    assert raw_secret not in response.text
+    assert "no-store" in response.headers["cache-control"]
+    assert "cookie" in response.headers["vary"].lower()
+    missing = await portal_browser.get(url, params={"model": "not-a-public-model"})
+    assert missing.status_code == 404
+    assert "no-store" in missing.headers["cache-control"]
+
+
+async def test_packaged_react_shell_preserves_auth_and_classic_fallback(
+    portal_browser, portal_accounts, monkeypatch, tmp_path,
+):
+    from app.dashboard import react_ui
+
+    own, _, _, _, raw_secret = portal_accounts
+    monkeypatch.setattr(react_ui, "_BUILD_ROOT", tmp_path)
+    (tmp_path / "index.html").write_text("<html>React shell</html>", encoding="utf-8")
+    assets = tmp_path / "_next" / "static"
+    assets.mkdir(parents=True)
+    (assets / "test.js").write_text("console.log('static')", encoding="utf-8")
+    anonymous = await portal_browser.get("/cabinet-ui/", follow_redirects=False)
+    assert anonymous.status_code == 303
+    assert anonymous.headers["location"].startswith("/cabinet?section=integration")
+    await _authenticate(portal_browser, own)
+    entry = await portal_browser.get("/cabinet?section=integration", follow_redirects=False)
+    assert entry.status_code == 303
+    assert entry.headers["location"] == "/cabinet-ui/"
+    shell = await portal_browser.get("/cabinet-ui/")
+    assert shell.status_code == 200 and "React shell" in shell.text
+    assert raw_secret not in shell.text
+    assert "no-store" in shell.headers["cache-control"]
+    assert "cookie" in shell.headers["vary"].lower()
+    classic = await portal_browser.get("/cabinet?section=integration&ui=classic")
+    assert classic.status_code == 200
+    assert 'id="integrations"' in classic.text
+    static = await portal_browser.get("/cabinet-ui/_next/static/test.js")
+    assert static.status_code == 200 and "console.log" in static.text
+    assert (await portal_browser.get("/cabinet-ui/_next/static/%2e%2e/%2e%2e/index.html")).status_code == 404
+    (tmp_path / "index.html").unlink()
+    unavailable = await portal_browser.get("/cabinet-ui/", follow_redirects=False)
+    assert unavailable.status_code == 303

@@ -48,6 +48,9 @@ def create_app() -> FastAPI:
     from app.dashboard.web import router as web_cabinet_router
 
     app.include_router(web_cabinet_router)
+    from app.dashboard.react_ui import router as react_cabinet_router
+
+    app.include_router(react_cabinet_router)
     from app.providers.notifications import router as provider_notifications_router
 
     app.include_router(provider_notifications_router)

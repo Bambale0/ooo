@@ -1,0 +1,33 @@
+name: Frontend checks
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Require committed lockfile
+        run: git ls-files --error-unmatch package-lock.json
+      - name: Install locked dependencies
+        run: npm ci --no-fund
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
+      - name: Build static export
+        run: npm run build
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Install browser
+        run: npx playwright install --with-deps chromium
+      - name: Browser smoke tests
+        run: npm test
