@@ -7,13 +7,14 @@ from importlib.resources import files
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from sqlalchemy import select
 
 from app.api.dependencies import DbSession
 from app.api.marketing import marketing_page
 from app.api.model_explorer import render_catalog
 from app.api.model_integration import model_document, model_download, render_model_selection
+from app.api.motion_ui import CATEGORY_ART, MOTION_MEDIA
 from app.api.native_video_reference import REVIEWED_VIDEO_MODELS, render_native_video_reference
 from app.api.partner_reference import render_reference, table
 from app.api.public_ui import page
@@ -30,6 +31,9 @@ router = APIRouter()
 
 _ASSETS = {
     "brand.css": "text/css",
+    "motion.css": "text/css",
+    "motion.js": "text/javascript",
+    **MOTION_MEDIA,
     "cult.css": "text/css",
     "inter-latin-wght-normal.woff2": "font/woff2",
     "inter-cyrillic-wght-normal.woff2": "font/woff2",
@@ -61,6 +65,8 @@ async def public_asset(asset: str):
         # Public font binaries are identical for every account and may be used
         # by the separate documentation origin. Never enable credentialed CORS.
         headers["Access-Control-Allow-Origin"] = "*"
+    if asset in MOTION_MEDIA:
+        return FileResponse(str(resource), media_type=_ASSETS[asset], headers=headers)
     return Response(resource.read_bytes(), media_type=_ASSETS[asset], headers=headers)
 
 
@@ -217,7 +223,28 @@ async def model_detail(slug: str, db: DbSession, request: Request):
         description = (f"{name} через API Нейроныч: {capability}, актуальные тарифы в рублях, "
                        "поддерживаемые конфигурации и документация для разработчиков.")
     docs = escape(docs_href(), quote=True)
-    content = f'<p><a href="/models">Все модели API</a> · <a href="{docs}#models">Документация API</a></p>'
+    content = (
+        '<nav class="model-breadcrumb" aria-label="Хлебные крошки">'
+        '<a href="/">Главная</a> <span aria-hidden="true">/</span> '
+        '<a href="/models">Все модели API</a> <span aria-hidden="true">/</span> '
+        f'<span aria-current="page">{escape(heading)}</span></nav>'
+    )
+    if slug in _CATEGORIES:
+        category_notes = {
+            "video": ("Сценарии: ролики по описанию, анимация изображений и видеореференсы.",
+                      "Длительность, разрешение и способ оплаты зависят от модели и режима."),
+            "image": ("Сценарии: иллюстрации, товарные изображения и редактирование.",
+                      "Размер, качество и поддержка исходных изображений зависят от модели."),
+            "text": ("Сценарии: ассистенты, работа с текстом и автоматизация.",
+                     "Возможности ввода, параметры и тарификация отличаются у разных моделей."),
+        }
+        first, second = category_notes[slug]
+        content += (
+            '<section class="motion-category-guide"><h2>Как выбрать модель</h2>'
+            f"<p>{first} {second}</p>"
+            "<p>Сравните тарифы ниже и откройте страницу модели для проверки параметров и API-примеров.</p>"
+            f'<a href="{docs}#models">Справочник API ↗</a></section>'
+        )
     if slug not in _CATEGORIES:
         from app.dashboard.playground_ui import playground_view
         from app.dashboard.web import _csrf_for_session, _partner_from_cookie
@@ -245,11 +272,17 @@ async def model_detail(slug: str, db: DbSession, request: Request):
                 'Войдите в личный кабинет, чтобы рассчитать стоимость и выполнить платную генерацию.</p>'
                 f'<a class="button primary" href="{cabinet}">Войти и попробовать модель →</a>'
             )
+        category = {"video": "video", "image": "image", "llm": "text"}.get(model.modality)
+        category_link = f'<a href="/models/{category}">Другие модели этой категории ↗</a>' if category else ""
         content += (
-            f'<section class="model-profile"><p class="eyebrow">01 / MODEL PROFILE</p>'
+            '<nav class="model-section-nav" aria-label="Разделы модели">'
+            '<a href="#model-overview">Возможности</a><a href="#playground">Песочница</a>'
+            '<a href="#examples">Примеры</a><a href="#integrations">Интеграция</a>'
+            '<a href="#model-tariffs">Тарифы</a></nav>'
+            f'<section id="model-overview" class="model-profile"><p class="eyebrow">01 / MODEL PROFILE</p>'
             f'<h2>О модели {escape(name)}</h2><p>{escape(description)}</p>'
             f'<p>Model ID: <code>{escape(slug)}</code></p><p>Endpoint: <code>{endpoint}</code></p>'
-            '<h3>Особенности и параметры API</h3>' + details_html + '</section>'
+            '<h3>Особенности и параметры API</h3>' + details_html + category_link + '</section>'
             '<section id="playground" class="model-playground"><p class="eyebrow">02 / LIVE PLAYGROUND</p>'
             + sandbox + '</section>'
             '<section id="examples" class="model-profile"><p class="eyebrow">03 / API EXAMPLES</p>'
@@ -257,10 +290,12 @@ async def model_detail(slug: str, db: DbSession, request: Request):
         )
         root = docs_href("?lang=ru&integration=1")
         content += render_model_selection([model], base_url, root, slug)
-    content += render_catalog(rows, await _catalog_fx(db, rows), directory=slug in _CATEGORIES)
+    content += '<section id="model-tariffs" aria-label="Модели и тарифы">'
+    content += render_catalog(rows, await _catalog_fx(db, rows), directory=slug in _CATEGORIES) + "</section>"
     response = page(f"{heading} — цены в рублях | Нейроныч", content, pricing=True,
                     seo_path=model_path(slug), seo_headline=heading, seo_description=description,
-                    model_page=slug not in _CATEGORIES)
+                    model_page=slug not in _CATEGORIES,
+                    motion_art=CATEGORY_ART.get(rows[0][0].modality))
     if slug not in _CATEGORIES:
         # The authenticated variant contains a session-bound CSRF token, never cache it.
         response.headers["Cache-Control"] = "private, no-store"

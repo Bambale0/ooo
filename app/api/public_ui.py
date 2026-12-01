@@ -5,6 +5,7 @@ from html import escape
 
 from fastapi.responses import HTMLResponse
 
+from app.api.motion_ui import artwork, hero_art
 from app.api.seo import seo_head
 from app.infrastructure.config import get_settings
 from app.infrastructure.urls import docs_href
@@ -26,7 +27,8 @@ def _telegram_icon() -> str:
 
 def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, landing: bool = False,
          seo_path: str | None = None, seo_description: str | None = None,
-         seo_headline: str | None = None, partners: bool = False, model_page: bool = False) -> HTMLResponse:
+         seo_headline: str | None = None, partners: bool = False, model_page: bool = False,
+         motion_art: str | None = None) -> HTMLResponse:
     ru = lang == "ru"
     bot_url = telegram_bot_url()
     bot_action = (
@@ -44,7 +46,9 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
     def t(russian, english):
         return russian if ru else english
 
-    price_url = escape(get_settings().public_api_base_url.rstrip("/") + "/price", quote=True)
+    api_origin = get_settings().public_api_base_url.rstrip("/")
+    price_url = escape(api_origin + "/price", quote=True)
+    models_url = escape(api_origin + "/models", quote=True)
     cabinet_url = escape(get_settings().public_api_base_url.rstrip("/") + "/cabinet", quote=True)
     docs_url = escape(docs_href(f"?lang={lang}", legacy_path="/guide"), quote=True)
     home_url = (escape(get_settings().public_api_base_url.rstrip("/") + "/", quote=True)
@@ -157,14 +161,17 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
             f'<small>{t("Надёжная интеграция", "Reliable integration")}</small></a>'
             '</div></section>'
         )
-    # The docs host intentionally exposes only the public reference; keep private cabinet links on site and prices.
+    # Keep the documentation host self-contained; only the configured public price link crosses origins.
+    site_navigation = landing or pricing or partners
     cabinet_nav_link = (
-        f'<a href="{cabinet_url}">{t("Личный кабинет", "Cabinet")}</a>' if landing or pricing or partners else ""
+        f'<a href="{cabinet_url}">{t("Личный кабинет", "Cabinet")}</a>' if site_navigation else ""
     )
     partner_nav_link = (
         f'<a href="/partners" {"aria-current=page" if partners else ""}>{t("Партнёрам", "Partners")}</a>'
-        if landing or pricing or partners else ""
+        if site_navigation else ""
     )
+    catalog_href = models_url if site_navigation else price_url
+    footer_docs_link = f'<a href="{docs_url}">{t("Документация", "Documentation")}</a>' if site_navigation else ""
     path = seo_path or ("/partners" if partners else "/" if landing else "/models" if pricing else "/docs")
     description = seo_description or description
     headline = escape(seo_headline) if seo_headline else headline
@@ -172,17 +179,30 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         "pricing-page model-page" if model_page else "pricing-page" if pricing
         else "reference-page editorial-home" if landing else "reference-page" if partners else "docs-page"
     )
-    eyebrow = "Партнёрская программа" if partners else t("Нейроныч для разработчиков", "Neironych for developers")
+    eyebrow = (
+        "Партнёрская программа" if partners else "КАТАЛОГ / MODEL API" if pricing else
+        t("Нейроныч для разработчиков", "Neironych for developers")
+    )
     tags = ("API", "Разработка", "Реферальные начисления") if partners else (
         t("Текст", "Text"), t("Изображения", "Images"), t("Видео", "Video"),
     )
-    hero_tags = "".join(f"<span>{tag}</span>" for tag in tags)
+    hero_tags = "" if model_page else "".join(f"<span>{tag}</span>" for tag in tags)
     # The apex docs host intentionally forwards only its legacy public assets.
     # Load the shared theme from the API origin when the reference is hosted separately.
     theme_url = "/ui/cult.css?v=1"
     if get_settings().public_docs_url and not (landing or pricing or partners):
         theme_url = get_settings().public_api_base_url.rstrip("/") + theme_url
+    motion_css = escape(theme_url.replace("cult.css", "motion.css"), quote=True)
     theme_url = escape(theme_url, quote=True)
+    motion_script = '<script src="/ui/motion.js?v=1" defer></script>' if landing or pricing or partners else ""
+    if landing:
+        visual = hero_art(ru)
+    else:
+        art = motion_art or ("mascot-portrait" if partners else "neural-infrastructure" if pricing else "")
+        image = artwork(art, lazy=False) if art else (
+            '<img src="/ui/neuronych.webp" width="473" height="1000" alt="">'
+        )
+        visual = f'<div class="hero-art motion-static-art" aria-hidden="true">{image}</div>'
     return HTMLResponse(
         f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -191,7 +211,8 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         f'{seo_head(title, description, path, lang)}'
         '<link rel="icon" href="/ui/logo-mark.svg" type="image/svg+xml">'
         '<link rel="stylesheet" href="/ui/brand.css?v=8">'
-        f'<link rel="stylesheet" href="{theme_url}"><script src="/ui/brand.js?v=3" defer></script>'
+        f'<link rel="stylesheet" href="{theme_url}"><link rel="stylesheet" href="{motion_css}">'
+        f'<script src="/ui/brand.js?v=3" defer></script>{motion_script}'
         f'</head><body class="{body_class}">'
         f'<a class="skip-link" href="#main">{t("К содержимому", "Skip to content")}</a>'
         '<header class="site-header"><div class="header-inner">'
@@ -202,7 +223,8 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         f'<a href="{home_url}" {"aria-current=page" if landing else ""}>{t("Обзор", "Overview")}</a>'
         f'<a href="{docs_url}" {"aria-current=page" if not pricing and not landing and not partners else ""}>'
         f"{t('Документация', 'Documentation')}</a>"
-        f'<a href="{price_url}" {"aria-current=page" if pricing else ""}>{t("Модели и цены", "Models & pricing")}</a>'
+        f'<a href="{catalog_href}" {"aria-current=page" if pricing else ""}>'
+        f'{t("Модели и цены", "Models & pricing")}</a>'
         f'{partner_nav_link}{cabinet_nav_link}</nav>'
         f'{bot_header}'
         f'{language}</div></header><main id="main" tabindex="-1" class="container">'
@@ -210,15 +232,16 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         f'<p class="eyebrow">{eyebrow}</p>'
         f'<h1 id="page-title">{headline}</h1><p class="hero-description">{description}</p>'
         f'<div class="hero-actions">{action}</div><div class="hero-tags">'
-        f'{hero_tags}</div></div><div class="hero-art" aria-hidden="true">'
-        '<span class="orbit orbit-one"></span><span class="orbit orbit-two"></span>'
-        '<span class="art-code">{ }</span><img src="/ui/neuronych.webp" width="473" height="1000" alt="">'
-        f'<span class="art-note">{t("Умно. Просто. По делу.", "Smart. Simple. To the point.")}</span></div></section>'
+        f'{hero_tags}</div></div>{visual}</section>'
         f'<div class="{"landing-layout" if landing or partners or model_page else "document-layout"}">{side}'
         f'<article class="document" aria-label="{escape(title, quote=True)}">'
         f"{'<div class=reference-intro>' + introduction + '</div>' if introduction else ''}"
         f"{docs_tools}{body}</article></div>"
         '</main><footer class="site-footer container"><span>Нейроныч · API</span>'
-        f'{partner_nav_link}<a href="#main">{t("Наверх", "Back to top")} ↑</a></footer>'
+        f'<nav aria-label="{t("Разделы сайта", "Site links")}">'
+        f'<a href="{catalog_href}">{t("Каталог", "Catalog")}</a>'
+        f'{footer_docs_link}'
+        f'{partner_nav_link}{cabinet_nav_link}</nav>'
+        f'<a href="#main">{t("Наверх", "Back to top")} ↑</a></footer>'
         '<p class="toast" role="status" aria-live="polite" aria-atomic="true"></p></body></html>'
     )

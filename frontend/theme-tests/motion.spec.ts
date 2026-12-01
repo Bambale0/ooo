@@ -1,0 +1,89 @@
+import { test, expect, type Page } from "@playwright/test";
+
+test.use({ reducedMotion: "no-preference", viewport: { width: 1440, height: 900 } });
+
+async function openHome(page: Page, blocked: string[] = []) {
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (url.origin === "http://127.0.0.1:4174" && !blocked.includes(url.pathname)) return route.continue();
+    return route.abort();
+  });
+  const response = await page.goto("/home.html");
+  expect(response?.status()).toBe(200);
+}
+async function scrollScene(page: Page, progress: number) {
+  await page.evaluate(progress => {
+    const section = document.querySelector<HTMLElement>(".motion-scroll")!;
+    const stage = document.querySelector<HTMLElement>(".motion-stage")!;
+    const top = parseFloat(getComputedStyle(stage).top) || 0;
+    const start = scrollY + section.getBoundingClientRect().top - top;
+    scrollTo(0, start + progress * (section.offsetHeight - stage.offsetHeight));
+  }, progress);
+}
+const currentTime = (page: Page) => page.locator("#motion-transform").evaluate(el => (el as HTMLVideoElement).currentTime);
+
+test("real intro plays; transform is scrubbed in both directions; motion can be paused", async ({ page }) => {
+  await openHome(page);
+  await expect(page.locator("html")).toHaveClass(/motion-enabled/);
+  const hero = page.locator("#motion-hero");
+  await expect.poll(() => hero.evaluate(el => (el as HTMLVideoElement).currentTime), { timeout: 15000 }).toBeGreaterThan(.1);
+  await expect(hero).toHaveJSProperty("muted", true);
+  const height = await page.locator(".motion-scroll").evaluate(el => (el as HTMLElement).offsetHeight);
+  await page.locator("#motion-play").click();
+  await expect(page.locator("#motion-play")).toHaveAttribute("aria-pressed", "false");
+  await expect(hero).toHaveJSProperty("paused", true);
+  expect(await page.locator(".motion-scroll").evaluate(el => (el as HTMLElement).offsetHeight)).toBe(height);
+  await page.locator("#motion-play").click();
+  await scrollScene(page, .25);
+  await expect.poll(() => currentTime(page), { timeout: 15000 }).toBeGreaterThan(1.5);
+  await scrollScene(page, .8);
+  await expect.poll(() => currentTime(page), { timeout: 15000 }).toBeGreaterThan(6);
+  await scrollScene(page, .15);
+  await expect.poll(() => currentTime(page), { timeout: 15000 }).toBeLessThan(3);
+  const stage = page.locator(".motion-stage");
+  const box = await stage.boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await expect.poll(() => page.locator(".motion-halftone").evaluate(el => {
+    const canvas = el as HTMLCanvasElement;
+    const ctx = canvas.getContext("2d");
+    if (!ctx || !canvas.width || !canvas.height) return false;
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    for (let i = 3; i < data.length; i += 4) if (data[i] > 0) return true;
+    return false;
+  })).toBe(true);
+});
+
+test("reduced motion is static and never requests the video files", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const requests: string[] = [];
+  page.on("request", r => { if (r.url().endsWith(".mp4")) requests.push(r.url()); });
+  await openHome(page);
+  await expect(page.locator("#motion-play")).toBeHidden();
+  await expect(page.locator("#motion-hero")).not.toHaveAttribute("src", /.+/);
+  await page.locator(".motion-chrome").scrollIntoViewIfNeeded();
+  await expect(page.locator("#motion-chrome")).not.toHaveAttribute("src", /.+/);
+  await expect(page.locator("#motion-transform")).not.toHaveAttribute("src", /.+/);
+  expect(requests).toEqual([]);
+  await expect(page.locator(".hero-actions").getByRole("link", { name: "Каталог моделей" })).toHaveAttribute("href", "/models");
+});
+
+test("mobile uses the portrait and poster without downloading desktop videos", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openHome(page);
+  await expect(page.locator("#motion-play")).toBeHidden();
+  await expect(page.locator("#motion-hero")).not.toHaveAttribute("src", /.+/);
+  await expect(page.locator(".motion-mobile-art img")).toBeVisible();
+  expect(await page.locator(".motion-mobile-art img").evaluate(el => (el as HTMLImageElement).currentSrc)).toContain("motion-mascot-portrait.webp");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("failed video keeps a usable poster, heading and catalog link", async ({ page }) => {
+  await openHome(page, ["/ui/motion-hero.mp4", "/ui/motion-transform.mp4"]);
+  await expect(page.locator("#motion-hero")).not.toHaveClass(/is-playing/);
+  await expect(page.locator(".motion-mobile-art img")).toBeVisible();
+  await page.locator(".motion-scroll").scrollIntoViewIfNeeded();
+  await expect(page.locator(".motion-scroll")).toHaveClass(/is-fallback/, { timeout: 15000 });
+  await expect(page.locator(".motion-stage-copy h2")).toBeVisible();
+  await expect(page.locator(".motion-stage-copy a")).toHaveAttribute("href", "#possibilities");
+});

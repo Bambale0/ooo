@@ -96,7 +96,9 @@ async def test_partner_program_is_public_indexable_and_linked(client):
     assert rate_percent(API_TOPUP_RATE) in response.text
     assert rate_percent(DEVELOPMENT_ORDER_RATE) in response.text
     assert "/cabinet?section=referrals" in response.text
-    assert 'src="/ui/neuronych.webp"' in response.text
+    assert 'src="/ui/motion-mascot-portrait.webp"' in response.text
+    portrait = await client.get("/ui/motion-mascot-portrait.webp")
+    assert portrait.status_code == 200 and portrait.headers["content-type"].startswith("image/webp")
     assert 'href="/partners"' in (await client.get("/")).text
     assert 'href="/partners"' in (await client.get("/prices")).text
     assert 'href="/partners"' not in (await client.get("/docs")).text
