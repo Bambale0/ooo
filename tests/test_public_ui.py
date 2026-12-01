@@ -103,3 +103,46 @@ async def test_separate_docs_origin_uses_api_theme(client, monkeypatch):
     assert docs.status_code == 200
     assert 'href="https://api.example.test/ui/cult.css?v=1"' in docs.text
     assert (await client.get("/ui/cult.css")).status_code == 200
+
+
+MOTION_MEDIA = [
+    "motion-hero.mp4", "motion-transform.mp4", "motion-chrome.mp4",
+    "motion-hero-poster.webp", "motion-transform-poster.webp", "motion-chrome-poster.webp",
+    "motion-ai-image-generation.webp", "motion-video-generation.webp", "motion-llm-text-models.webp",
+    "motion-audio-speech.webp", "motion-code-api.webp", "motion-multimodal-tools.webp",
+    "motion-neural-infrastructure.webp", "motion-mascot-portrait.webp",
+]
+
+
+async def test_cinematic_home_has_real_media_and_controls(client):
+    root = await client.get("/")
+    assert root.status_code == 200
+    assert 'id="motion-hero"' in root.text
+    assert 'data-src="/ui/motion-hero.mp4"' in root.text
+    assert 'id="motion-transform"' in root.text
+    assert 'data-src="/ui/motion-transform.mp4"' in root.text
+    assert 'data-src="/ui/motion-chrome.mp4"' in root.text
+    assert 'id="motion-play"' in root.text
+    assert 'class="motion-halftone"' in root.text
+    assert 'href="/models/image"' in root.text
+    assert 'href="/models/video"' in root.text
+    assert 'href="/models/text"' in root.text
+    assert 'href="/models/audio"' not in root.text
+
+
+@pytest.mark.parametrize("asset", MOTION_MEDIA)
+async def test_release_contains_every_approved_motion_asset(client, asset):
+    response = await client.get(f"/ui/{asset}")
+    assert response.status_code == 200, asset
+    expected = "video/mp4" if asset.endswith(".mp4") else "image/webp"
+    assert response.headers["content-type"].startswith(expected)
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert len(response.content) > 1024
+
+
+async def test_video_can_be_scrubbed_using_http_range(client):
+    response = await client.get("/ui/motion-transform.mp4", headers={"Range": "bytes=0-127"})
+    assert response.status_code == 206
+    assert response.headers["content-range"].startswith("bytes 0-127/")
+    assert len(response.content) == 128
+    assert "bytes" in response.headers["accept-ranges"]
