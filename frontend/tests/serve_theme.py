@@ -5,7 +5,6 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-
 FRONTEND = Path(__file__).resolve().parents[1]
 FIXTURES = Path(os.environ["CULT_FIXTURES_DIR"]).resolve()
 STATIC = FRONTEND.parent / "app" / "api" / "static"
