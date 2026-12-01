@@ -43,6 +43,8 @@ async def test_public_entry_links_ctas_to_the_configured_telegram_bot(client, mo
         ("brand.css", "text/css"),
         ("cult.css", "text/css"),
         ("brand.js", "text/javascript"),
+        ("motion.css", "text/css"),
+        ("motion.js", "text/javascript"),
         ("logo-mark.svg", "image/svg+xml"),
         ("neuronych.webp", "image/webp"),
     ],
