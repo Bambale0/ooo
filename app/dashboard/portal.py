@@ -10,7 +10,7 @@ import io
 import secrets
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, Form, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -224,6 +224,13 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
             return await model_download(rows, slug, base_url, output)
         if slug and not any(row.slug == slug for row in rows):
             raise HTTPException(404, "model_not_available")
+        from app.dashboard.react_ui import available
+
+        if available() and request.query_params.get("ui") != "classic":
+            target = "/cabinet-ui/" + ("?" + urlencode({"model": slug}) if slug else "")
+            from app.dashboard.web import _HEADERS
+
+            return RedirectResponse(target, status_code=303, headers=_HEADERS)
         body = '<section class="surface">' + render_model_selection(
             rows, base_url, "/cabinet?section=integration", slug,
         ) + "</section>"
