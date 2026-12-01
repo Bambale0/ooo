@@ -14,9 +14,15 @@ def marketing_page(lang: str):
 
     docs = escape(docs_href(f"?lang={lang}", legacy_path="/guide"), quote=True)
     body = (
-        '<section class="marketing-section editorial-capabilities" aria-labelledby="possibilities">'
+        '<section id="possibilities" class="motion-chapter-links" aria-label="Model categories">'
+        f'<a href="/models/text"><span>01 / TEXT</span><strong>{t("Текст", "Text")}</strong> ↗</a>'
+        f'<a href="/models/image"><span>02 / IMAGE</span><strong>{t("Изображения", "Images")}</strong> ↗</a>'
+        f'<a href="/models/video"><span>03 / VIDEO</span><strong>{t("Видео", "Video")}</strong> ↗</a>'
+        '</section>'
+    ) + transform_scene(lang == "ru") + (
+        '<section class="marketing-section editorial-capabilities" aria-labelledby="capabilities-title">'
         f'<p class="eyebrow">{t("Возможности", "Capabilities")}</p>'
-        f'<h2 id="possibilities">{t("Выберите инструмент.", "Choose your tool.")}</h2>'
+        f'<h2 id="capabilities-title">{t("Выберите инструмент.", "Choose your tool.")}</h2>'
         f"<p>{t('Выберите задачу и сравните доступные модели, параметры и тарифы.',
                  'Choose a task and compare available models, parameters and prices.')}</p>"
         '<div class="capability-index">'
@@ -61,7 +67,7 @@ def marketing_page(lang: str):
             f'<a class="capability-link" href="/models/{"image" if anchor == "images" else anchor}">'
             f'{t("Выбрать модель", "Explore models")} <span aria-hidden="true">↗</span></a></div>'
         )
-    body += '</div></section>' + transform_scene(lang == "ru") + chrome_scene(lang == "ru")
+    body += '</div></section>' + chrome_scene(lang == "ru")
     body += '<section class="integration-section" aria-labelledby="first-request"><div>'
     body += (
         f'<p class="eyebrow">{t("Для разработчиков", "For developers")}</p>'
