@@ -265,6 +265,7 @@ async def integration_data(request: Request, db: DbSession) -> JSONResponse:
         model = {
             "id": doc.slug, "name": doc.name, "endpoint": doc.endpoint, "category": doc.category,
             "details": list(doc.details), "agentInstructions": agent_instructions(doc),
+            "public": selected.status == "production",
             "examples": [{"method": f"POST /v1/{protocol}", "body": body} for protocol, body in doc.examples],
         }
     return JSONResponse({
