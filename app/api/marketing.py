@@ -13,11 +13,11 @@ def marketing_page(lang: str):
         return ru if lang == "ru" else en
 
     docs = escape(docs_href(f"?lang={lang}", legacy_path="/guide"), quote=True)
-    body = transform_scene(lang == "ru") + (
+    body = (
         '<section class="marketing-section editorial-capabilities" aria-labelledby="possibilities">'
         f'<p class="eyebrow">{t("Возможности", "Capabilities")}</p>'
         f'<h2 id="possibilities">{t("Выберите инструмент.", "Choose your tool.")}</h2>'
-        f"<p>{t('Генерация для приложений, ботов и команд.', 'Generation for apps, bots and workflows.')}</p>"
+        f"<p>{t('Выберите задачу и сравните доступные модели, параметры и тарифы.', 'Choose a task and compare available models, parameters and prices.')}</p>"
         '<div class="capability-index">'
     )
     for number, title, description, anchor, endpoint in (
@@ -58,9 +58,9 @@ def marketing_page(lang: str):
             f'<figure class="motion-visual">{visual}</figure>'
             f'<div class="motion-capability-copy"><h3>{title}</h3><p>{description}</p><code>{endpoint}</code></div>'
             f'<a class="capability-link" href="/models/{"image" if anchor == "images" else anchor}">'
-            f'{t("Модели", "Models")} <span aria-hidden="true">↗</span></a></div>'
+            f'{t("Выбрать модель", "Explore models")} <span aria-hidden="true">↗</span></a></div>'
         )
-    body += '</div></section>' + chrome_scene(lang == "ru")
+    body += '</div></section>' + transform_scene(lang == "ru") + chrome_scene(lang == "ru")
     body += '<section class="integration-section" aria-labelledby="first-request"><div>'
     body += (
         f'<p class="eyebrow">{t("Для разработчиков", "For developers")}</p>'
@@ -129,6 +129,72 @@ def marketing_page(lang: str):
         }</p></div>"
         f'<a class="button primary" href="/price">{t("Посмотреть цены", "View prices")} ↗</a></section>'
     )
+
+    body += (
+        '<section class="marketing-section motion-use-cases" aria-labelledby="use-cases">'
+        f'<p class="eyebrow">{t("Практика", "Use cases")}</p>'
+        f'<h2 id="use-cases">{t("Что можно создать", "What you can build")}</h2>'
+        '<div class="motion-use-grid">'
+    )
+    for title, description, url, link in (
+        (
+            t("Свой AI-сервис", "Your own AI service"),
+            t("Добавьте генерацию в веб-приложение или Telegram-бота. Вы определяете интерфейс и логику.",
+              "Add generation to a web app or Telegram bot. You control its interface and logic."),
+            "/models", t("Каталог моделей", "Model catalog"),
+        ),
+        (
+            t("Контент для бизнеса", "Content workflows"),
+            t("Создавайте изображения для карточек товаров, сценарии и видеоролики. "
+              "Поддержка референсов зависит от модели.",
+              "Create product imagery, scripts and videos. Reference support depends on the model."),
+            "/models/image", t("Модели изображений", "Image models"),
+        ),
+        (
+            t("Автоматизация и интеграции", "Automation and integrations"),
+            t("Подключите языковые модели к своим процессам и обрабатывайте результаты на сервере.",
+              "Connect language models to your workflows and process results on your server."),
+            docs + "#connect", t("Быстрый старт", "Quickstart"),
+        ),
+    ):
+        body += (
+            f'<article><h3>{title}</h3><p>{description}</p>'
+            f'<a href="{url}">{link} ↗</a></article>'
+        )
+    body += (
+        '</div></section><section class="marketing-section motion-faq" aria-labelledby="home-faq">'
+        f'<p class="eyebrow">FAQ</p><h2 id="home-faq">{t("Перед подключением", "Before you connect")}</h2>'
+    )
+    for question, answer in (
+        (
+            t("Нужен ли ключ для первого запроса?", "Do I need a key for the first request?"),
+            t("Список моделей можно запросить без ключа. Для платной генерации нужен API-ключ и доступный баланс.",
+              "The model list is public. Paid generation requires an API key and available balance."),
+        ),
+        (
+            t("Как узнать стоимость?", "How do I find the cost?"),
+            t("Откройте каталог: цена указана для конкретной конфигурации и единицы расчёта. "
+              "Проверьте параметры и стоимость в песочнице перед генерацией.",
+              "Check the catalog for the configuration and billing unit. "
+              "Review parameters and cost in the playground before generating."),
+        ),
+        (
+            t("Все ли модели поддерживают одинаковые параметры?", "Do all models support the same parameters?"),
+            t("Нет. Разрешение, длительность и поддержка входных файлов зависят от модели. "
+              "Откройте страницу выбранной модели и её API-примеры.",
+              "No. Resolution, duration and input file support vary by model. "
+              "Open its model page and API examples."),
+        ),
+        (
+            t("Можно ли подключить API через ИИ-агента?", "Can an AI agent help with integration?"),
+            t("Да. В документации и разделе интеграции доступны инструкции для ИИ-агента и примеры запросов. "
+              "API-ключ храните на своём сервере.",
+              "The reference and integration sections provide agent instructions and request examples. "
+              "Keep your API key on your own server."),
+        ),
+    ):
+        body += f"<details><summary>{question}</summary><p>{answer}</p></details>"
+    body += '</section>'
     return page(
         t("API нейросетей — генерация видео, изображений и текста | Нейроныч",
           "AI API for video, images and text | Neironych"),
