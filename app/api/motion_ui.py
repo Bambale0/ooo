@@ -44,6 +44,7 @@ def hero_art(ru: bool) -> str:
         '</picture>'
         '<video id="motion-hero" data-src="/ui/motion-hero.mp4" poster="/ui/motion-hero-poster.webp" '
         'preload="none" muted playsinline disablepictureinpicture tabindex="-1"></video>'
+        '<canvas class="motion-pixel-field" aria-hidden="true"></canvas>'
         '</div><div class="motion-controls">'
         f'<button type="button" id="motion-play" data-motion-toggle aria-pressed="true" hidden>{play}</button>'
         f'<button type="button" id="motion-replay" hidden>{replay}</button></div>'
