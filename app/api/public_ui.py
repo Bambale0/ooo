@@ -223,7 +223,8 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         f'<a href="{home_url}" {"aria-current=page" if landing else ""}>{t("Обзор", "Overview")}</a>'
         f'<a href="{docs_url}" {"aria-current=page" if not pricing and not landing and not partners else ""}>'
         f"{t('Документация', 'Documentation')}</a>"
-        f'<a href="{catalog_href}" {"aria-current=page" if pricing else ""}>{t("Модели и цены", "Models & pricing")}</a>'
+        f'<a href="{catalog_href}" {"aria-current=page" if pricing else ""}>'
+        f'{t("Модели и цены", "Models & pricing")}</a>'
         f'{partner_nav_link}{cabinet_nav_link}</nav>'
         f'{bot_header}'
         f'{language}</div></header><main id="main" tabindex="-1" class="container">'
