@@ -8,6 +8,7 @@
   const selectedModel = root.dataset.model || '';
   const operationKey = selectedModel ? `playground-operation:${selectedModel}` : 'playground-operation';
   const resultKey = selectedModel ? `playground-result:${selectedModel}` : 'playground-result';
+  let revision = 0, pendingUploads = 0, references = new Map();
   let models = [], quote = null, sent = null, timer = null;
   // Only opaque operation IDs survive reload; prompts and responses are never stored.
   const storage = {
@@ -23,10 +24,11 @@
     const node = document.createElement('option'); node.value = value; node.textContent = text; return node;
   };
   async function api(path, payload) {
+    const file = payload instanceof File;
     const response = await fetch(`/cabinet/playground/${path}`, {
       credentials: 'same-origin', cache: 'no-store',
-      ...(payload ? {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf},
-        body: JSON.stringify(payload)} : {})
+      ...(payload ? {method: 'POST', headers: {'Content-Type': file ? 'application/octet-stream' : 'application/json', 'X-CSRF-Token': csrf},
+        body: file ? payload : JSON.stringify(payload)} : {})
     });
     const data = await response.json();
     if (!response.ok) {
@@ -37,38 +39,143 @@
     }
     return {data, requestId: response.headers.get('X-Request-Id')};
   }
-  function field(name, label, values, value, type = 'text') {
+
+  function field(name, label, values, value, bounds) {
     const wrapper = document.createElement('label'); wrapper.textContent = label;
     const input = document.createElement(values ? 'select' : 'input');
     input.dataset.parameter = name;
-    if (values) values.forEach(v => input.append(option(v, v)));
-    else input.type = type;
+    if (values) values.forEach(v => input.append(option(v, v || 'По умолчанию')));
+    else if (bounds) {
+      input.type = 'number';
+      input.min = bounds.min ?? 1;
+      input.max = bounds.max;
+    }
     input.value = value; wrapper.append(input); el('fields').append(wrapper);
   }
+
+  const definitions = {
+    images: ['Изображения', 'image', '.png,.jpg,.jpeg,.webp'],
+    reference_images: ['Изображения', 'image', '.png,.jpg,.jpeg,.webp'],
+    reference_videos: ['Видео', 'video', '.mp4'],
+    reference_audios: ['Аудио', 'audio', '.mp3,.wav'],
+    start_image: ['Начальный кадр', 'image', '.png,.jpg,.jpeg,.webp'],
+    end_image: ['Конечный кадр', 'image', '.png,.jpg,.jpeg,.webp']
+  };
+
+  function updateReferenceControls(controls) {
+    const has = key => Boolean(references.get(key)?.length);
+    const frames = has('start_image');
+    const refs = ['reference_images', 'reference_videos', 'reference_audios'].some(has);
+    const ratio = el('fields').querySelector('[data-parameter=aspect_ratio]');
+    if (controls.frame_aspect_ratios && ratio) {
+      const current = ratio.value;
+      const values = frames ? controls.frame_aspect_ratios :
+        refs ? controls.reference_aspect_ratios : controls.aspect_ratios;
+      ratio.replaceChildren(...['', ...values].map(v => option(v, v || 'По умолчанию')));
+      ratio.value = values.includes(current) ? current : '';
+    }
+    for (const group of el('references').children) {
+      const key = group.dataset.reference;
+      const entries = references.get(key) || [];
+      const conflicting = key === 'end_image' ? !frames :
+        key === 'start_image' ? refs : key.startsWith('reference_') && frames;
+      group.hidden = conflicting;
+      const full = entries.length >= controls.references[key] ||
+        (key.startsWith('reference_') && [...references].filter(([k]) => k.startsWith('reference_'))
+          .reduce((sum, [, items]) => sum + items.length, 0) >= controls.reference_total);
+      group.querySelectorAll('input, button[data-add]').forEach(node => {
+        node.disabled = full || Boolean(pendingUploads) || Boolean(sent);
+      });
+    }
+  }
+
+  function referenceGroup(key, limit, controls) {
+    const [label, kind, accept] = definitions[key];
+    const group = document.createElement('fieldset');
+    group.dataset.reference = key;
+    const title = document.createElement('legend'); title.textContent = label + ' · до ' + limit;
+    const list = document.createElement('ul');
+    const linkLabel = document.createElement('label'); linkLabel.textContent = 'HTTPS-ссылка';
+    const link = document.createElement('input'); link.type = 'url'; link.maxLength = 8192; linkLabel.append(link);
+    const add = document.createElement('button'); add.type = 'button'; add.dataset.add = '';
+    add.textContent = 'Добавить ссылку';
+    const fileLabel = document.createElement('label'); fileLabel.textContent = 'Загрузить файл (до 10 МБ)';
+    const file = document.createElement('input'); file.type = 'file'; file.accept = accept; fileLabel.append(file);
+    const entries = [];
+    references.set(key, entries);
+    function changed() {
+      list.replaceChildren(...entries.map(entry => {
+        const row = document.createElement('li');
+        row.textContent = entry.label + ' ';
+        const remove = document.createElement('button');
+        remove.type = 'button'; remove.textContent = 'Удалить';
+        remove.onclick = () => {
+          if (sent || pendingUploads) return;
+          entries.splice(entries.indexOf(entry), 1);
+          if (key === 'start_image') {
+            references.get('end_image')?.splice(0);
+            el('references').querySelector('[data-reference=end_image] ul')?.replaceChildren();
+          }
+          changed();
+        };
+        row.append(remove); return row;
+      }));
+      updateReferenceControls(controls); invalidate(); display();
+    }
+    add.onclick = () => {
+      try {
+        const url = new URL(link.value.trim());
+        if (url.protocol !== 'https:' || url.username || url.password || url.hash) throw new Error();
+        entries.push({url: url.href, label: url.hostname + url.pathname});
+        link.value = ''; changed();
+      } catch (_) { status('Введите корректную HTTPS-ссылку на файл.'); }
+    };
+    file.onchange = async () => {
+      const selected = file.files[0];
+      if (!selected) return;
+      file.value = '';
+      if (selected.size > 10 * 1024 * 1024) { status('Файл превышает 10 МБ.'); return; }
+      pendingUploads++; invalidate(); updateReferenceControls(controls);
+      status('Загружаем референс…');
+      try {
+        const {data} = await api('uploads', selected);
+        if (!data.content_type.startsWith(kind + '/')) throw new Error('формат не подходит для этого поля');
+        if (group.isConnected) {
+          entries.push({url: data.url, label: selected.name, uploaded: true});
+          changed(); status('Референс загружен.');
+        }
+      } catch (error) { status('Загрузка не удалась: ' + error.message); }
+      finally {
+        pendingUploads--;
+        const model = models.find(m => m.id === el('model').value);
+        if (model) updateReferenceControls(model.controls);
+      }
+    };
+    group.append(title, linkLabel, add, fileLabel, list); el('references').append(group);
+  }
+
   function parameters() {
     const model = models.find(m => m.id === el('model').value);
-    el('fields').replaceChildren();
+    el('fields').replaceChildren(); el('references').replaceChildren(); references = new Map();
     if (!model) return;
+    const controls = model.controls;
+    const protocol = el('protocol').value;
     if (model.category === 'chat') {
-      const name = el('protocol').value === 'responses' ? 'max_output_tokens' : 'max_tokens';
-      field(name, 'Максимум токенов ответа', null, '1024', 'number');
+      const name = protocol === 'responses' ? 'max_output_tokens' : 'max_tokens';
+      field(name, 'Максимум токенов ответа', null, Math.min(1024, controls.max_tokens), {max: controls.max_tokens});
     } else {
-      const image = model.image;
-      if (model.resolutions.length && (!image.request_fields || image.request_fields.includes('resolution'))) {
-        field('resolution', 'Разрешение', model.resolutions,
-          image.default_resolution || model.resolutions[0]);
+      if (controls.resolutions) field('resolution', 'Разрешение', controls.resolutions, controls.default_resolution);
+      if (controls.duration) field('duration', 'Длительность, сек.', null, 5, controls.duration);
+      if (controls.n) field('n', 'Количество изображений', null, 1, controls.n);
+      if (controls.aspect_ratios) field('aspect_ratio', 'Соотношение сторон', ['', ...controls.aspect_ratios],
+        controls.default_aspect_ratio || '');
+      if (controls.frame === 'size') field('size', 'Размер (auto или ширина×высота через x)', null, 'auto');
+      if (controls.quality) field('quality', 'Качество', controls.quality, controls.default_quality);
+      if (controls.response_formats) field('response_format', 'Формат ответа', controls.response_formats, 'b64_json');
+      if (protocol !== 'images/generations') {
+        for (const [key, limit] of Object.entries(controls.references)) referenceGroup(key, limit, controls);
+        updateReferenceControls(controls);
       }
-      if (model.category === 'video') {
-        field('duration', 'Длительность результата, сек.', null, '5', 'number');
-        field('aspect_ratio', 'Соотношение сторон (необязательно)', null, '');
-      }
-      if (model.category === 'image') field('n', 'Количество изображений', null, '1', 'number');
-      if (image.aspect_ratios) field('aspect_ratio', 'Соотношение сторон', image.aspect_ratios,
-        image.default_aspect_ratio || image.aspect_ratios[0]);
-      if (image.frame === 'size') field('size', 'Размер (auto или ширина×высота через x)', null, 'auto');
-      if (image.quality) field('quality', 'Качество', image.quality, image.default_quality || image.quality[0]);
-      if (image.response_formats) field('response_format', 'Формат ответа', image.response_formats,
-        image.response_formats[0]);
     }
     invalidate(); display();
   }
@@ -87,9 +194,15 @@
     el('fields').querySelectorAll('[data-parameter]').forEach(input => {
       if (input.value !== '') body[input.dataset.parameter] = input.type === 'number' ? Number(input.value) : input.value;
     });
-    const extra = JSON.parse(el('extra').value);
-    if (!extra || Array.isArray(extra) || typeof extra !== 'object') throw new Error('Нужен JSON-объект параметров.');
-    body = {...body, ...extra, model: el('model').value, stream: false};
+
+    for (const [key, entries] of references) {
+      if (!entries.length) continue;
+      if (key === 'images') body.images = entries.map(({url}) => ({image_url: url}));
+      else if (key === 'start_image' || key === 'end_image') body[key] = {url: entries[0].url};
+      else body[key] = entries.map(({url}) => ({url}));
+    }
+    body.model = el('model').value;
+    body.stream = false;
     // Some image contracts reject controls outside their allowlist.
     if (!['responses', 'messages', 'chat/completions'].includes(protocol)) delete body.stream;
     return {protocol, api_key_id: el('key').value, body, idempotency_key: idem};
@@ -97,24 +210,35 @@
   function display() {
     try {
       const value = sent || payload();
-      el('request').textContent = json(value.body);
+
+      const safe = JSON.parse(JSON.stringify(value.body), (_, v) =>
+        typeof v === 'string' && v.includes('/media/playground/') ? '<временный файл>' : v);
+      el('request').textContent = json(safe);
+      if ([...references.values()].flat().some(entry => entry.uploaded)) {
+        el('curl').textContent = 'Для curl замените загруженный референс собственной HTTPS-ссылкой.';
+        return;
+      }
       // Shell single-quote escaping preserves arbitrary prompt text, including $() and backticks.
       const quoted = "'" + JSON.stringify(value.body).replace(/'/g, "'\\''") + "'";
       el('curl').textContent = `curl '${location.origin}/v1/${value.protocol}' \\\n  -H "Authorization: Bearer $NEIRONYCH_API_KEY" \\\n  -H 'Content-Type: application/json' \\\n  -H 'Idempotency-Key: playground:${idem}' \\\n  --data-raw ${quoted}`;
-    } catch (_) { el('request').textContent = 'Проверьте JSON дополнительных параметров.'; }
+    } catch (_) { el('request').textContent = 'Проверьте параметры запроса.'; }
   }
   function invalidate() {
-    quote = null; el('run').disabled = true;
+    revision++; quote = null; el('run').disabled = true;
     el('estimate').textContent = 'Рассчитайте стоимость перед отправкой.';
   }
   function freeze(value) {
     el('form').querySelectorAll('input, select, textarea').forEach(node => { node.disabled = value; });
   }
   async function calculate() {
+    if (pendingUploads || !el('form').reportValidity()) return;
+    const currentRevision = revision;
     el('quote').disabled = true; el('run').disabled = true;
     try {
       const value = sent || payload();
-      quote = (await api('quote', value)).data;
+      const calculated = (await api('quote', value)).data;
+      if (currentRevision !== revision || pendingUploads) return;
+      quote = calculated;
       el('estimate').textContent = `Оценка: ${quote.estimate_rub} ₽. ${quote.notice} ` +
         'Для текста и видео это предварительный резервный расчёт, а не фиксированная цена.';
       el('run').disabled = false; status('Стоимость рассчитана. Подтвердите платный запрос кнопкой отправки.');
@@ -181,7 +305,7 @@
   el('quote').addEventListener('click', calculate);
   el('new').addEventListener('click', () => {
     sent = null; idem = crypto.randomUUID(); storage.set(operationKey, idem);
-    storage.remove(resultKey); clearTimeout(timer); freeze(false); invalidate(); display();
+    storage.remove(resultKey); clearTimeout(timer); freeze(false); parameters(); el('quote').disabled = false;
     el('preview').replaceChildren(); el('response').textContent = '';
     el('result-status').textContent = 'Запрос ещё не отправлен.';
     if (!selectedModel) history.replaceState(null, '', '/cabinet?section=playground');

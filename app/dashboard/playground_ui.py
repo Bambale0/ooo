@@ -17,7 +17,7 @@ def playground_view(csrf: str, *, model: str = "", embedded: bool = False) -> st
     return f'''
 <meta name="playground-csrf" content="{escape(csrf, quote=True)}">
 <link rel="stylesheet" href="/ui/playground.css?v=2">
-<script src="/ui/playground.js?v=2" defer></script>
+<script src="/ui/playground.js?v=3" defer></script>
 <div class="page-heading"><div><p class="eyebrow">РАЗРАБОТЧИКАМ</p><{heading}>Песочница API</{heading}>
 <p class="page-description">Реальные запросы с текущего баланса. Стоимость списывается по фактическому usage API.</p>
 </div><a class="button button-secondary" href="/cabinet?section=logs">История и расходы →</a></div>
@@ -30,9 +30,7 @@ def playground_view(csrf: str, *, model: str = "", embedded: bool = False) -> st
 <label>Метод API<select id="pg-protocol" required></select></label>
 <label>Задание<textarea id="pg-prompt" rows="4" required placeholder="Опишите задачу"></textarea></label>
 <div id="pg-fields"></div>
-<label>Дополнительные параметры JSON<textarea id="pg-extra" rows="5" spellcheck="false">{{}}</textarea></label>
-<p class="hint">JSON дополняет параметры и позволяет передать референсы, tools и другие поля контракта.
-Проверка выполняется действующим API. Аудио появится при наличии поддерживаемого контракта.</p>
+<div id="pg-references"></div>
 <p id="pg-estimate" aria-live="polite">Сначала рассчитайте стоимость.</p>
 <div class="pg-actions">
 <button type="button" id="pg-quote" class="button button-secondary">Рассчитать стоимость</button>

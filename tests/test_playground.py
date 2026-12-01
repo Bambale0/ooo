@@ -292,3 +292,68 @@ async def test_quote_cannot_be_forged_with_browser_visible_csrf(browser, db_sess
     assert (await browser.post('/cabinet/playground/run', json=payload, headers=headers)).status_code == 409
     assert await db_session.scalar(select(func.count()).select_from(Generation)) == 0
     await upstream.aclose()
+
+async def test_playground_upload_lifecycle_and_tenant_isolation(browser, db_session, monkeypatch):
+    from datetime import timedelta
+    from urllib.parse import urlsplit
+
+    import pytest
+    from fastapi import HTTPException
+
+    from app.infrastructure.config import get_settings
+    from app.infrastructure.retry import utc_now
+    from app.media.models import PlaygroundUpload
+    from app.media.playground_inputs import check_inputs, cleanup_once
+
+    partner, headers, _, upstream = await context(browser, db_session, monkeypatch)
+    partner_id = partner.id
+    monkeypatch.setattr(get_settings(), 'public_api_base_url', 'https://localhost:8000')
+    headers['Origin'] = 'https://localhost:8000'
+    upload_path = '/cabinet/playground/uploads'
+    data = b'\x89PNG\r\n\x1a\nplayground-test'
+    assert (await browser.post(upload_path, content=data)).status_code == 403
+    assert (await browser.post(upload_path, content=b'<svg/>', headers=headers)).status_code == 415
+    response = await browser.post(upload_path, content=data, headers=headers)
+    assert response.status_code == 200
+    url = response.json()['url']
+    path = urlsplit(url).path
+    downloaded = await browser.get(path)
+    assert downloaded.status_code == 200
+    assert downloaded.content == data
+    assert downloaded.headers['content-type'] == 'image/png'
+    assert 'no-store' in downloaded.headers['cache-control']
+    assert (await browser.get(path.rsplit('/', 1)[0] + '/' + '0' * 64)).status_code == 404
+
+    body = {'images': [{'image_url': url}]}
+    with pytest.raises(HTTPException) as exc:
+        await check_inputs(db_session, 'other-tenant', body, retain=True)
+    assert exc.value.status_code == 422
+    asset = await db_session.scalar(select(PlaygroundUpload))
+    await check_inputs(db_session, partner_id, body, retain=True)
+    assert asset.expires_at > utc_now() + timedelta(hours=1)
+    assert await cleanup_once(db_session) == 0
+    asset.expires_at = utc_now() - timedelta(seconds=1)
+    await db_session.commit()
+    assert (await browser.get(path)).status_code == 404
+    assert await cleanup_once(db_session) == 1
+    assert await cleanup_once(db_session) == 0
+    await upstream.aclose()
+
+
+def test_playground_controls_preserve_native_model_limits():
+    from app.contracts.registry import validate_request
+    from app.dashboard.playground_controls import playground_controls
+
+    image = playground_controls('gpt-image-2.6-flare')
+    assert image['frame'] == 'size'
+    assert 'resolutions' not in image
+    assert image['references']['images'] > 0
+    body = {'model': 'gpt-image-2.6-flare', 'prompt': 'test', 'n': image['n']['max'], 'size': 'auto'}
+    assert validate_request('images/generations', body) == body
+
+    video = playground_controls('kling-4.0')
+    assert 'reference_audios' not in video['references']
+    assert 'end_image' not in video['references']
+    body = {'model': 'kling-4.0', 'prompt': 'test', 'duration': video['duration']['min'],
+            'resolution': video['default_resolution'], 'aspect_ratio': video['aspect_ratios'][0]}
+    assert validate_request('videos/generations', body) == body

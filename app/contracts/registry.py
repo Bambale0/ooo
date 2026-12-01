@@ -58,6 +58,22 @@ def integer(value: Any, name: str, minimum: int, maximum: int) -> int:
     return value
 
 
+def image_output_limit(model: str) -> int:
+    profile = MODELS[model].get("image")
+    if profile:
+        return profile["max_outputs"]
+    return 7 if model.startswith("gpt-image") else 4 if model.startswith("nano-") else 10
+
+
+def nano_aspect_ratios(model: str) -> set[str]:
+    ratios = {"1:1", "16:9", "9:16", "4:3", "3:4"}
+    if model in {"nano-banana-pro", "nano-banana-2.1"}:
+        ratios |= {"3:2", "2:3", "5:4", "4:5", "21:9"}
+    if model == "nano-banana-2.1":
+        ratios |= {"1:4", "4:1", "1:8", "8:1"}
+    return ratios
+
+
 def image_reference_limit(model: str, *, multipart: bool = False) -> int:
     profile = MODELS.get(model, {}).get("image")
     if profile:
@@ -112,12 +128,7 @@ def validate_request(protocol: str, original: dict[str, Any], *, multipart: bool
         raise ValueError("invalid_prompt")
     if protocol in IMAGE_PROTOCOLS:
         profile = MODELS[model].get("image")
-        maximum = (
-            profile["max_outputs"]
-            if profile
-            else (7 if model.startswith("gpt-image") else 4 if model.startswith("nano-") else 10)
-        )
-        integer(body.get("n", 1), "n", 1, maximum)
+        integer(body.get("n", 1), "n", 1, image_output_limit(model))
         if not body.get("prompt", "").strip():
             raise ValueError("prompt_required")
         if "images" in body:
@@ -131,16 +142,10 @@ def validate_request(protocol: str, original: dict[str, Any], *, multipart: bool
         if model.startswith("nano-"):
             if body.get("response_format", "b64_json") != "b64_json":
                 raise ValueError("unsupported_response_format")
-            ratios = {"1:1", "16:9", "9:16", "4:3", "3:4"}
-            if model in {"nano-banana-pro", "nano-banana-2.1"}:
-                ratios |= {"3:2", "2:3", "5:4", "4:5", "21:9"}
-            if model == "nano-banana-2.1":
-                ratios |= {"1:4", "4:1", "1:8", "8:1"}
-                # ArgoLink documents resolution, not size, for this model;
-                # rejecting size also prevents an unpriced 4K request.
-                if "size" in body:
-                    raise ValueError("unsupported_size")
-            if body.get("aspect_ratio", "1:1") not in ratios:
+            if model == "nano-banana-2.1" and "size" in body:
+                # The reviewed model contract prices the resolution control.
+                raise ValueError("unsupported_size")
+            if body.get("aspect_ratio", "1:1") not in nano_aspect_ratios(model):
                 raise ValueError("unsupported_aspect_ratio")
         # Derived from the reviewed contract tiers rather than a per-model literal,
         # so a newly contracted model cannot silently lose a resolution the provider
@@ -246,6 +251,56 @@ def normalized_video(body: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _video_families(model):
+    return model in SEEDANCE, model in KLING_MODELS, model == "minimax-h3", model in {"wan-3", "wan-3-prime"}
+
+
+def video_duration_limits(model):
+    seedance, kling, minimax, wan = _video_families(model)
+    url_video = seedance or kling or minimax or wan
+    maximum = 30 if model in SEEDANCE_25_FAMILY or kling or wan else 15
+    minimum = 2 if model == "wan-3" else 3 if kling else 4 if url_video else 1
+    return minimum, maximum
+
+
+def video_reference_limits(model):
+    seedance, kling, minimax, wan = _video_families(model)
+    return (
+        (10, 5, 5, 20)
+        if model == "seedance-2.5-flash"
+        else (30, 10, 10, 50)
+        if model in SEEDANCE_25_FAMILY
+        else (9, 3, 3, 12)
+        if minimax
+        else (9, 3, 3, 12)
+        if seedance
+        else (10, 5, 0, 15)
+        if kling
+        else (10, 5, 5, 20)
+        if wan
+        else (7, 0, 0, 7)
+    )
+
+
+def video_aspect_ratios(model, *, refs=False, start=False, edit=False):
+    seedance, kling, minimax, wan = _video_families(model)
+    prime = model == "wan-3-prime"
+    url_video = seedance or kling or minimax or wan
+    ratios = {"1:1", "16:9", "9:16", "4:3", "3:4"}
+    ratios |= {"21:9"} if url_video else set() if wan else {"3:2", "2:3"}
+    if kling:
+        ratios = {"21:9", "16:9", "1:1", "9:16"} | ({"adaptive"} if refs else set())
+    if seedance and start:
+        ratios = {"adaptive"} if model in SEEDANCE_25_FAMILY else ratios | {"adaptive"}
+    if edit:
+        ratios = {"adaptive"}
+    if minimax and (refs or start):
+        ratios.add("adaptive")
+    if wan:
+        ratios = {"16:9", "1:1", "9:16"} if prime else ratios | {"21:9", "adaptive"}
+    return ratios
+
+
 def validate_video(original: dict[str, Any]) -> None:
     from urllib.parse import urlsplit
 
@@ -278,8 +333,7 @@ def validate_video(original: dict[str, Any]) -> None:
         or body.get("resolution", "480p") != "480p"
     ):
         raise ValueError("invalid_draft_request")
-    maximum = 30 if model in SEEDANCE_25_FAMILY or kling or wan else 15
-    minimum = 2 if model == "wan-3" else 3 if kling else 4 if url_video else 1
+    minimum, maximum = video_duration_limits(model)
     edit = task_type == "edit"
     extend = task_type == "extend"
     if edit and model == "wan-3":
@@ -306,21 +360,7 @@ def validate_video(original: dict[str, Any]) -> None:
         raise ValueError("unsupported_resolution")
     ref_fields = ("reference_images", "reference_videos", "reference_audios")
     counts = []
-    limits = (
-        (10, 5, 5, 20)
-        if model == "seedance-2.5-flash"
-        else (30, 10, 10, 50)
-        if model in SEEDANCE_25_FAMILY
-        else (9, 3, 3, 12)
-        if minimax
-        else (9, 3, 3, 12)
-        if seedance
-        else (10, 5, 0, 15)
-        if kling
-        else (10, 5, 5, 20)
-        if wan
-        else (7, 0, 0, 7)
-    )
+    limits = video_reference_limits(model)
     refs = []
     for field, limit in zip(ref_fields, limits, strict=False):
         items = body.get(field, [])
@@ -349,18 +389,7 @@ def validate_video(original: dict[str, Any]) -> None:
         raise ValueError("frame_aspect_ratio_is_derived_from_input")
     if not url_video and not wan and counts[0] and body.get("resolution") == "1080p":
         raise ValueError("reference_resolution_not_supported")
-    ratios = {"1:1", "16:9", "9:16", "4:3", "3:4"}
-    ratios |= {"21:9"} if url_video else set() if wan else {"3:2", "2:3"}
-    if kling:
-        ratios = {"21:9", "16:9", "1:1", "9:16"} | ({"adaptive"} if refs else set())
-    if seedance and start:
-        ratios = {"adaptive"} if model in SEEDANCE_25_FAMILY else ratios | {"adaptive"}
-    if edit:
-        ratios = {"adaptive"}
-    if minimax and (refs or start):
-        ratios.add("adaptive")
-    if wan:
-        ratios = {"16:9", "1:1", "9:16"} if prime else ratios | {"21:9", "adaptive"}
+    ratios = video_aspect_ratios(model, refs=bool(refs), start=bool(start), edit=edit)
     if "aspect_ratio" in body and body["aspect_ratio"] not in ratios:
         raise ValueError("unsupported_aspect_ratio")
     prompt = body.get("prompt", "")

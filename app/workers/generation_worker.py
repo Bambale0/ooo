@@ -26,6 +26,7 @@ from app.infrastructure.logging import configure_logging
 from app.infrastructure.metrics import update_generation_queue_metrics
 from app.infrastructure.production_check import require_production_config
 from app.infrastructure.retry import utc_now
+from app.media.playground_inputs import cleanup_loop
 from app.payments.crypto_pay import close_crypto_pay_client
 from app.payments.lava_top import close_lava_top_client
 from app.payments.reconciliation import payment_reconciliation_loop
@@ -166,6 +167,7 @@ async def run_generation_worker_forever() -> None:
     _install_signal_handlers(stop_event)
     logger.info("generation_worker_started")
     payment_task = asyncio.create_task(payment_reconciliation_loop(stop_event))
+    cleanup_task = asyncio.create_task(cleanup_loop())
     try:
         while not stop_event.is_set():
             result = await process_generation_work_concurrently_once(
@@ -186,6 +188,9 @@ async def run_generation_worker_forever() -> None:
                 with suppress(asyncio.TimeoutError):
                     await asyncio.wait_for(stop_event.wait(), timeout=settings.worker_poll_interval_seconds)
     finally:
+        cleanup_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await cleanup_task
         payment_task.cancel()
         with suppress(asyncio.CancelledError):
             await payment_task
