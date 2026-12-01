@@ -2,6 +2,7 @@
 
 from html import escape
 
+from app.api.motion_ui import CATEGORY_ART, artwork, chrome_scene, transform_scene
 from app.api.public_ui import page
 from app.infrastructure.config import get_settings
 from app.infrastructure.urls import docs_href
@@ -12,7 +13,7 @@ def marketing_page(lang: str):
         return ru if lang == "ru" else en
 
     docs = escape(docs_href(f"?lang={lang}", legacy_path="/guide"), quote=True)
-    body = (
+    body = transform_scene(lang == "ru") + (
         '<section class="marketing-section editorial-capabilities" aria-labelledby="possibilities">'
         f'<p class="eyebrow">{t("Возможности", "Capabilities")}</p>'
         f'<h2 id="possibilities">{t("Выберите инструмент.", "Choose your tool.")}</h2>'
@@ -51,13 +52,16 @@ def marketing_page(lang: str):
             "/v1/videos/generations",
         ),
     ):
+        visual = artwork(CATEGORY_ART["image" if anchor == "images" else anchor])
         body += (
-            f'<div class="capability-row"><span class="card-number">{number}</span>'
-            f'<h3>{title}</h3><div><p>{description}</p><code>{endpoint}</code></div>'
+            f'<div class="capability-row motion-capability"><span class="card-number">{number}</span>'
+            f'<figure class="motion-visual">{visual}</figure>'
+            f'<div class="motion-capability-copy"><h3>{title}</h3><p>{description}</p><code>{endpoint}</code></div>'
             f'<a class="capability-link" href="/models/{"image" if anchor == "images" else anchor}">'
             f'{t("Модели", "Models")} <span aria-hidden="true">↗</span></a></div>'
         )
-    body += '</div></section><section class="integration-section" aria-labelledby="first-request"><div>'
+    body += '</div></section>' + chrome_scene(lang == "ru")
+    body += '<section class="integration-section" aria-labelledby="first-request"><div>'
     body += (
         f'<p class="eyebrow">{t("Для разработчиков", "For developers")}</p>'
         f'<h2 id="first-request">{t("Первый шаг —<br>один запрос", "One request.<br>Your first step.")}</h2>'
@@ -70,7 +74,8 @@ def marketing_page(lang: str):
         f'<a class="button" href="{docs}#models">{t("Открыть справочник", "Open the reference")} →</a></div><div>'
     )
     example = f'curl "{get_settings().public_api_base_url.rstrip("/")}/v1/models"'
-    body += f'<pre><code>{escape(example)}</code></pre><div class="integration-note">'
+    body += f'<pre><code>{escape(example)}</code></pre><figure class="motion-api-art">{artwork("code-api")}</figure>'
+    body += '<div class="integration-note">'
     body += (
         f"<strong>{t('Вы управляете интеграцией', 'You control the integration')}</strong>"
         f"<p>{
@@ -84,6 +89,8 @@ def marketing_page(lang: str):
         '<section class="marketing-section" aria-labelledby="getting-started">'
         f'<p class="eyebrow">{t("Подключение", "Getting started")}</p>'
         f'<h2 id="getting-started">{t("Путь к вашей первой генерации", "Your path to the first generation")}</h2>'
+        '<div class="motion-editorial-pair">'
+        f'{artwork("multimodal-tools")}{artwork("neural-infrastructure")}</div>'
         '<ol class="onboarding-steps">'
     )
     for title, text in (
