@@ -1,19 +1,7 @@
 name: Frontend checks
 
 on:
-  pull_request:
-    paths:
-      - 'frontend/**'
-      - '.github/workflows/frontend-check.yml'
-      - 'Dockerfile'
-      - 'app/dashboard/**'
-  push:
-    branches: [main]
-    paths:
-      - 'frontend/**'
-      - '.github/workflows/frontend-check.yml'
-      - 'Dockerfile'
-      - 'app/dashboard/**'
+  workflow_call:
 
 permissions:
   contents: read
@@ -29,13 +17,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
-      - name: Bootstrap lockfile for review
-        if: hashFiles('frontend/package-lock.json') == ''
-        run: |
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          echo 'LOCKFILE_BEGIN'
-          cat package-lock.json
-          echo 'LOCKFILE_END'
+      - name: Require committed lockfile
+        run: git ls-files --error-unmatch package-lock.json
       - name: Install locked dependencies
         run: npm ci --no-fund
       - name: Audit dependencies
@@ -48,5 +31,3 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Browser smoke tests
         run: npm test
-      - name: Require committed lockfile
-        run: git ls-files --error-unmatch package-lock.json
