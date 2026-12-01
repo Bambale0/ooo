@@ -17,7 +17,8 @@ def marketing_page(lang: str):
         '<section class="marketing-section editorial-capabilities" aria-labelledby="possibilities">'
         f'<p class="eyebrow">{t("Возможности", "Capabilities")}</p>'
         f'<h2 id="possibilities">{t("Выберите инструмент.", "Choose your tool.")}</h2>'
-        f"<p>{t('Выберите задачу и сравните доступные модели, параметры и тарифы.', 'Choose a task and compare available models, parameters and prices.')}</p>"
+        f"<p>{t('Выберите задачу и сравните доступные модели, параметры и тарифы.',
+                 'Choose a task and compare available models, parameters and prices.')}</p>"
         '<div class="capability-index">'
     )
     for number, title, description, anchor, endpoint in (
