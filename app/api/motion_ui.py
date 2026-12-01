@@ -45,7 +45,7 @@ def hero_art(ru: bool) -> str:
         '<video id="motion-hero" data-src="/ui/motion-hero.mp4" poster="/ui/motion-hero-poster.webp" '
         'preload="none" muted playsinline disablepictureinpicture tabindex="-1"></video>'
         '</div><div class="motion-controls">'
-        f'<button type="button" id="motion-play" aria-pressed="true" hidden>{play}</button>'
+        f'<button type="button" id="motion-play" data-motion-toggle aria-pressed="true" hidden>{play}</button>'
         f'<button type="button" id="motion-replay" hidden>{replay}</button></div>'
     )
 
@@ -72,9 +72,12 @@ def transform_scene(ru: bool) -> str:
 
 def chrome_scene(ru: bool) -> str:
     headline = "Из идеи — в продукт." if ru else "From idea to product."
+    play = "Движение: включено" if ru else "Motion: on"
     return (
         '<section class="motion-chrome" aria-label="Neironych">'
         '<video id="motion-chrome" data-src="/ui/motion-chrome.mp4" poster="/ui/motion-chrome-poster.webp" '
         'preload="none" muted playsinline loop disablepictureinpicture aria-hidden="true" tabindex="-1"></video>'
-        f'<div><p class="eyebrow">02 / API</p><h2>{headline}</h2></div></section>'
+        f'<div><p class="eyebrow">02 / API</p><h2>{headline}</h2>'
+        f'<button class="motion-local-control" type="button" data-motion-toggle aria-pressed="true" hidden>{play}</button>'
+        '</div></section>'
     )
