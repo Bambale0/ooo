@@ -470,3 +470,51 @@ async def test_web_cabinet_selects_lava_paypal(portal_browser, portal_accounts, 
                            idempotency_key="web-paypal-test", buyer_email="buyer@example.org",
                            payment_method="lava_paypal")
     assert response.status_code == 303 and observed == ["lava_paypal"]
+
+
+async def test_public_model_profile_and_authenticated_inline_playground(
+    portal_browser, db_session, portal_accounts
+):
+    own, _, _, _, raw_secret = portal_accounts
+    slug = "gpt-image-2.5-sunburst"
+    model = (await db_session.execute(select(Model).where(Model.slug == slug))).scalar_one_or_none()
+    if model is None:
+        model = Model(
+            slug=slug, name="GPT Image 2.5 Sunburst", modality="image", status="production",
+            has_provider_integration=True, has_public_docs=True, has_successful_smoke=True,
+        )
+        db_session.add(model)
+        await db_session.flush()
+    model.status = "production"
+    price = (await db_session.execute(
+        select(PartnerPrice).where(PartnerPrice.model_id == model.id).limit(1)
+    )).scalar_one_or_none()
+    if price is None:
+        db_session.add(PartnerPrice(
+            model_id=model.id, price_rub=Decimal("3.50"), provider_cost_usdt=Decimal("0.01"),
+            mode="default", resolution="default", billing_unit="generation",
+        ))
+    await db_session.commit()
+    url = f"/models/{slug}"
+    public = await portal_browser.get(url)
+    assert public.status_code == 200, public.text
+    assert "model-page" in public.text
+    assert "Особенности и параметры API" in public.text
+    assert "Примеры запросов" in public.text
+    assert 'href="#playground"' in public.text
+    assert "section=playground&amp;model=" + slug in public.text
+    assert 'name="playground-csrf"' not in public.text
+    assert "private, no-store" in public.headers["cache-control"]
+    assert "cookie" in public.headers["vary"].lower()
+    csrf = await _authenticate(portal_browser, own)
+    signed_in = await portal_browser.get(url)
+    assert signed_in.status_code == 200, signed_in.text
+    assert f'data-model="{slug}"' in signed_in.text
+    assert f'name="playground-csrf" content="{csrf}"' in signed_in.text
+    assert "Отправить платный запрос" in signed_in.text
+    assert raw_secret not in signed_in.text
+    assert "private, no-store" in signed_in.headers["cache-control"]
+    assert "cookie" in signed_in.headers["vary"].lower()
+    direct = await portal_browser.get("/cabinet", params={"section": "playground", "model": slug})
+    assert direct.status_code == 200
+    assert f'data-model="{slug}"' in direct.text

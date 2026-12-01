@@ -13,11 +13,11 @@ def marketing_page(lang: str):
 
     docs = escape(docs_href(f"?lang={lang}", legacy_path="/guide"), quote=True)
     body = (
-        '<section class="marketing-section" aria-labelledby="possibilities">'
+        '<section class="marketing-section editorial-capabilities" aria-labelledby="possibilities">'
         f'<p class="eyebrow">{t("Возможности", "Capabilities")}</p>'
-        f'<h2 id="possibilities">{t("От ответа до целой истории", "From an answer to a complete story")}</h2>'
+        f'<h2 id="possibilities">{t("Выберите инструмент.", "Choose your tool.")}</h2>'
         f"<p>{t('Генерация для приложений, ботов и команд.', 'Generation for apps, bots and workflows.')}</p>"
-        '<div class="capability-grid">'
+        '<div class="capability-index">'
     )
     for number, title, description, anchor, endpoint in (
         (
@@ -52,9 +52,10 @@ def marketing_page(lang: str):
         ),
     ):
         body += (
-            f'<a class="capability-card" href="{docs}#{anchor}"><span class="card-number">{number} /</span>'
-            f"<h3>{title}</h3><p>{description}</p><code>{endpoint}</code>"
-            f'<span class="card-link">{t("Как подключить", "Explore the API")} ↗</span></a>'
+            f'<div class="capability-row"><span class="card-number">{number}</span>'
+            f'<h3>{title}</h3><div><p>{description}</p><code>{endpoint}</code></div>'
+            f'<a class="capability-link" href="/models/{"image" if anchor == "images" else anchor}">'
+            f'{t("Модели", "Models")} <span aria-hidden="true">↗</span></a></div>'
         )
     body += '</div></section><section class="integration-section" aria-labelledby="first-request"><div>'
     body += (
@@ -89,8 +90,8 @@ def marketing_page(lang: str):
         (
             t("Подключитесь как партнёр", "Become a partner"),
             t(
-                "Для доступа нужны одобренный аккаунт и API-ключ.",
-                "Access requires an approved account and an API key.",
+                "Войдите в личный кабинет и создайте API-ключ.",
+                "Sign in and create an API key.",
             ),
         ),
         (
@@ -110,7 +111,7 @@ def marketing_page(lang: str):
     ):
         body += f"<li><h3>{title}</h3><p>{text}</p></li>"
     body += (
-        '</ol></section><section class="marketing-cta">'
+        '</ol></section><section class="marketing-cta editorial-billing">'
         f'<div><p class="eyebrow">{t("Понятная экономика", "Clear billing")}</p>'
         f"<h2>{t('Один баланс. Расчёты в рублях.', 'One balance. Billing in rubles.')}</h2>"
         f"<p>{

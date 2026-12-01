@@ -5,6 +5,9 @@
   if (!root) return;
   const el = id => document.getElementById(`pg-${id}`);
   const csrf = document.querySelector('meta[name="playground-csrf"]').content;
+  const selectedModel = root.dataset.model || '';
+  const operationKey = selectedModel ? `playground-operation:${selectedModel}` : 'playground-operation';
+  const resultKey = selectedModel ? `playground-result:${selectedModel}` : 'playground-result';
   let models = [], quote = null, sent = null, timer = null;
   // Only opaque operation IDs survive reload; prompts and responses are never stored.
   const storage = {
@@ -12,8 +15,8 @@
     set(key, value) { try { sessionStorage.setItem(key, value); } catch (_) { /* memory still works */ } },
     remove(key) { try { sessionStorage.removeItem(key); } catch (_) { /* optional */ } }
   };
-  let idem = storage.get('playground-operation') || crypto.randomUUID();
-  storage.set('playground-operation', idem);
+  let idem = storage.get(operationKey) || crypto.randomUUID();
+  storage.set(operationKey, idem);
   const status = text => { el('status').textContent = text; };
   const json = value => JSON.stringify(value, null, 2);
   const option = (value, text) => {
@@ -167,21 +170,21 @@
       const {data, requestId} = await api('run', {...sent, quote_token: quote.quote_token});
       el('response').textContent = json(data); preview(data);
       const id = requestId || data.request_id || data.id;
-      if (id) { storage.set('playground-result', id); await poll(id); }
+      if (id) { storage.set(resultKey, id); await poll(id); }
       status('Запрос принят. Статус и фактические расходы отображаются справа.');
     } catch (error) {
-      if (error.requestId) { storage.set('playground-result', error.requestId); await poll(error.requestId); }
+      if (error.requestId) { storage.set(resultKey, error.requestId); await poll(error.requestId); }
       status(`Ответ не получен: ${error.message}. Рассчитайте стоимость и повторите тот же запрос; ` +
         'idempotency key сохранён. Не создавайте новую генерацию для проверки статуса.');
     } finally { quote = null; el('quote').disabled = false; el('new').disabled = false; }
   });
   el('quote').addEventListener('click', calculate);
   el('new').addEventListener('click', () => {
-    sent = null; idem = crypto.randomUUID(); storage.set('playground-operation', idem);
-    storage.remove('playground-result'); clearTimeout(timer); freeze(false); invalidate(); display();
+    sent = null; idem = crypto.randomUUID(); storage.set(operationKey, idem);
+    storage.remove(resultKey); clearTimeout(timer); freeze(false); invalidate(); display();
     el('preview').replaceChildren(); el('response').textContent = '';
     el('result-status').textContent = 'Запрос ещё не отправлен.';
-    history.replaceState(null, '', '/cabinet?section=playground');
+    if (!selectedModel) history.replaceState(null, '', '/cabinet?section=playground');
     status('Новый запрос подготовлен. Отправка создаст отдельную платную генерацию.');
   });
   el('model').addEventListener('change', chooseModel);
@@ -189,15 +192,16 @@
   el('form').addEventListener('input', () => { if (!sent) { invalidate(); display(); } });
   (async () => {
     try {
-      const {data} = await api('catalog'); models = data.models;
+      const {data} = await api('catalog');
+      models = selectedModel ? data.models.filter(m => m.id === selectedModel) : data.models;
       if (!models.length || !data.keys.length) {
-        status(!models.length ? 'Нет доступных моделей.' : 'Создайте активный API-ключ в разделе «API-ключи».'); return;
+        status(!models.length ? 'Эта модель недоступна вашему аккаунту.' : 'Создайте активный API-ключ в разделе «API-ключи».'); return;
       }
       models.forEach(m => el('model').append(option(m.id, m.name)));
       data.keys.forEach(k => el('key').append(option(k.id, k.name)));
       chooseModel(); root.hidden = false; status('Выберите модель и задайте параметры.');
       const queryId = new URLSearchParams(location.search).get('generation_id');
-      const resultId = queryId && /^[0-9a-f-]{36}$/.test(queryId) ? queryId : storage.get('playground-result');
+      const resultId = queryId && /^[0-9a-f-]{36}$/.test(queryId) ? queryId : storage.get(resultKey);
       if (resultId) { freeze(true); el('quote').disabled = true;
         el('request').textContent = 'Исходный JSON не сохраняется в браузере. Открыт результат из истории.';
         el('curl').textContent = ''; await poll(resultId);
