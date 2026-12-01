@@ -490,3 +490,34 @@ async def test_public_model_profile_and_authenticated_inline_playground(
     direct = await portal_browser.get("/cabinet", params={"section": "playground", "model": slug})
     assert direct.status_code == 200
     assert f'data-model="{slug}"' in direct.text
+
+
+async def test_react_integration_data_uses_session_and_contracts(portal_browser, db_session, portal_accounts):
+    own, _, _, _, raw_secret = portal_accounts
+    slug = "gpt-image-2.5-sunburst"
+    model = await db_session.scalar(select(Model).where(Model.slug == slug))
+    if model is None:
+        model = Model(slug=slug, name="GPT Image 2.5 Sunburst", modality="image", status="production")
+        db_session.add(model)
+    else:
+        model.status = "production"
+    await db_session.commit()
+    url = "/cabinet/integration-data"
+    anonymous = await portal_browser.get(url, params={"model": slug})
+    assert anonymous.status_code == 401
+    assert "no-store" in anonymous.headers["cache-control"]
+    await _authenticate(portal_browser, own)
+    response = await portal_browser.get(url, params={"model": slug})
+    assert response.status_code == 200
+    assert response.json()["balanceDisplay"] == "420.75 ₽"
+    selected = response.json()["model"]
+    assert selected["id"] == slug
+    assert selected["endpoint"] == "/v1/images/generations"
+    assert slug in selected["agentInstructions"]
+    assert "Foreign Tenant Secret" not in response.text
+    assert raw_secret not in response.text
+    assert "no-store" in response.headers["cache-control"]
+    assert "cookie" in response.headers["vary"].lower()
+    missing = await portal_browser.get(url, params={"model": "not-a-public-model"})
+    assert missing.status_code == 404
+    assert "no-store" in missing.headers["cache-control"]
