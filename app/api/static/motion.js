@@ -19,10 +19,10 @@
   let paused = false;
   let heroVisible = Boolean(hero && hero.getBoundingClientRect().top < innerHeight && hero.getBoundingClientRect().bottom > 0);
   let transformVisible = false, chromeVisible = false;
-  let heroDone = false, failedTransform = false, failedHero = false;
+  let heroDone = false, failedTransform = false, failedHero = false, explicitIntro = false;
   let frame = 0, canvasFrame = 0;
   let mouse = null;
-  const supported = () => !reduced.matches && desktop.matches && !connection?.saveData;
+  const supported = () => !reduced.matches && !connection?.saveData;
   const enabled = () => supported() && !paused;
   const active = () => enabled() && !document.hidden;
 
@@ -33,21 +33,21 @@
     video.load();
   }
 
-  function play(video) {
-    if (!video || !active()) return;
+  function play(video, intentional = false) {
+    if (!video || (!active() && !intentional)) return;
     load(video);
     video.muted = true;
     const promise = video.play();
     if (promise) promise.catch(() => {
       // Autoplay may be blocked; retain the poster and explicit replay control.
-      if (video === hero && replay && !failedHero) replay.hidden = !supported();
+      if (video === hero && replay && !failedHero) replay.hidden = false;
     });
   }
 
   function syncHero() {
     if (!hero) return;
-    if (active() && heroVisible && !heroDone && !failedHero) {
-      if (hero.paused) play(hero);
+    if ((active() || explicitIntro) && !document.hidden && heroVisible && !heroDone && !failedHero) {
+      if (hero.paused) play(hero, explicitIntro);
     } else hero.pause();
   }
 
@@ -123,11 +123,13 @@
     root.classList.toggle('motion-supported', supported());
     root.classList.toggle('motion-enabled', enabled());
     toggles.forEach(toggle => {
-      toggle.hidden = !supported();
+      toggle.hidden = false;
+      toggle.disabled = !supported();
       toggle.setAttribute('aria-pressed', String(enabled()));
       toggle.textContent = enabled() ? t('Движение: включено', 'Motion: on') : t('Движение: выключено', 'Motion: off');
     });
-    if (replay) replay.hidden = !supported() || !enabled() || failedHero;
+    if (replay) replay.hidden = failedHero;
+    if (hero) hero.loop = enabled() && !explicitIntro;
     syncHero();
     syncChrome();
     requestSeek();
@@ -136,20 +138,22 @@
 
   if (hero) {
     hero.addEventListener('playing', () => hero.classList.add('is-playing'));
-    hero.addEventListener('ended', () => { heroDone = true; });
+    hero.addEventListener('ended', () => { heroDone = true; explicitIntro = false; });
     hero.addEventListener('error', () => {
       failedHero = true;
       hero.classList.remove('is-playing');
       sync();
     });
     replay?.addEventListener('click', () => {
-      if (!supported() || failedHero) return;
-      paused = false;
+      if (failedHero) return;
+      explicitIntro = !enabled();
       heroDone = false;
       if (hero.readyState >= 1) hero.currentTime = 0;
-      sync();
+      hero.loop = !explicitIntro;
+      play(hero, true);
+      hero.scrollIntoView({block:'nearest',behavior:'instant'});
     });
-    toggles.forEach(toggle => toggle.addEventListener('click', () => { paused = !paused; sync(); }));
+    toggles.forEach(toggle => toggle.addEventListener('click', () => { explicitIntro = false; paused = !paused; sync(); }));
   }
   if (transform) {
     transform.addEventListener('loadedmetadata', requestSeek);
