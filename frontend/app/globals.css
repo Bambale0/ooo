@@ -1,0 +1,20 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: dark; }
+html { background:#0a0a0a; scrollbar-color:#444 #0a0a0a; scroll-behavior:auto; }
+body { margin:0; min-height:100vh; @apply bg-cult-black text-cult-text font-sans antialiased; }
+::selection { color:#0a0a0a; background:#ccff00; }
+:focus-visible { outline:2px solid #ccff00; outline-offset:4px; }
+button:disabled { opacity:.5; cursor:not-allowed; }
+@media (hover:hover) and (pointer:fine) {
+  html[data-cult-cursor="active"] body,
+  html[data-cult-cursor="active"] a,
+  html[data-cult-cursor="active"] button { cursor:none; }
+  [data-native-cursor], [data-native-cursor] *, input, textarea, select { cursor:auto!important; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .cult-cursor { display:none!important; }
+  html { scroll-behavior:auto!important; }
+}
