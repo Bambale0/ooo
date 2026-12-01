@@ -307,3 +307,51 @@ jobs:
       - name: Remove temporary SSH identity
         if: always()
         run: rm -f ~/.ssh/deploy_key
+
+  public-browser-smoke:
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    env:
+      MOTION_LIVE_ORIGIN: https://api.xn--e1aikcel5c5a.online
+      RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Checkout deployed source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+      - name: Verify the actual public revision
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          origin = os.environ["MOTION_LIVE_ORIGIN"]
+          with urllib.request.urlopen(origin + "/api/v1/readiness", timeout=15) as response:
+              readiness = json.load(response)
+          if readiness.get("revision") != os.environ["RELEASE_SHA"]:
+              raise SystemExit("Public release differs from the browser test revision")
+          if readiness.get("status") != "ready":
+              raise SystemExit("Public release is not ready")
+          PY
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Verify real public motion and capture browser scenes
+        working-directory: frontend
+        run: |
+          npm ci --no-fund --no-audit
+          npx playwright install --with-deps chromium
+          npx playwright test --config playwright.motion-live.config.ts
+      - name: Save actual production browser evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: production-cinematic-evidence
+          path: |
+            frontend/test-results/**/desktop-*.png
+            frontend/test-results/**/mobile-*.png
+          if-no-files-found: warn
+          retention-days: 7
