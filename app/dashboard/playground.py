@@ -9,18 +9,29 @@ from decimal import ROUND_HALF_UP, Decimal
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from app.accounts.models import ApiKey
+from app.accounts.models import ApiKey, Partner
 from app.api.dependencies import DbSession, PartnerAuth
 from app.billing.service import require_sufficient_balance
 from app.catalog.access import RESTRICTED_STATUS, has_model_grant
 from app.catalog.models import Model
 from app.catalog.pricing import effective_partner_prices
-from app.contracts.registry import MODELS, TEXT_PROTOCOLS, validate_request
+from app.contracts.registry import MODELS, TEXT_PROTOCOLS, VIDEO_PROTOCOL, validate_request
+from app.dashboard.playground_controls import playground_controls
 from app.dashboard.portal import _check_write, _signed_in
 from app.generations.models import Generation
 from app.infrastructure.config import get_settings
+from app.infrastructure.retry import utc_now
+from app.media.models import PlaygroundUpload
+from app.media.playground_inputs import (
+    MAX_UPLOAD,
+    MAX_UPLOADS,
+    UPLOAD_TTL,
+    asset_url,
+    check_inputs,
+    detected_type,
+)
 
 router = APIRouter(include_in_schema=False)
 _MAX_BODY = 1024 * 1024
@@ -110,18 +121,13 @@ async def catalog(request: Request, db: DbSession):
         if entry is None or (model.status == RESTRICTED_STATUS and not await has_model_grant(db, model.id, partner.id)):
             continue
         # Only public request shape. Procurement/provider metadata never leaves BFF.
-        image = entry.get('image', {})
         models.append({
             'id': model.slug, 'name': model.name, 'category': entry['category'],
             'protocols': sorted(TEXT_PROTOCOLS) if entry['category'] == 'chat' else (
                 ['images/generations', 'images/edits'] if entry['category'] == 'image' else ['videos/generations']
             ),
             'default_protocol': entry['endpoint'].removeprefix('/v1/'),
-            'resolutions': [t['label'] for t in entry['procurement'].get('tiers', [])],
-            'image': {k: image[k] for k in (
-                'aspect_ratios', 'default_aspect_ratio', 'quality', 'default_quality', 'response_formats',
-                'frame', 'default_resolution', 'request_fields',
-            ) if k in image},
+            'controls': playground_controls(model.slug),
         })
     keys = (await db.scalars(select(ApiKey).where(
         ApiKey.partner_id == partner.id, ApiKey.is_active.is_(True),
@@ -135,6 +141,7 @@ async def estimate(request: Request, db: DbSession):
     _check_write(request, session_id, request.headers.get('x-csrf-token', ''))
     payload = await _payload(request)
     await _auth(db, partner, payload.api_key_id)
+    await check_inputs(db, partner.id, payload.body, video=payload.protocol == VIDEO_PROTOCOL)
     await require_sufficient_balance(partner, Decimal('.01'))
     amount = await _estimate(db, partner, payload)
     expires = int(time.time()) + 300
@@ -164,6 +171,9 @@ async def run(request: Request, db: DbSession):
         raise HTTPException(409, 'playground_quote_expired_or_changed')
     # Same native HTTP handler, explicit server-authenticated identity. No internal
     # HTTP loop, fake Bearer key, trial flag, alternative queue or settlement path.
+    await check_inputs(
+        db, partner.id, payload.body, video=payload.protocol == VIDEO_PROTOCOL, retain=True,
+    )
     wire = json.dumps(payload.body).encode()
     scope = {**request.scope, 'headers': [
         (b'content-type', b'application/json'),
@@ -197,3 +207,32 @@ async def result(generation_id: str, request: Request, db: DbSession):
         if replay is not None:
             data['response'] = json.loads(replay.body)
     return JSONResponse(data, headers=_HEADERS)
+
+
+@router.post('/cabinet/playground/uploads')
+async def upload(request: Request, db: DbSession):
+    partner, session_id = await _signed_in(request, db)
+    _check_write(request, session_id, request.headers.get('x-csrf-token', ''))
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > MAX_UPLOAD:
+            raise HTTPException(413, 'playground_file_too_large')
+        raw.extend(chunk)
+    content = bytes(raw)
+    content_type = detected_type(content)
+    if not content_type:
+        raise HTTPException(415, 'playground_file_type_not_supported')
+    # Serialize quota checks for the same tenant, including concurrent browser tabs.
+    await db.scalar(select(Partner.id).where(Partner.id == partner.id).with_for_update())
+    now = utc_now()
+    count = await db.scalar(select(func.count()).select_from(PlaygroundUpload).where(
+        PlaygroundUpload.partner_id == partner.id, PlaygroundUpload.expires_at > now,
+    ))
+    if count >= MAX_UPLOADS:
+        raise HTTPException(429, 'playground_upload_limit')
+    asset = PlaygroundUpload(
+        partner_id=partner.id, content=content, content_type=content_type, expires_at=now + UPLOAD_TTL,
+    )
+    db.add(asset)
+    await db.flush()
+    return JSONResponse({'url': asset_url(asset), 'content_type': content_type}, headers=_HEADERS)

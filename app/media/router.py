@@ -2,13 +2,15 @@ import hmac
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from sqlalchemy import select
 
 from app.accounts.models import Partner
 from app.api.dependencies import DbSession, get_current_partner
 from app.infrastructure.config import get_settings
-from app.media.models import MediaAsset
+from app.infrastructure.retry import utc_now
+from app.media.models import MediaAsset, PlaygroundUpload
+from app.media.playground_inputs import token_for
 from app.media.service import result_download_signature
 from app.media.storage import get_media_storage
 from app.providers.base import ProviderAdapterError
@@ -138,3 +140,23 @@ async def read_media_content(
         media_type=provider_stream.content_type or asset.content_type or "application/octet-stream",
         headers=response_headers,
     )
+
+
+@router.api_route("/playground/{asset_id}/{token}", methods=["GET", "HEAD"], include_in_schema=False)
+async def input_content(asset_id: str, token: str, db: DbSession):
+    if len(asset_id) != 36 or len(token) != 64 or not token.isascii():
+        raise HTTPException(404, 'content_not_available')
+    asset = await db.scalar(select(PlaygroundUpload).where(
+        PlaygroundUpload.id == asset_id, PlaygroundUpload.expires_at > utc_now(),
+    ))
+    if asset is None or not hmac.compare_digest(token, token_for(asset.id, asset.partner_id)):
+        raise HTTPException(404, 'content_not_available')
+    content = await db.scalar(select(PlaygroundUpload.content).where(
+        PlaygroundUpload.id == asset_id, PlaygroundUpload.expires_at > utc_now(),
+    ))
+    if content is None:
+        raise HTTPException(404, 'content_not_available')
+    return Response(content, media_type=asset.content_type, headers={
+        "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+        "Content-Disposition": "attachment", "Referrer-Policy": "no-referrer",
+    })

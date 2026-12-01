@@ -6,6 +6,7 @@ Requires a local Chromium executable; never contacts a real provider or Telegram
 """
 import asyncio
 import json
+import os
 import tempfile
 from decimal import Decimal
 from pathlib import Path
@@ -93,8 +94,8 @@ async def main():
     await asyncio.wait_for(ready.wait(), timeout=10)
     try:
         async with async_playwright() as p:
-            browser = await p.chromium.launch(executable_path='/usr/bin/chromium', headless=True,
-                                               args=['--no-sandbox'])
+            chromium = os.environ.get('PLAYGROUND_CHROMIUM', '/usr/bin/chromium')
+            browser = await p.chromium.launch(executable_path=chromium, headless=True, args=['--no-sandbox'])
             context = await browser.new_context(viewport={'width': 1440, 'height': 1000},
                                                  ignore_https_errors=True)
             await context.add_cookies([{'name': web._SESSION_COOKIE, 'value': 'synthetic-browser-session',
@@ -108,6 +109,18 @@ async def main():
             await page.locator('#pg-model').select_option('gpt-image-2.6-flare')
             assert await page.locator('[data-parameter=resolution]').count() == 0
             assert await page.locator('[data-parameter=size]').count() == 1
+            assert await page.locator('[data-reference=images]').count() == 0
+            await page.locator('#pg-protocol').select_option('images/edits')
+            images = page.locator('[data-reference=images]')
+            await images.get_by_label('HTTPS-ссылка').fill('https://example.org/reference.png')
+            await images.get_by_role('button', name='Добавить ссылку').click()
+            assert 'example.org/reference.png' in await page.locator('#pg-request').inner_text()
+            await images.locator('input[type=file]').set_input_files({
+                'name': 'photo.png', 'mimeType': 'image/png', 'buffer': b'\x89PNG\r\n\x1a\ntest',
+            })
+            await images.get_by_text('photo.png').wait_for()
+            assert '<временный файл>' in await page.locator('#pg-request').inner_text()
+            assert '/media/playground/' not in await page.locator('#pg-request').inner_text()
             await page.locator('#pg-model').select_option('seedance-2.5')
             assert await page.locator('[data-parameter=duration]').count() == 1
             await page.locator('#pg-model').select_option('gpt-5.4')
