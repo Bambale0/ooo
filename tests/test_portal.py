@@ -674,3 +674,22 @@ async def test_cult_theme_covers_all_html_surfaces(portal_browser, db_session, p
     assert "--cult-black: #0a0a0a" in css.text
     assert "Cult Playfair" in css.text
     assert "prefers-reduced-motion" in css.text
+
+
+async def test_payment_unavailable_returns_to_cabinet(portal_browser, portal_accounts, monkeypatch):
+    from fastapi import HTTPException
+
+    own, *_ = portal_accounts
+    csrf = await _authenticate(portal_browser, own)
+
+    async def create(payload, db, partner):
+        raise HTTPException(503, "payment_provider_temporarily_unavailable")
+
+    monkeypatch.setattr("app.payments.router.create_invoice", create)
+    response = await _post(portal_browser, csrf, "create_invoice", requested_rub="1000",
+                           idempotency_key="web-unavailable-test", buyer_email="buyer@example.org",
+                           payment_method="lava_card")
+    assert response.status_code == 303
+    page = await portal_browser.get(response.headers["location"])
+    assert page.status_code == 200 and "Не удалось создать счёт" in page.text
+    assert "payment_provider_temporarily_unavailable" not in page.text

@@ -13,13 +13,15 @@ from app.payments.lava_top import LavaTopClient
 from app.payments.service import create_or_resume_lava_invoice, sync_lava_provider_invoice
 from tests.test_crypto_payments import _partner_with_api_key
 
+pytestmark = pytest.mark.usefixtures("fixed_cbr_fx")
+
 
 @pytest.mark.parametrize(
     ("method", "currency", "amount", "provider", "payment_method"),
     [
-        ("lava_card", "RUB", Decimal("1500"), "PAY2ME", "CARD"),
+        ("lava_card", "RUB", Decimal("1500"), "SMART_GLOCAL", "CARD"),
         ("lava_paypal", "USD", Decimal("15.25"), "PAYPAL", None),
-        ("lava_visa", "USD", Decimal("15.25"), "UNLIMINT", None),
+        ("lava_visa", "USD", Decimal("15.25"), "UNLIMIT", "CARD"),
     ],
 )
 async def test_checkout_contract(method, currency, amount, provider, payment_method):
@@ -172,3 +174,98 @@ async def test_public_invoice_selects_method_and_webhook_credits_once(
     assert owner.balance_rub == Decimal("1500")
     assert await db_session.scalar(select(func.count()).select_from(LedgerEntry)) == 1
     assert await db_session.scalar(select(func.count()).select_from(CoverageLedgerEntry)) == 1
+
+
+@pytest.mark.parametrize("method", ["lava_visa", "lava_paypal"])
+async def test_usd_checkout_fetches_original_rate_for_each_new_invoice(db_session, monkeypatch, method):
+    from app.payments.lava_top import LavaTopInvoice
+
+    partner, _ = await _partner_with_api_key(db_session, telegram_id="81472133")
+    monkeypatch.setattr(get_settings(), "lava_top_surcharge_rate", Decimal("0"))
+    requested_rates = []
+    rate = Decimal("80")
+    calls = []
+
+    async def cbr(self, request):
+        assert request.url.host == "www.cbr.ru"
+        assert request.url.path == "/scripts/XML_daily.asp"
+        requested_rates.append(rate)
+        date = request.url.params["date_req"].replace("/", ".")
+        xml = (
+            f'<ValCurs Date="{date}"><Valute><CharCode>USD</CharCode>'
+            f'<Nominal>1</Nominal><Value>{rate}</Value></Valute></ValCurs>'
+        )
+        return httpx.Response(200, content=xml.encode())
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", cbr)
+
+    class Provider:
+        async def create_checkout_invoice(self, *, method, amount, buyer_email, payment_id):
+            calls.append(amount)
+            return LavaTopInvoice(str(uuid4()), "active", str(amount), "USD",
+                                  "https://app.lava.top/pay/test", None, buyer_email, payment_id)
+
+    provider = Provider()
+
+    async def create(key):
+        return await create_or_resume_lava_invoice(
+            db_session, partner=partner, requested_rub=1500, idempotency_key=key,
+            buyer_email="buyer@example.org", client=provider, method=method,
+        )
+
+    first = await create("fresh-usd-1")
+    assert first.checkout_amount == Decimal("18.75")
+    assert first.fx_snapshot["lava_checkout_rub_per_usd"] == "80"
+    assert first.fx_snapshot["lava_checkout_fx_source"] == "cbr"
+    assert first.fx_snapshot["rate"] == str(get_settings().rub_per_usdt)
+    assert first.fx_snapshot["lava_checkout_fx_effective_date"]
+    assert first.fx_snapshot["lava_checkout_fx_fetched_at"]
+    rate = Decimal("75")
+    replay = await create("fresh-usd-1")
+    assert replay.id == first.id and replay.checkout_amount == Decimal("18.75")
+    second = await create("fresh-usd-2")
+    assert second.checkout_amount == Decimal("20.00")
+    assert requested_rates == [Decimal("80"), Decimal("75")]
+    assert calls == [Decimal("18.75"), Decimal("20.00")]
+
+
+@pytest.mark.parametrize("failure", ["timeout", "http", "invalid_xml", "invalid_rate", "future_date", "doctype"])
+async def test_usd_checkout_failure_does_not_create_invoice(db_session, monkeypatch, failure):
+    from sqlalchemy import func, select
+
+    from app.payments.models import PaymentInvoice
+
+    partner, _ = await _partner_with_api_key(db_session, telegram_id="81472133")
+
+    async def unavailable(self, request):
+        if failure == "timeout":
+            raise httpx.ReadTimeout("timeout", request=request)
+        if failure == "http":
+            return httpx.Response(503)
+        if failure == "invalid_xml":
+            return httpx.Response(200, content=b"not xml")
+        if failure == "doctype":
+            return httpx.Response(200, content=b"<!DOCTYPE ValCurs [<!ENTITY x \"abc\">]><ValCurs>&x;</ValCurs>")
+        date = request.url.params["date_req"].replace("/", ".")
+        if failure == "future_date":
+            date = "01.01.2099"
+        value = "0" if failure == "invalid_rate" else "82,3692"
+        return httpx.Response(200, content=(
+            f'<ValCurs Date="{date}"><Valute><CharCode>USD</CharCode>'
+            f'<Nominal>1</Nominal><Value>{value}</Value></Valute></ValCurs>'
+        ).encode())
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", unavailable)
+
+    class Provider:
+        async def create_checkout_invoice(self, **kwargs):
+            pytest.fail("No Lava POST without an official USD quote")
+
+    with pytest.raises(HTTPException) as unavailable:
+        await create_or_resume_lava_invoice(
+            db_session, partner=partner, requested_rub=1500, idempotency_key="unavailable-usd",
+            buyer_email="buyer@example.org", client=Provider(), method="lava_paypal",
+        )
+    assert unavailable.value.status_code == 503
+    assert unavailable.value.detail == "payment_fx_unavailable"
+    assert await db_session.scalar(select(func.count()).select_from(PaymentInvoice)) == 0

@@ -187,21 +187,20 @@ async def handle_message(event, db, dialog) -> bool:
         due = lava_top_checkout_amount(amount, surcharge_exempt=partner.lava_top_surcharge_exempt)
     else:
         due = amount
+    due_text = f"{due:,} ₽"
+    if method in USD_METHODS:
+        from decimal import Decimal
+
+        from app.payments.usd_fx import fetch_usd_quote
+
+        quote = await fetch_usd_quote()
+        estimate = quote.amount(Decimal(due))
+        due_text = f"≈ ${estimate:,.2f} USD (курс ЦБ, точная сумма после создания счёта)"
     action = await new_action(db, str(event.from_user.id), ACTION_KIND, {
         "partner_id": partner.id, "amount": str(amount), "buyer_email": buyer_email, "payment_provider": method,
     })
     dialog.state, dialog.data = "menu", {}
     await db.commit()
-    due_text = f"{due:,} ₽"
-    if method in USD_METHODS:
-        from decimal import ROUND_HALF_UP, Decimal
-
-        from app.billing.fx import current_fx
-
-        fx = await current_fx(db)
-        rate = Decimal(str(fx.get("observed_rate", fx["rate"])))
-        estimate = (Decimal(due) / rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        due_text = f"≈ {estimate:,.2f} USD (точная сумма после создания счёта)"
     await show(
         event, f"Способ оплаты: {LABELS[method]}\nСоздать счёт на {due_text}?\n"
         f"На баланс зачислится {amount:,} ₽."

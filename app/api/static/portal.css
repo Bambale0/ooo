@@ -299,3 +299,5 @@ td code,.mono-link{font:12px ui-monospace,Consolas,monospace;color:#ccff00!impor
 .portal-body .pg-panel textarea { font:inherit; }
 .portal-body .pg-panel pre { background:var(--p-bg); color:var(--p-ink); }
 @media(max-width:760px){.portal-body .button { min-height:44px; }}
+
+.toast-error{padding:14px 20px;background:#351d20;color:#ffc2c6;border:1px solid #6b383d;border-radius:var(--p-radius)}
