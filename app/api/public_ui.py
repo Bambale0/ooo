@@ -177,6 +177,12 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         t("Текст", "Text"), t("Изображения", "Images"), t("Видео", "Video"),
     )
     hero_tags = "".join(f"<span>{tag}</span>" for tag in tags)
+    # The apex docs host intentionally forwards only its legacy public assets.
+    # Load the shared theme from the API origin when the reference is hosted separately.
+    theme_url = "/ui/cult.css?v=1"
+    if get_settings().public_docs_url and not (landing or pricing or partners):
+        theme_url = get_settings().public_api_base_url.rstrip("/") + theme_url
+    theme_url = escape(theme_url, quote=True)
     return HTMLResponse(
         f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -185,7 +191,7 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         f'{seo_head(title, description, path, lang)}'
         '<link rel="icon" href="/ui/logo-mark.svg" type="image/svg+xml">'
         '<link rel="stylesheet" href="/ui/brand.css?v=8">'
-        '<link rel="stylesheet" href="/ui/cult.css?v=1"><script src="/ui/brand.js?v=3" defer></script>'
+        f'<link rel="stylesheet" href="{theme_url}"><script src="/ui/brand.js?v=3" defer></script>'
         f'</head><body class="{body_class}">'
         f'<a class="skip-link" href="#main">{t("К содержимому", "Skip to content")}</a>'
         '<header class="site-header"><div class="header-inner">'
