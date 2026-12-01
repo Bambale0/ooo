@@ -223,7 +223,28 @@ async def model_detail(slug: str, db: DbSession, request: Request):
         description = (f"{name} через API Нейроныч: {capability}, актуальные тарифы в рублях, "
                        "поддерживаемые конфигурации и документация для разработчиков.")
     docs = escape(docs_href(), quote=True)
-    content = f'<p><a href="/models">Все модели API</a> · <a href="{docs}#models">Документация API</a></p>'
+    content = (
+        '<nav class="model-breadcrumb" aria-label="Хлебные крошки">'
+        '<a href="/">Главная</a> <span aria-hidden="true">/</span> '
+        '<a href="/models">Все модели API</a> <span aria-hidden="true">/</span> '
+        f'<span aria-current="page">{escape(heading)}</span></nav>'
+    )
+    if slug in _CATEGORIES:
+        category_notes = {
+            "video": ("Сценарии: ролики по описанию, анимация изображений и видеореференсы.",
+                      "Длительность, разрешение и способ оплаты зависят от модели и режима."),
+            "image": ("Сценарии: иллюстрации, товарные изображения и редактирование.",
+                      "Размер, качество и поддержка исходных изображений зависят от модели."),
+            "text": ("Сценарии: ассистенты, работа с текстом и автоматизация.",
+                     "Возможности ввода, параметры и тарификация отличаются у разных моделей."),
+        }
+        first, second = category_notes[slug]
+        content += (
+            '<section class="motion-category-guide"><h2>Как выбрать модель</h2>'
+            f"<p>{first} {second}</p>"
+            "<p>Сравните тарифы ниже и откройте страницу модели для проверки параметров и API-примеров.</p>"
+            f'<a href="{docs}#models">Справочник API ↗</a></section>'
+        )
     if slug not in _CATEGORIES:
         from app.dashboard.playground_ui import playground_view
         from app.dashboard.web import _csrf_for_session, _partner_from_cookie
@@ -251,11 +272,17 @@ async def model_detail(slug: str, db: DbSession, request: Request):
                 'Войдите в личный кабинет, чтобы рассчитать стоимость и выполнить платную генерацию.</p>'
                 f'<a class="button primary" href="{cabinet}">Войти и попробовать модель →</a>'
             )
+        category = {"video": "video", "image": "image", "llm": "text"}.get(model.modality)
+        category_link = f'<a href="/models/{category}">Другие модели этой категории ↗</a>' if category else ""
         content += (
-            f'<section class="model-profile"><p class="eyebrow">01 / MODEL PROFILE</p>'
+            '<nav class="model-section-nav" aria-label="Разделы модели">'
+            '<a href="#model-overview">Возможности</a><a href="#playground">Песочница</a>'
+            '<a href="#examples">Примеры</a><a href="#integrations">Интеграция</a>'
+            '<a href="#model-tariffs">Тарифы</a></nav>'
+            f'<section id="model-overview" class="model-profile"><p class="eyebrow">01 / MODEL PROFILE</p>'
             f'<h2>О модели {escape(name)}</h2><p>{escape(description)}</p>'
             f'<p>Model ID: <code>{escape(slug)}</code></p><p>Endpoint: <code>{endpoint}</code></p>'
-            '<h3>Особенности и параметры API</h3>' + details_html + '</section>'
+            '<h3>Особенности и параметры API</h3>' + details_html + category_link + '</section>'
             '<section id="playground" class="model-playground"><p class="eyebrow">02 / LIVE PLAYGROUND</p>'
             + sandbox + '</section>'
             '<section id="examples" class="model-profile"><p class="eyebrow">03 / API EXAMPLES</p>'
@@ -263,7 +290,8 @@ async def model_detail(slug: str, db: DbSession, request: Request):
         )
         root = docs_href("?lang=ru&integration=1")
         content += render_model_selection([model], base_url, root, slug)
-    content += render_catalog(rows, await _catalog_fx(db, rows), directory=slug in _CATEGORIES)
+    content += '<section id="model-tariffs" aria-label="Модели и тарифы">'
+    content += render_catalog(rows, await _catalog_fx(db, rows), directory=slug in _CATEGORIES) + "</section>"
     response = page(f"{heading} — цены в рублях | Нейроныч", content, pricing=True,
                     seo_path=model_path(slug), seo_headline=heading, seo_description=description,
                     model_page=slug not in _CATEGORIES,
