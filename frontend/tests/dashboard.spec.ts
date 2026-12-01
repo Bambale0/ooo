@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 const id = "gpt-image-2.5-sunburst";
 const instruction = "# Интеграция " + id + "\nPOST /v1/images/generations\n" + "A".repeat(220);
 const model = {
-  id, name: "GPT Image 2.5 Sunburst", category: "image", endpoint: "/v1/images/generations",
+  id, name: "GPT Image 2.5 Sunburst", category: "image", public: true, endpoint: "/v1/images/generations",
   details: ["Проверенный параметр"], agentInstructions: instruction,
   examples: [{ method: "POST /v1/images/generations", body: { model: id, prompt: "test" } }],
 };
@@ -11,7 +11,7 @@ const data = { apiBaseUrl: "https://example.test", docsUrl: "/docs", balanceDisp
   models: [{ id, name: model.name, category: "image" }], model };
 
 test.beforeEach(async ({ page }) => {
-  await page.route("**/cabinet/integration-data?*", async route => {
+  await page.route("**/cabinet/integration-data*", async route => {
     const selected = new URL(route.request().url()).searchParams.get("model");
     await route.fulfill({ json: { ...data, model: selected ? model : null } });
   });
@@ -54,7 +54,7 @@ test("directory search and session expiry", async ({ page }) => {
   await expect(page.getByRole("link", { name: new RegExp(model.name) })).toBeVisible();
   await page.getByRole("searchbox").fill("no matching model");
   await expect(page.getByText("Нет доступных моделей по этому запросу.")).toBeVisible();
-  await page.route("**/cabinet/integration-data?*", route => route.fulfill({ status: 401, json: {} }));
+  await page.route("**/cabinet/integration-data*", route => route.fulfill({ status: 401, json: {} }));
   await page.goto("/cabinet-ui/?model=" + id);
   await expect(page.getByRole("link", { name: "Войти", exact: true })).toBeVisible();
 });
