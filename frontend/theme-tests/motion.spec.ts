@@ -28,6 +28,16 @@ test("real intro plays; transform is scrubbed in both directions; motion can be 
   const hero = page.locator("#motion-hero");
   await expect.poll(() => hero.evaluate(el => (el as HTMLVideoElement).currentTime), { timeout: 15000 }).toBeGreaterThan(.1);
   await expect(hero).toHaveJSProperty("muted", true);
+  await expect(hero).toHaveCSS("opacity", "1");
+  const heroBounds = (await hero.boundingBox())!;
+  expect(heroBounds.width).toBeGreaterThan(1400);
+  await page.mouse.move(heroBounds.x + heroBounds.width * .79, heroBounds.y + heroBounds.height * .45);
+  await expect.poll(() => page.locator(".motion-pixel-field").evaluate(el => {
+    const canvas = el as HTMLCanvasElement;
+    const ctx = canvas.getContext("2d");
+    return Boolean(ctx && ctx.getImageData(0, 0, canvas.width, canvas.height).data.some((v, i) => i % 4 === 3 && v > 0));
+  })).toBe(true);
+  await page.mouse.move(0, 0);
   const height = await page.locator(".motion-scroll").evaluate(el => (el as HTMLElement).offsetHeight);
   await page.locator("#motion-play").click();
   await expect(page.locator("#motion-play")).toHaveAttribute("aria-pressed", "false");
@@ -112,4 +122,20 @@ test("failed video keeps a usable poster, heading and catalog link", async ({ pa
   await expect(page.locator(".motion-scroll")).toHaveClass(/is-fallback/, { timeout: 15000 });
   await expect(page.locator(".motion-stage-copy h2")).toBeVisible();
   await expect(page.locator(".motion-stage-copy a")).toHaveAttribute("href", "#possibilities");
+});
+
+test("record rendered desktop and mobile scenes for visual review", async ({ page }, testInfo) => {
+  for (const [label, width, height] of [["desktop",1440,900], ["mobile",390,844]] as const) {
+    await page.setViewportSize({width,height});
+    await openHome(page);
+    const hero = page.locator("#motion-hero");
+    await expect.poll(() => hero.evaluate(el => (el as HTMLVideoElement).currentTime), {timeout:15000}).toBeGreaterThan(.1);
+    await page.evaluate(async () => { await document.fonts.ready; });
+    await page.screenshot({path:testInfo.outputPath(label+"-hero.png")});
+    await scrollScene(page,.55);
+    await expect.poll(() => currentTime(page), {timeout:15000}).toBeGreaterThan(4);
+    await page.screenshot({path:testInfo.outputPath(label+"-transform.png")});
+    await page.locator("#capabilities-title").scrollIntoViewIfNeeded();
+    await page.screenshot({path:testInfo.outputPath(label+"-gallery.png")});
+  }
 });
