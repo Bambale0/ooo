@@ -38,6 +38,7 @@ ERRORS = {
     "telegram_id_already_assigned": "Этот Telegram ID уже привязан к другому аккаунту.",
     "payment_provider_temporarily_unavailable": "Платёжный сервис временно недоступен. Проверьте этот счёт позже.",
     "payment_provider_not_configured": "Пополнение временно недоступно. Администратор уже может проверить настройки.",
+    "payment_fx_unavailable": "Не удалось получить актуальный курс доллара. Повторите попытку позже.",
     "buyer_email_required": "Для оплаты через Lava.top сначала укажите email для чека.",
     "buyer_email_rejected_by_provider": (
         "Lava.top не принимает этот email для покупки. Email владельца магазина нельзя использовать для оплаты "

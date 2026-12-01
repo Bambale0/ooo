@@ -49,4 +49,6 @@ def invoice_method(payment) -> str:
 
 def checkout_label(payment) -> str:
     currency = payment.checkout_currency
-    return f"{payment.checkout_amount:,.2f} {'₽' if currency == 'RUB' else currency}"
+    if currency == "USD":
+        return f"${payment.checkout_amount:,.2f} USD"
+    return f"{payment.checkout_amount:,.2f} ₽"

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from time import perf_counter
 
 from fastapi import HTTPException, status
@@ -180,14 +180,27 @@ async def create_or_resume_lava_invoice(
     An ambiguous create is never blindly retried.
     """
     from app.billing.service import lock_partner_for_update
-
-    partner = await lock_partner_for_update(db, partner.id)
-    if partner.status != "active":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="partner_not_active")
+    from app.payments.usd_fx import fetch_usd_quote
 
     if method not in LAVA_ASSETS:
         raise HTTPException(422, "invalid_payment_method")
     normalized_email = normalize_buyer_email(buyer_email)
+    usd_quote = None
+    if method in USD_METHODS:
+        if partner.status != "active":
+            raise HTTPException(403, "partner_not_active")
+        # No external I/O while holding the partner balance lock. Recheck
+        # idempotency under the lock below before using this new quote.
+        prior_id = await db.scalar(select(PaymentInvoice.id).where(
+            PaymentInvoice.partner_id == partner.id,
+            PaymentInvoice.idempotency_key == idempotency_key,
+        ))
+        if prior_id is None:
+            usd_quote = await fetch_usd_quote()
+
+    partner = await lock_partner_for_update(db, partner.id)
+    if partner.status != "active":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="partner_not_active")
     payment = (
         await db.execute(
             select(PaymentInvoice).where(
@@ -222,13 +235,12 @@ async def create_or_resume_lava_invoice(
     if method in USD_METHODS:
         from app.billing.fx import current_fx, snapshot
 
-        fx = await current_fx(db)
-        # Use the observed/operator RUB/USD-equivalent rate, not the internal valuation floor.
-        rate = Decimal(str(fx.get("observed_rate", fx["rate"])))
-        usd = (provider_amount_rub / rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        if usd <= 0:
-            raise HTTPException(422, "invalid_invoice_amount")
-        checkout_fx = {**snapshot(fx), "lava_checkout_amount": str(usd), "lava_checkout_rub_per_usd": str(rate)}
+        # A prior invoice is never repriced, even if the official rate has changed.
+        if usd_quote is None:
+            raise HTTPException(409, "idempotency_conflict")
+        fx = await current_fx(db)  # Internal RUB/USDT coverage remains unchanged.
+        usd = usd_quote.amount(provider_amount_rub)
+        checkout_fx = {**snapshot(fx), **usd_quote.snapshot(), "lava_checkout_amount": str(usd)}
     payment = PaymentInvoice(
         partner_id=partner.id,
         provider="lava_top",

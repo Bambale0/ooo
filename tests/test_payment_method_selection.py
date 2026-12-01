@@ -18,6 +18,8 @@ from tests.test_telegram_cabinet import partner
 
 cabinet = cabinet_fixture
 
+pytestmark = pytest.mark.usefixtures("fixed_cbr_fx")
+
 
 @pytest.fixture
 def both_methods(monkeypatch):

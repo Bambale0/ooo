@@ -93,3 +93,21 @@ def fixed_test_fx(monkeypatch):
 
     monkeypatch.setattr("app.billing.fx.current_fx", rate)
     monkeypatch.setattr("app.billing.incidents.current_fx", rate)
+
+
+@pytest.fixture
+def fixed_cbr_fx(monkeypatch):
+    """Provide deterministic official FX at the HTTP boundary, never hit live CBR."""
+    import httpx
+
+    async def cbr(self, request):
+        assert request.url.host == "www.cbr.ru"
+        assert request.url.path == "/scripts/XML_daily.asp"
+        date = request.url.params["date_req"].replace("/", ".")
+        body = (
+            f'<ValCurs Date="{date}"><Valute><CharCode>USD</CharCode>'
+            '<Nominal>1</Nominal><Value>100,00</Value></Valute></ValCurs>'
+        )
+        return httpx.Response(200, content=body.encode())
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", cbr)

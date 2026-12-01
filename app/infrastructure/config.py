@@ -95,6 +95,7 @@ class Settings(BaseSettings):
     lava_top_offer_id: str | None = None
     lava_top_base_url: str = "https://gate.lava.top"
     lava_top_timeout_seconds: float = Field(default=10.0, gt=0)
+    cbr_fx_timeout_seconds: float = Field(default=12.0, gt=0, le=30)
     lava_top_card_enabled: bool = False
     lava_top_visa_enabled: bool = False
     lava_top_paypal_enabled: bool = False
