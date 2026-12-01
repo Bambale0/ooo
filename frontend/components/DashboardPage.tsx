@@ -16,6 +16,7 @@ const CLASSIC = "/cabinet?section=integration&ui=classic";
 type ModelSummary = { id: string; name: string; category: string };
 type Model = ModelSummary & {
   endpoint: string;
+  public: boolean;
   details: string[];
   agentInstructions: string;
   examples: { method: string; body: Record<string, unknown> }[];
@@ -267,7 +268,7 @@ function ModelProfile({ model, base }: { model: Model; base: string }) {
           onClick={() => window.location.assign(cabinet("playground", model.id))}>
           <Play size={17} aria-hidden="true" />Попробовать модель <ArrowUpRight size={15} aria-hidden="true" />
         </MagneticButton>
-        <motion.a href={"/models/" + encodeURIComponent(model.id)} whileHover={reduced ? undefined : { color: "#CCFF00", y: -2 }}
+        <motion.a href={model.public ? "/models/" + encodeURIComponent(model.id) : cabinet("models")} whileHover={reduced ? undefined : { color: "#CCFF00", y: -2 }}
           transition={SPRING} className="inline-flex min-h-11 items-center gap-2 border border-cult-border px-6 py-3 text-sm">
           Характеристики и цены <ArrowUpRight size={15} aria-hidden="true" />
         </motion.a>
