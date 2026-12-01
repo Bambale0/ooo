@@ -3,12 +3,14 @@ import { test, expect, type Page } from "@playwright/test";
 test.use({ reducedMotion: "no-preference", viewport: { width: 1440, height: 900 } });
 
 async function openHome(page: Page, blocked: string[] = []) {
+  const origin = process.env.MOTION_LIVE_ORIGIN || "http://127.0.0.1:4174";
+  await page.unrouteAll({behavior:"wait"});
   await page.route("**/*", route => {
     const url = new URL(route.request().url());
-    if (url.origin === "http://127.0.0.1:4174" && !blocked.includes(url.pathname)) return route.continue();
+    if (url.origin === origin && !blocked.includes(url.pathname)) return route.continue();
     return route.abort();
   });
-  const response = await page.goto("/home.html");
+  const response = await page.goto(process.env.MOTION_LIVE_ORIGIN ? "/" : "/home.html");
   expect(response?.status()).toBe(200);
 }
 async function scrollScene(page: Page, progress: number) {
