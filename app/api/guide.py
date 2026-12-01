@@ -56,11 +56,12 @@ async def public_asset(asset: str):
     resource = files("app.api").joinpath("static", asset)
     if not resource.is_file():
         raise HTTPException(status_code=404)
-    return Response(
-        resource.read_bytes(),
-        media_type=_ASSETS[asset],
-        headers={"Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff"},
-    )
+    headers = {"Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff"}
+    if _ASSETS[asset] == "font/woff2":
+        # Public font binaries are identical for every account and may be used
+        # by the separate documentation origin. Never enable credentialed CORS.
+        headers["Access-Control-Allow-Origin"] = "*"
+    return Response(resource.read_bytes(), media_type=_ASSETS[asset], headers=headers)
 
 
 async def _public_connection_guide(db: DbSession, lang: str, model: str = "", output: str = "") -> Response:
