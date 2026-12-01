@@ -224,7 +224,7 @@
   body .pg-actions { border-top:1px solid var(--cult-border); padding-top:16px; }
   body .pg-actions .button { white-space:normal; }
   body .pg-panel img,body .pg-panel video { border-radius:10px; height:auto; max-width:100%; }
-  body .model-page .pg-panel .button-primary { background:var(--acid); border-color:var(--acid); }
+  body.model-page .pg-panel .button-primary { background:var(--acid); border-color:var(--acid); }
 
   /* Telegram/Yandex authentication, registration, and confirmation. */
   .cult-auth .topbar { background:var(--cult-black); }
