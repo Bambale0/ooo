@@ -244,6 +244,38 @@ async def cabinet(request: Request, db: DbSession) -> HTMLResponse:
 
     return await render_portal(request, db, partner, session_id)
 
+@router.get("/cabinet/integration-data", include_in_schema=False)
+async def integration_data(request: Request, db: DbSession) -> JSONResponse:
+    """Read-only projection of the existing session-scoped integration catalogue."""
+    from app.api.model_integration import agent_instructions, documented_models, model_document
+
+    headers = {**_HEADERS, "Vary": "Cookie"}
+    partner, session_id = await _partner_from_cookie(request, db)
+    if partner is None or session_id is None:
+        return JSONResponse({"detail": "cabinet_not_authenticated"}, status_code=401, headers=headers)
+    rows = await documented_models(db, partner.id)
+    slug = request.query_params.get("model", "")
+    selected = next((row for row in rows if row.slug == slug), None)
+    if slug and selected is None:
+        return JSONResponse({"detail": "model_not_available"}, status_code=404, headers=headers)
+    base_url = get_settings().public_api_base_url.rstrip("/")
+    model = None
+    if selected is not None:
+        doc = model_document(selected.slug, selected.name, base_url)
+        model = {
+            "id": doc.slug, "name": doc.name, "endpoint": doc.endpoint, "category": doc.category,
+            "details": list(doc.details), "agentInstructions": agent_instructions(doc),
+            "examples": [{"method": f"POST /v1/{protocol}", "body": body} for protocol, body in doc.examples],
+        }
+    return JSONResponse({
+        "apiBaseUrl": base_url,
+        "docsUrl": docs_href(),
+        "balanceDisplay": _money(partner.balance_rub),
+        "models": [{"id": row.slug, "name": row.name, "category": row.modality} for row in rows],
+        "model": model,
+    }, headers=headers)
+
+
 @router.post("/cabinet/telegram", include_in_schema=False)
 async def telegram_login(request: Request, payload: TelegramLogin, db: DbSession) -> JSONResponse:
     settings = get_settings()
