@@ -1,0 +1,51 @@
+"""Serve the immutable Next.js export without a second auth or Node runtime."""
+
+from pathlib import Path
+from urllib.parse import urlencode
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse, RedirectResponse
+from starlette.staticfiles import StaticFiles
+
+from app.api.dependencies import DbSession
+
+router = APIRouter(include_in_schema=False)
+_BUILD_ROOT = Path("/app/cabinet-ui")
+
+
+def available() -> bool:
+    return (_BUILD_ROOT / "index.html").is_file() and (_BUILD_ROOT / "_next" / "static").is_dir()
+
+
+def classic_href(model: str) -> str:
+    params = {"section": "integration", "ui": "classic"}
+    if model:
+        params["model"] = model
+    return "/cabinet?" + urlencode(params)
+
+
+@router.get("/cabinet-ui/")
+async def dashboard(request: Request, db: DbSession):
+    from app.dashboard.web import _HEADERS, _partner_from_cookie
+
+    model = request.query_params.get("model", "")[:80]
+    partner, session_id = await _partner_from_cookie(request, db)
+    if partner is None or session_id is None or not available():
+        return RedirectResponse(classic_href(model), status_code=303, headers=_HEADERS)
+    return FileResponse(
+        _BUILD_ROOT / "index.html", media_type="text/html",
+        headers={**_HEADERS, "Vary": "Cookie"},
+    )
+
+
+@router.get("/cabinet-ui/_next/static/{asset:path}")
+async def static_asset(request: Request, asset: str):
+    directory = _BUILD_ROOT / "_next" / "static"
+    if not directory.is_dir():
+        raise HTTPException(404)
+    # StaticFiles validates path containment; only the compiled public asset tree
+    # is reachable. No source, configuration, HTML or account data is served here.
+    response = await StaticFiles(directory=directory).get_response(asset, request.scope)
+    response.headers["Cache-Control"] = "public, max-age=3600"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
