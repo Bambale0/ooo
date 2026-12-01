@@ -250,3 +250,108 @@
     #model-overview,#model-tariffs,#playground,#examples,#integrations,#possibilities { scroll-margin-top:70px; }
   }
 }
+
+/* Full-bleed cinematic composition. Keep tools and forms outside the immersive shell. */
+@media screen {
+  .editorial-home main.container {
+    width:100%; max-width:none; margin:0;
+    --scene-gutter:clamp(20px,5.2vw,100px);
+  }
+  .editorial-home .hero {
+    margin:0; border:0; border-radius:0; min-height:calc(100svh - 86px);
+    background:#050505;
+  }
+  .editorial-home .hero-copy {
+    width:min(64%,920px); padding:clamp(30px,5vw,82px) 0 clamp(80px,9vw,140px) var(--scene-gutter);
+  }
+  .editorial-home .hero h1 {
+    font-size:clamp(62px,8.3vw,140px); letter-spacing:-.072em;
+    line-height:.97; max-width:9ch; margin-block:14px 28px;
+  }
+  .editorial-home .hero-description { max-width:39ch; color:#dedede; }
+  .editorial-home .motion-hero-art::after {
+    background:linear-gradient(90deg,rgba(0,0,0,.91),rgba(0,0,0,.52) 32%,transparent 65%),
+      linear-gradient(0deg,#080808 0%,transparent 22%);
+  }
+  .editorial-home .motion-hero-art video,.editorial-home .motion-hero-art picture img {
+    object-position:70% 50%;
+  }
+  .editorial-home .motion-controls { right:var(--scene-gutter); bottom:30px; }
+  .motion-chapter-links {
+    display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); padding:0 var(--scene-gutter);
+    background:#090909; border-block:1px solid var(--cult-border-strong);
+  }
+  .motion-chapter-links a {
+    display:grid; grid-template-columns:1fr auto; align-items:end; gap:4px;
+    min-width:0; padding:24px clamp(10px,2.4vw,36px); color:var(--cult-text); text-decoration:none;
+    border-left:1px solid var(--cult-border);
+  }
+  .motion-chapter-links a:first-child { border-left:0; padding-left:0; }
+  .motion-chapter-links a span {
+    grid-column:1/-1; font:10px var(--cult-mono); color:var(--cult-muted);
+  }
+  .motion-chapter-links a strong { font:500 clamp(20px,3vw,42px)/1.1 var(--cult-serif); }
+  .motion-chapter-links a:hover,.motion-chapter-links a:focus-visible { color:var(--acid); background:#151515; }
+  .editorial-home .motion-scroll { margin-bottom:0; }
+  .editorial-home .motion-stage-copy { padding-left:var(--scene-gutter); }
+  .editorial-home .motion-stage-index { inset-inline:var(--scene-gutter); }
+  .editorial-home .motion-stage-copy h2 {
+    font-size:clamp(48px,8.4vw,138px); line-height:.96; max-width:10ch;
+  }
+  .editorial-home .motion-stage-visual::after {
+    background:linear-gradient(0deg,#050505 0%,rgba(0,0,0,.18) 30%,transparent 60%),
+      linear-gradient(90deg,rgba(0,0,0,.35),transparent 65%);
+  }
+  .editorial-home .motion-stage-visual video { object-fit:cover; }
+  .editorial-home .document>section:not(.motion-scroll):not(.motion-chapter-links):not(.motion-chrome) {
+    max-width:1536px; width:auto; margin-inline:auto; padding-inline:var(--scene-gutter);
+  }
+  .editorial-home .editorial-capabilities { padding-block:clamp(64px,9vw,150px); margin-block:0; }
+  .editorial-home .editorial-capabilities h2 { font-size:clamp(44px,6.6vw,104px); line-height:1; }
+  .editorial-home .capability-index {
+    display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:clamp(14px,2vw,32px);
+    border:0; margin-top:clamp(28px,5vw,80px);
+  }
+  .editorial-home .capability-row.motion-capability,
+  .editorial-home .capability-row.motion-capability:nth-child(even) {
+    position:relative; grid-template-columns:minmax(0,1fr); grid-template-areas:"num" "visual" "copy" "link";
+    grid-template-rows:auto auto 1fr auto; align-items:start; border-block:0; min-height:0;
+    padding:0; gap:18px;
+  }
+  .editorial-home .capability-row.motion-capability:nth-child(2) { margin-top:clamp(28px,5.5vw,82px); }
+  .editorial-home .capability-row.motion-capability:nth-child(3) { margin-top:clamp(56px,11vw,164px); }
+  .editorial-home .motion-visual { height:auto; aspect-ratio:4/5; }
+  .editorial-home .motion-capability h3 { font-size:clamp(28px,3.8vw,60px); margin:0 0 12px; }
+  .editorial-home .motion-capability-copy p { font-size:15px; }
+  .editorial-home .motion-capability-copy code { font-size:11px; }
+  .editorial-home .motion-chrome { margin:0 0 clamp(52px,8vw,120px); min-height:65svh; }
+  .editorial-home .motion-chrome>div { padding-inline:var(--scene-gutter); }
+  .editorial-home .motion-chrome h2 { font-size:clamp(48px,9vw,140px); line-height:.95; max-width:10ch; }
+  .motion-pixel-field { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:4; }
+  .motion-enabled .motion-capability .motion-visual img { transform:scale(var(--scene-zoom,1)); }
+  .motion-enabled .motion-capability:hover .motion-visual img { transform:scale(1.09); }
+  @media(max-width:859px) {
+    .editorial-home main.container { --scene-gutter:16px; }
+    .editorial-home .hero { display:flex; min-height:0; margin:0; }
+    .editorial-home .hero-art.motion-hero-art { height:clamp(240px,66vw,450px); }
+    .editorial-home .hero-copy { width:auto; padding:8px var(--scene-gutter) 18px; }
+    .editorial-home .hero h1 { font-size:clamp(48px,12vw,80px); max-width:none; margin-block:10px 18px; }
+    .editorial-home .hero-description { margin-top:10px; }
+    .editorial-home .motion-controls { right:auto; bottom:auto; margin-inline:var(--scene-gutter); }
+    .motion-chapter-links { padding-inline:var(--scene-gutter); }
+    .motion-chapter-links a { padding:14px 9px; font-size:11px; }
+    .motion-chapter-links a strong { font-size:clamp(14px,4vw,24px); overflow-wrap:anywhere; }
+    .motion-chapter-links a span { font-size:8px; }
+    .editorial-home .motion-stage-copy h2 { font-size:clamp(44px,11vw,76px); }
+    .editorial-home .motion-stage-visual video { object-fit:contain; object-position:center 25%; }
+    .editorial-home .motion-stage-copy .motion-local-control { display:block; margin-top:10px; }
+    .editorial-home .capability-index { grid-template-columns:minmax(0,1fr); gap:42px; }
+    .editorial-home .capability-row.motion-capability:nth-child(n) { margin:0; }
+    .editorial-home .motion-chrome { min-height:50svh; }
+    .motion-pixel-field { display:none; }
+  }
+  @media(prefers-reduced-motion:reduce) {
+    .motion-pixel-field { display:none; }
+    .motion-stage-copy .motion-local-control { display:none!important; }
+  }
+}
