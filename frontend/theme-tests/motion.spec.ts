@@ -2,9 +2,10 @@ import { test, expect, type Page } from "@playwright/test";
 
 test.use({ reducedMotion: "no-preference", viewport: { width: 1440, height: 900 } });
 
-async function openHome(page: Page) {
+async function openHome(page: Page, blocked: string[] = []) {
   await page.route("**/*", route => {
-    if (new URL(route.request().url()).origin === "http://127.0.0.1:4174") return route.continue();
+    const url = new URL(route.request().url());
+    if (url.origin === "http://127.0.0.1:4174" && !blocked.includes(url.pathname)) return route.continue();
     return route.abort();
   });
   const response = await page.goto("/home.html");
@@ -78,10 +79,9 @@ test("mobile uses the portrait and poster without downloading desktop videos", a
 });
 
 test("failed video keeps a usable poster, heading and catalog link", async ({ page }) => {
-  await page.route("**/ui/motion-hero.mp4", route => route.abort());
-  await openHome(page);
-  // Register this later than the origin filter so the specific route wins.
-  await page.route("**/ui/motion-transform.mp4", route => route.abort());
+  await openHome(page, ["/ui/motion-hero.mp4", "/ui/motion-transform.mp4"]);
+  await expect(page.locator("#motion-hero")).not.toHaveClass(/is-playing/);
+  await expect(page.locator(".motion-mobile-art img")).toBeVisible();
   await page.locator(".motion-scroll").scrollIntoViewIfNeeded();
   await expect(page.locator(".motion-scroll")).toHaveClass(/is-fallback/, { timeout: 15000 });
   await expect(page.locator(".motion-stage-copy h2")).toBeVisible();
