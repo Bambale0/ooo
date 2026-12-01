@@ -37,6 +37,29 @@ _ALLOWED_SECTIONS = frozenset(
 )
 
 
+def _checkout_redirect_url(invoice: PaymentInvoice | None) -> str | None:
+    """Only navigate to a known payment provider's HTTPS checkout after a successful create."""
+    if invoice is None or invoice.status != "active" or not invoice.invoice_url:
+        return None
+    url = invoice.invoice_url
+    if "\\" in url or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in url):
+        return None
+    allowed_hosts = {"lava_top": {"app.lava.top"}, "crypto_pay": {"t.me", "pay.crypt.bot"}}
+    try:
+        parts = urlsplit(url)
+        if (
+            parts.scheme != "https"
+            or parts.hostname not in allowed_hosts.get(invoice.provider, set())
+            or parts.username is not None
+            or parts.password is not None
+            or parts.port not in (None, 443)
+        ):
+            return None
+    except ValueError:
+        return None
+    return url
+
+
 def _int_value(value: str | None, *, default: int, minimum: int, maximum: int) -> int:
     if value is None or not value.isascii() or not value.isdecimal():
         return default
@@ -392,7 +415,7 @@ async def portal_action(
         except (ValueError, ValidationError) as exc:
             raise HTTPException(422, "invalid_invoice_request") from exc
         try:
-            await create_invoice(payload, db, partner)
+            invoice = await create_invoice(payload, db, partner)
         except HTTPException as exc:
             notices = {
                 "payment_provider_temporarily_unavailable": "payment_unavailable",
@@ -408,6 +431,11 @@ async def portal_action(
             return RedirectResponse(
                 f"/cabinet?section=credits&notice={notice}", status_code=303, headers=_HEADERS,
             )
+        checkout_url = _checkout_redirect_url(invoice)
+        if checkout_url:
+            # Persist the invoice before the browser leaves our origin.
+            await db.commit()
+            return RedirectResponse(checkout_url, status_code=303, headers=_HEADERS)
         destination = "invoices"
     elif action == "cancel_invoice":
         from app.payments.router import cancel_invoice

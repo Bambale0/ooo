@@ -693,3 +693,45 @@ async def test_payment_unavailable_returns_to_cabinet(portal_browser, portal_acc
     page = await portal_browser.get(response.headers["location"])
     assert page.status_code == 200 and "Не удалось создать счёт" in page.text
     assert "payment_provider_temporarily_unavailable" not in page.text
+
+
+@pytest.mark.parametrize(
+    ("method", "provider", "status", "payment_url", "should_redirect"),
+    [
+        ("lava_top", "lava_top", "active", "https://app.lava.top/pay/test", True),
+        ("lava_card", "lava_top", "active", "https://app.lava.top/pay/test", True),
+        ("lava_visa", "lava_top", "active", "https://app.lava.top/pay/test", True),
+        ("lava_paypal", "lava_top", "active", "https://app.lava.top/pay/test", True),
+        ("crypto_pay", "crypto_pay", "active", "https://t.me/CryptoBot?start=test", True),
+        ("lava_card", "lava_top", "creation_unknown", "https://app.lava.top/pay/test", False),
+        ("lava_card", "lava_top", "credited", "https://app.lava.top/pay/test", False),
+        ("lava_card", "lava_top", "active", None, False),
+        ("lava_card", "lava_top", "active", "http://app.lava.top/pay/test", False),
+        ("lava_card", "lava_top", "active", "https://app.lava.top.evil.example/pay/test", False),
+        ("lava_card", "lava_top", "active", "https://app.lava.top@evil.example/pay/test", False),
+        ("lava_card", "lava_top", "active", "https://app.lava.top:444/pay/test", False),
+        ("lava_card", "lava_top", "active", "https://app.lava.top\\@evil.example/pay/test", False),
+    ],
+)
+async def test_invoice_creation_redirects_only_to_active_trusted_checkout(
+    portal_browser, portal_accounts, monkeypatch, method, provider, status, payment_url, should_redirect,
+):
+    own, *_ = portal_accounts
+    csrf = await _authenticate(portal_browser, own)
+
+    async def create(payload, db, partner):
+        return PaymentInvoice(
+            partner_id=partner.id, provider=provider, status=status,
+            invoice_url=payment_url, requested_rub=Decimal("1000"),
+            idempotency_key=payload.idempotency_key,
+        )
+
+    monkeypatch.setattr("app.payments.router.create_invoice", create)
+    response = await _post(portal_browser, csrf, "create_invoice", requested_rub="1000",
+                           idempotency_key="web-checkout-redirect", buyer_email="buyer@example.org",
+                           payment_method=method)
+    assert response.status_code == 303
+    if should_redirect:
+        assert response.headers["location"] == payment_url
+    else:
+        assert response.headers["location"].startswith("/cabinet?section=invoices")
