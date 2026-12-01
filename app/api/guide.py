@@ -7,13 +7,14 @@ from importlib.resources import files
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from sqlalchemy import select
 
 from app.api.dependencies import DbSession
 from app.api.marketing import marketing_page
 from app.api.model_explorer import render_catalog
 from app.api.model_integration import model_document, model_download, render_model_selection
+from app.api.motion_ui import CATEGORY_ART, MOTION_MEDIA
 from app.api.native_video_reference import REVIEWED_VIDEO_MODELS, render_native_video_reference
 from app.api.partner_reference import render_reference, table
 from app.api.public_ui import page
@@ -30,6 +31,9 @@ router = APIRouter()
 
 _ASSETS = {
     "brand.css": "text/css",
+    "motion.css": "text/css",
+    "motion.js": "text/javascript",
+    **MOTION_MEDIA,
     "cult.css": "text/css",
     "inter-latin-wght-normal.woff2": "font/woff2",
     "inter-cyrillic-wght-normal.woff2": "font/woff2",
@@ -61,6 +65,8 @@ async def public_asset(asset: str):
         # Public font binaries are identical for every account and may be used
         # by the separate documentation origin. Never enable credentialed CORS.
         headers["Access-Control-Allow-Origin"] = "*"
+    if asset in MOTION_MEDIA:
+        return FileResponse(str(resource), media_type=_ASSETS[asset], headers=headers)
     return Response(resource.read_bytes(), media_type=_ASSETS[asset], headers=headers)
 
 
@@ -260,7 +266,8 @@ async def model_detail(slug: str, db: DbSession, request: Request):
     content += render_catalog(rows, await _catalog_fx(db, rows), directory=slug in _CATEGORIES)
     response = page(f"{heading} — цены в рублях | Нейроныч", content, pricing=True,
                     seo_path=model_path(slug), seo_headline=heading, seo_description=description,
-                    model_page=slug not in _CATEGORIES)
+                    model_page=slug not in _CATEGORIES,
+                    motion_art=CATEGORY_ART.get(rows[0][0].modality))
     if slug not in _CATEGORIES:
         # The authenticated variant contains a session-bound CSRF token, never cache it.
         response.headers["Cache-Control"] = "private, no-store"
