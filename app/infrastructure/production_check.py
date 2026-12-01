@@ -23,7 +23,9 @@ def validate_production_config() -> list[str]:
         url = urlsplit(getattr(settings, name))
         if url.scheme != "https" or not url.hostname or url.username or url.password:
             errors.append(f"{name.upper()} must be an HTTPS URL without credentials")
-    if settings.payment_provider == "lava_top":
+    if settings.payment_provider == "lava_top" or any((
+        settings.lava_top_card_enabled, settings.lava_top_visa_enabled, settings.lava_top_paypal_enabled,
+    )):
         if not settings.lava_top_api_key:
             errors.append("LAVA_TOP_API_KEY is required when PAYMENT_PROVIDER=lava_top")
         if not settings.lava_top_offer_id:

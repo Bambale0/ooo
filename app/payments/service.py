@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from time import perf_counter
 
 from fastapi import HTTPException, status
@@ -22,6 +22,7 @@ from app.payments.lava_top import (
     lava_top_checkout_amount,
     safe_lava_error_details,
 )
+from app.payments.methods import LAVA_ASSETS, USD_METHODS, available_methods, invoice_method
 from app.payments.models import PaymentInvoice, PaymentRefund
 from app.payments.schemas import normalize_buyer_email
 
@@ -49,7 +50,7 @@ async def create_or_resume_invoice(
     )
     payment = existing_result.scalar_one_or_none()
     may_submit = payment is None
-    if payment is not None and payment.requested_rub != Decimal(requested_rub):
+    if payment is not None and (payment.provider != "crypto_pay" or payment.requested_rub != Decimal(requested_rub)):
         raise HTTPException(409, "idempotency_conflict")
     if payment is None:
         payment = PaymentInvoice(
@@ -123,13 +124,17 @@ async def create_configured_invoice(
     buyer_email: str | None = None,
     crypto_client: CryptoPayClient | None = None,
     lava_client: LavaTopClient | None = None,
+    method: str | None = None,
 ) -> PaymentInvoice:
     """Create with the configured provider while preserving one local idempotency key."""
     from app.infrastructure.config import get_settings
     from app.payments.crypto_pay import get_crypto_pay_client
 
     settings = get_settings()
-    if settings.payment_provider == "lava_top":
+    if method is not None and method not in available_methods():
+        raise HTTPException(503, "payment_provider_not_configured")
+    chosen = method or settings.payment_provider
+    if chosen in LAVA_ASSETS:
         effective_buyer_email = buyer_email or partner.payment_email
         if not effective_buyer_email:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="buyer_email_required")
@@ -147,6 +152,7 @@ async def create_configured_invoice(
             idempotency_key=idempotency_key,
             buyer_email=effective_buyer_email,
             client=client,
+            method=chosen,
         )
     return await create_or_resume_invoice(
         db,
@@ -165,8 +171,9 @@ async def create_or_resume_lava_invoice(
     idempotency_key: str,
     buyer_email: str,
     client: LavaTopClient,
+    method: str = "lava_top",
 ) -> PaymentInvoice:
-    """Create one custom-price Lava.top SBP invoice.
+    """Create one custom-price Lava.top invoice.
 
     Lava.top does not expose merchant POST idempotency. Persist a correlation
     marker and send it through supported clientUtm fields for read-only recovery.
@@ -178,6 +185,8 @@ async def create_or_resume_lava_invoice(
     if partner.status != "active":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="partner_not_active")
 
+    if method not in LAVA_ASSETS:
+        raise HTTPException(422, "invalid_payment_method")
     normalized_email = normalize_buyer_email(buyer_email)
     payment = (
         await db.execute(
@@ -190,8 +199,8 @@ async def create_or_resume_lava_invoice(
     if payment is not None:
         if payment.requested_rub != Decimal(requested_rub):
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="idempotency_conflict")
-        if payment.provider != "lava_top":
-            return payment
+        if payment.provider != "lava_top" or invoice_method(payment) != method:
+            raise HTTPException(409, "idempotency_conflict")
         if payment.buyer_email and payment.buyer_email.lower() != normalized_email:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="idempotency_conflict")
         partner.payment_email = normalized_email
@@ -209,13 +218,25 @@ async def create_or_resume_lava_invoice(
     provider_amount_rub = lava_top_checkout_amount(
         requested_rub, surcharge_exempt=partner.lava_top_surcharge_exempt
     )
+    checkout_fx = None
+    if method in USD_METHODS:
+        from app.billing.fx import current_fx, snapshot
+
+        fx = await current_fx(db)
+        # Use the observed/operator RUB/USD-equivalent rate, not the internal valuation floor.
+        rate = Decimal(str(fx.get("observed_rate", fx["rate"])))
+        usd = (provider_amount_rub / rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if usd <= 0:
+            raise HTTPException(422, "invalid_invoice_amount")
+        checkout_fx = {**snapshot(fx), "lava_checkout_amount": str(usd), "lava_checkout_rub_per_usd": str(rate)}
     payment = PaymentInvoice(
         partner_id=partner.id,
         provider="lava_top",
         idempotency_key=idempotency_key,
         requested_rub=Decimal(requested_rub),
         provider_amount_rub=provider_amount_rub,
-        accepted_assets="RUB:SBP",
+        accepted_assets=LAVA_ASSETS[method],
+        fx_snapshot=checkout_fx,
         buyer_email=normalized_email,
         status="creating",
         creation_claimed_until=utc_now() + timedelta(seconds=60),
@@ -229,11 +250,14 @@ async def create_or_resume_lava_invoice(
 
     create_started = perf_counter()
     try:
-        provider_invoice = await client.create_sbp_invoice(
-            amount_rub=int(provider_amount_rub),
-            buyer_email=normalized_email,
-            payment_id=payment.id,
-        )
+        if method == "lava_top":
+            provider_invoice = await client.create_sbp_invoice(
+                amount_rub=int(provider_amount_rub), buyer_email=normalized_email, payment_id=payment.id,
+            )
+        else:
+            provider_invoice = await client.create_checkout_invoice(
+                method=method, amount=payment.checkout_amount, buyer_email=normalized_email, payment_id=payment.id,
+            )
     except LavaTopBuyerEmailRejected as exc:
         payment = await _lock_payment(db, payment.id)
         if payment.credited_at is not None or payment.paid_at is not None or payment.provider_reference is not None:
@@ -284,7 +308,7 @@ async def create_or_resume_lava_invoice(
         ) from exc
 
     payment = await _lock_payment(db, payment.id)
-    if Decimal(provider_invoice.amount) != payment.amount_due_rub or provider_invoice.currency.upper() != "RUB":
+    if not lava_checkout_matches(payment, provider_invoice):
         payment.provider_reference = provider_invoice.invoice_id
         payment.status = "creation_unknown"
         payment.creation_claimed_until = None
@@ -376,6 +400,16 @@ async def cancel_configured_invoice(
     )
 
 
+def lava_checkout_matches(payment: PaymentInvoice, provider_invoice: LavaTopInvoice) -> bool:
+    try:
+        return (
+            provider_invoice.currency.upper() == payment.checkout_currency
+            and Decimal(provider_invoice.amount) == payment.checkout_amount
+        )
+    except (ValueError, ArithmeticError):
+        return False
+
+
 async def sync_lava_provider_invoice(
     db: AsyncSession,
     *,
@@ -400,7 +434,7 @@ async def sync_lava_provider_invoice(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="payment_provider_id_conflict")
     if provider_invoice.correlation_id not in {None, payment.id}:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="payment_provider_id_conflict")
-    if provider_invoice.currency.upper() != "RUB" or Decimal(provider_invoice.amount) != payment.amount_due_rub:
+    if not lava_checkout_matches(payment, provider_invoice):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="payment_amount_or_currency_mismatch")
     if payment.buyer_email:
         if provider_invoice.status == "paid" and not provider_invoice.buyer_email:
@@ -417,10 +451,14 @@ async def sync_lava_provider_invoice(
     if provider_invoice.status == "paid":
         payment.status = "paid_waiting_credit"
         payment.paid_at = _parse_datetime(provider_invoice.paid_at) or utc_now()
-        payment.paid_asset = "RUB"
-        payment.paid_amount = payment.amount_due_rub
-        payment.paid_fiat_rate = Decimal(1)
-        payment.paid_usd_rate = await _rub_to_usdt_rate(db, payment)
+        payment.paid_asset = payment.checkout_currency
+        payment.paid_amount = payment.checkout_amount
+        if payment.checkout_currency == "USD":
+            payment.paid_fiat_rate = Decimal(str(payment.fx_snapshot["lava_checkout_rub_per_usd"]))
+            payment.paid_usd_rate = Decimal(1)
+        else:
+            payment.paid_fiat_rate = Decimal(1)
+            payment.paid_usd_rate = await _rub_to_usdt_rate(db, payment)
         await db.flush()
         return await credit_paid_invoice(db, payment_id=payment.id)
     if payment.paid_at is not None or payment.status == "paid_waiting_credit":

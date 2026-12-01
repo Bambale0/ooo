@@ -5,26 +5,15 @@ from uuid import UUID
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from app.infrastructure.config import get_settings
 from app.payments.creation_recovery import expire_lava_creation_claims
+from app.payments.methods import LABELS, LAVA_ASSETS, USD_METHODS, available_methods, checkout_label, invoice_method
 from app.payments.models import PaymentInvoice
 from app.payments.schemas import normalize_buyer_email
 from app.telegram.models import BotAction
 from app.telegram.service import new_action, partner_for, pending_action
 from app.telegram.ui import keyboard, show, status_label
 
-LABELS = {"lava_top": "СБП · Lava.top", "crypto_pay": "Крипто Бот · USDT / TON"}
 ACTION_KIND = "invoice_create_selected"
-
-
-def available_methods() -> tuple[str, ...]:
-    settings = get_settings()
-    methods = []
-    if settings.lava_top_api_key and settings.lava_top_offer_id and settings.lava_top_webhook_secret:
-        methods.append("lava_top")
-    if settings.crypto_pay_api_token:
-        methods.append("crypto_pay")
-    return tuple(methods)
 
 
 def _require_method(method: str) -> None:
@@ -35,13 +24,15 @@ def _require_method(method: str) -> None:
 async def _begin(event, dialog, partner, method: str) -> None:
     _require_method(method)
     dialog.data = {"payment_provider": method}
-    if method == "lava_top" and not partner.payment_email:
+    if method in LAVA_ASSETS and not partner.payment_email:
         dialog.state = "topup_email"
-        await show(event, "Укажите email для чека и оплаты через СБП. Затем попросим сумму.", keyboard(back="topup"))
+        await show(
+            event, "Укажите email для чека и оплаты через Lava.top. Затем попросим сумму.", keyboard(back="topup"),
+        )
         return
     dialog.state = "topup"
     email_text = ""
-    if method == "lava_top":
+    if method in LAVA_ASSETS:
         dialog.data = {**dialog.data, "buyer_email": partner.payment_email}
         email_text = f"Email для чека: {partner.payment_email}.\n"
     await show(
@@ -65,8 +56,8 @@ async def _show_invoice(event, payment) -> None:
     else:
         details = "Баланс пополнится автоматически после подтверждения оплаты."
     await show(
-        event, f"Счёт {payment.id}\nСпособ: {LABELS.get(payment.provider, payment.provider)}\n"
-        f"Сумма пополнения: {payment.requested_rub:.2f} ₽\nК оплате: {payment.amount_due_rub:.2f} ₽\n"
+        event, f"Счёт {payment.id}\nСпособ: {LABELS.get(invoice_method(payment), payment.provider)}\n"
+        f"Сумма пополнения: {payment.requested_rub:.2f} ₽\nК оплате: {checkout_label(payment)}\n"
         f"Статус: {status_label(payment.status)}\n\n{details}", keyboard(*buttons, back="balance"),
     )
 
@@ -92,7 +83,7 @@ async def _confirm(event, db, action_id: str, actor: str) -> bool:
     existing = await db.scalar(select(PaymentInvoice).where(
         PaymentInvoice.partner_id == partner.id, PaymentInvoice.idempotency_key == idempotency_key,
     ))
-    if existing is not None and existing.provider != method:
+    if existing is not None and invoice_method(existing) != method:
         raise HTTPException(409, "idempotency_conflict")
     if method == "crypto_pay":
         from app.payments.crypto_pay import get_crypto_pay_client
@@ -108,7 +99,8 @@ async def _confirm(event, db, action_id: str, actor: str) -> bool:
 
         payment = await create_or_resume_lava_invoice(
             db, partner=partner, requested_rub=int(payload["amount"]),
-            idempotency_key=idempotency_key, buyer_email=payload["buyer_email"], client=get_lava_top_client(),
+            idempotency_key=idempotency_key, buyer_email=payload["buyer_email"],
+            client=get_lava_top_client(), method=method,
         )
     action.status = "applied"
     await db.commit()
@@ -159,7 +151,7 @@ async def handle_callback(event, db, dialog) -> bool:
         await show(
             event, f"Баланс: {partner.balance_rub:.2f} ₽\n{credit}"
             f"Доступный баланс: {partner.available_balance_rub:.2f} ₽\n\n{email}"
-            "Доступны СБП через Lava.top и Крипто Бот (USDT / TON). "
+            "Доступные способы: " + ", ".join(LABELS[m] for m in methods) + ". "
             "Перед созданием счёта покажем сумму к оплате и сумму зачисления. "
             "Зачисление происходит автоматически после подтверждения оплаты.",
             keyboard(("Пополнить", "topup"), ("Мои счета", "payments:0"), ("Изменить email", "payment_email")),
@@ -189,7 +181,7 @@ async def handle_message(event, db, dialog) -> bool:
         raise ValueError("amount")
     amount = int(value)
     buyer_email = dialog.data.get("buyer_email")
-    if method == "lava_top":
+    if method in LAVA_ASSETS:
         from app.payments.lava_top import lava_top_checkout_amount
 
         due = lava_top_checkout_amount(amount, surcharge_exempt=partner.lava_top_surcharge_exempt)
@@ -200,10 +192,20 @@ async def handle_message(event, db, dialog) -> bool:
     })
     dialog.state, dialog.data = "menu", {}
     await db.commit()
+    due_text = f"{due:,} ₽"
+    if method in USD_METHODS:
+        from decimal import ROUND_HALF_UP, Decimal
+
+        from app.billing.fx import current_fx
+
+        fx = await current_fx(db)
+        rate = Decimal(str(fx.get("observed_rate", fx["rate"])))
+        estimate = (Decimal(due) / rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        due_text = f"≈ {estimate:,.2f} USD (точная сумма после создания счёта)"
     await show(
-        event, f"Способ оплаты: {LABELS[method]}\nСоздать счёт на {due:,} ₽?\n"
+        event, f"Способ оплаты: {LABELS[method]}\nСоздать счёт на {due_text}?\n"
         f"На баланс зачислится {amount:,} ₽."
-        + (f"\nEmail для чека: {buyer_email}" if method == "lava_top" else ""),
+        + (f"\nEmail для чека: {buyer_email}" if method in LAVA_ASSETS else ""),
         keyboard(("Подтвердить", f"confirm:{action.id}"), back="topup"),
     )
     return True

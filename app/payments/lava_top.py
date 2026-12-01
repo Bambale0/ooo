@@ -10,6 +10,7 @@ from uuid import UUID
 import httpx
 
 from app.infrastructure.config import get_settings
+from app.payments.methods import LAVA_ROUTES
 
 
 class LavaTopError(RuntimeError):
@@ -102,14 +103,27 @@ class LavaTopClient:
         offer_id: str | None = None,
         payment_id: str | None = None,
     ) -> LavaTopInvoice:
+        return await self.create_checkout_invoice(
+            method="lava_top", amount=Decimal(amount_rub), buyer_email=buyer_email,
+            offer_id=offer_id, payment_id=payment_id,
+        )
+
+    async def create_checkout_invoice(
+        self, *, method: str, amount: Decimal, buyer_email: str,
+        offer_id: str | None = None, payment_id: str | None = None,
+    ) -> LavaTopInvoice:
+        currency, provider, payment_method = LAVA_ROUTES[method]
+        if not amount.is_finite() or amount <= 0 or amount != amount.quantize(Decimal("0.01")):
+            raise ValueError("invalid checkout amount")
         payload: dict[str, object] = {
             "email": buyer_email,
             "offerId": offer_id or self.offer_id,
-            "currency": "RUB",
-            "amount": amount_rub,
-            "paymentProvider": "PAY2ME",
-            "paymentMethod": "SBP",
+            "currency": currency,
+            "amount": amount,
+            "paymentProvider": provider,
         }
+        if payment_method:
+            payload["paymentMethod"] = payment_method
         if payment_id is not None:
             payload["clientUtm"] = {
                 "utm_source": "neironych", "utm_medium": "api_topup", "utm_content": str(UUID(payment_id)),
@@ -194,13 +208,14 @@ class LavaTopClient:
         params: list[tuple[str, str]] | None = None,
     ) -> Any:
         try:
-            response = await self._client().request(
-                method,
-                path,
-                json=payload,
-                headers={"X-Api-Key": self.api_key, "Accept": "application/json"},
-                params=params,
-            )
+            headers = {"X-Api-Key": self.api_key, "Accept": "application/json"}
+            request_data: dict[str, Any] = {"json": payload}
+            if payload is not None and isinstance(amount := payload.get("amount"), Decimal):
+                # Exact JSON numeric token: never convert money to a binary float.
+                other = {key: value for key, value in payload.items() if key != "amount"}
+                request_data = {"content": json.dumps(other)[:-1] + ',"amount":' + format(amount, "f") + "}"}
+                headers["Content-Type"] = "application/json"
+            response = await self._client().request(method, path, headers=headers, params=params, **request_data)
             if allow_not_found and response.status_code == 404:
                 return None
             response.raise_for_status()
