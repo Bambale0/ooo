@@ -17,3 +17,8 @@ nginx/ssl
 ops/backup
 
 .backup.env
+frontend/node_modules
+frontend/.next
+frontend/out
+frontend/playwright-report
+frontend/test-results
