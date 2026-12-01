@@ -119,7 +119,23 @@ jobs:
         run: alembic check
 
       - name: Test
+        env:
+          CULT_FIXTURES_DIR: ${{ runner.temp }}/cult-fixtures
         run: python -m pytest -q
+
+      - name: Set up Node for rendered-page visual checks
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+
+      - name: Verify the design across all rendered pages
+        working-directory: frontend
+        env:
+          CULT_FIXTURES_DIR: ${{ runner.temp }}/cult-fixtures
+        run: |
+          npm ci --no-fund --no-audit
+          npx playwright install --with-deps chromium
+          npx playwright test --config playwright.theme.config.ts
 
       - name: Encrypted backup and isolated restore
         env:
