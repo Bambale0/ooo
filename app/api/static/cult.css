@@ -162,7 +162,9 @@
   .portal-body .workspace-chip strong { color:var(--cult-text); }
   .portal-body .workspace-icon { background:var(--acid); color:var(--cult-black); border-radius:50%; }
   .portal-body .nav-caption { color:var(--cult-muted); font-weight:500; letter-spacing:.10em; }
-  .portal-body .nav-item { border-radius:0; min-height:44px; }
+  .portal-body .nav-item { border-radius:0; min-height:44px; white-space:normal; }
+  .portal-body .button { min-height:44px; }
+  .portal-body input:focus,.portal-body select:focus,.portal-body textarea:focus { border-color:var(--acid); box-shadow:none; }
   .portal-body .nav-item.active { color:var(--acid)!important; background:var(--p-hover); }
   .portal-body .nav-item.active .nav-symbol { color:var(--acid); }
   .portal-body .nav-symbol,.portal-body .sidebar-bottom a { color:var(--cult-muted); }
