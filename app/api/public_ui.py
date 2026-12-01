@@ -192,9 +192,9 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
     theme_url = "/ui/cult.css?v=1"
     if get_settings().public_docs_url and not (landing or pricing or partners):
         theme_url = get_settings().public_api_base_url.rstrip("/") + theme_url
-    motion_css = escape(theme_url.replace("cult.css", "motion.css"), quote=True)
+    motion_css = escape(theme_url.replace("cult.css?v=1", "motion.css?v=2"), quote=True)
     theme_url = escape(theme_url, quote=True)
-    motion_script = '<script src="/ui/motion.js?v=1" defer></script>' if landing or pricing or partners else ""
+    motion_script = '<script src="/ui/motion.js?v=2" defer></script>' if landing or pricing or partners else ""
     if landing:
         visual = hero_art(ru)
     else:
