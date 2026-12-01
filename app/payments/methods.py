@@ -17,8 +17,8 @@ LAVA_ASSETS = {
 }
 LAVA_ROUTES = {
     "lava_top": ("RUB", "PAY2ME", "SBP"),
-    "lava_card": ("RUB", "PAY2ME", "CARD"),
-    "lava_visa": ("USD", "UNLIMINT", None),
+    "lava_card": ("RUB", "SMART_GLOCAL", "CARD"),
+    "lava_visa": ("USD", "UNLIMIT", "CARD"),
     "lava_paypal": ("USD", "PAYPAL", None),
 }
 USD_METHODS = frozenset({"lava_visa", "lava_paypal"})

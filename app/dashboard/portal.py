@@ -391,7 +391,23 @@ async def portal_action(
             )
         except (ValueError, ValidationError) as exc:
             raise HTTPException(422, "invalid_invoice_request") from exc
-        await create_invoice(payload, db, partner)
+        try:
+            await create_invoice(payload, db, partner)
+        except HTTPException as exc:
+            notices = {
+                "payment_provider_temporarily_unavailable": "payment_unavailable",
+                "payment_provider_not_configured": "payment_unavailable",
+                "payment_fx_unavailable": "payment_fx_unavailable",
+                "buyer_email_required": "payment_email_required",
+                "buyer_email_rejected_by_provider": "payment_email_rejected",
+            }
+            notice = notices.get(str(exc.detail))
+            if notice is None:
+                raise
+            await db.rollback()
+            return RedirectResponse(
+                f"/cabinet?section=credits&notice={notice}", status_code=303, headers=_HEADERS,
+            )
         destination = "invoices"
     elif action == "cancel_invoice":
         from app.payments.router import cancel_invoice

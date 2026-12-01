@@ -150,6 +150,16 @@ def page_html(
         if notice == "updated"
         else ""
     )
+    payment_notices = {
+        "payment_unavailable": (
+            "Не удалось создать счёт. Проверьте раздел счетов или выберите другой способ оплаты."
+        ),
+        "payment_fx_unavailable": "Не удалось получить актуальный курс доллара. Повторите попытку позже.",
+        "payment_email_required": "Укажите email для чека.",
+        "payment_email_rejected": "Платёжный сервис не принял email. Укажите другой адрес.",
+    }
+    if notice in payment_notices:
+        info = f'<div class="toast-error" role="alert">{_e(payment_notices[notice])}</div>'
     admin_link = (
         '<a href="/cabinet/broadcasts" class="nav-item">Рассылки · админ</a>'
         if settings.admin_telegram_id and partner.telegram_id == settings.admin_telegram_id else ""

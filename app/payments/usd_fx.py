@@ -5,10 +5,12 @@ import logging
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
-from xml.etree import ElementTree
+from xml.etree.ElementTree import ParseError
 from zoneinfo import ZoneInfo
 
 import httpx
+from defusedxml.common import DefusedXmlException
+from defusedxml.ElementTree import fromstring
 from fastapi import HTTPException
 
 from app.infrastructure.config import get_settings
@@ -49,7 +51,7 @@ async def fetch_usd_quote() -> UsdQuote:
         body = response.content
         if len(body) > 256_000 or b"<!DOCTYPE" in body.upper():
             raise ValueError("invalid CBR document")
-        root = ElementTree.fromstring(body)
+        root = fromstring(body, forbid_dtd=True, forbid_entities=True, forbid_external=True)
         effective = datetime.strptime(root.attrib["Date"], "%d.%m.%Y").date()
         if root.tag != "ValCurs" or not 0 <= (today - effective).days <= 14:
             raise ValueError("invalid effective date")
@@ -61,7 +63,9 @@ async def fetch_usd_quote() -> UsdQuote:
         if nominal <= 0 or not value.is_finite() or not 0 < value < Decimal("1e12"):
             raise ValueError("invalid USD rate")
         rate = value / nominal
-    except (TimeoutError, httpx.HTTPError, ElementTree.ParseError, KeyError, ValueError, InvalidOperation) as exc:
+    except (
+        TimeoutError, httpx.HTTPError, ParseError, DefusedXmlException, KeyError, ValueError, InvalidOperation,
+    ) as exc:
         logger.warning("cbr_usd_fx_unavailable", extra={"error_type": type(exc).__name__})
         raise HTTPException(503, "payment_fx_unavailable") from exc
     return UsdQuote(rate, effective, datetime.now(UTC))

@@ -19,9 +19,9 @@ pytestmark = pytest.mark.usefixtures("fixed_cbr_fx")
 @pytest.mark.parametrize(
     ("method", "currency", "amount", "provider", "payment_method"),
     [
-        ("lava_card", "RUB", Decimal("1500"), "PAY2ME", "CARD"),
+        ("lava_card", "RUB", Decimal("1500"), "SMART_GLOCAL", "CARD"),
         ("lava_paypal", "USD", Decimal("15.25"), "PAYPAL", None),
-        ("lava_visa", "USD", Decimal("15.25"), "UNLIMINT", None),
+        ("lava_visa", "USD", Decimal("15.25"), "UNLIMIT", "CARD"),
     ],
 )
 async def test_checkout_contract(method, currency, amount, provider, payment_method):
@@ -229,7 +229,7 @@ async def test_usd_checkout_fetches_original_rate_for_each_new_invoice(db_sessio
     assert calls == [Decimal("18.75"), Decimal("20.00")]
 
 
-@pytest.mark.parametrize("failure", ["timeout", "http", "invalid_xml", "invalid_rate", "future_date"])
+@pytest.mark.parametrize("failure", ["timeout", "http", "invalid_xml", "invalid_rate", "future_date", "doctype"])
 async def test_usd_checkout_failure_does_not_create_invoice(db_session, monkeypatch, failure):
     from sqlalchemy import func, select
 
@@ -244,6 +244,8 @@ async def test_usd_checkout_failure_does_not_create_invoice(db_session, monkeypa
             return httpx.Response(503)
         if failure == "invalid_xml":
             return httpx.Response(200, content=b"not xml")
+        if failure == "doctype":
+            return httpx.Response(200, content=b"<!DOCTYPE ValCurs [<!ENTITY x \"abc\">]><ValCurs>&x;</ValCurs>")
         date = request.url.params["date_req"].replace("/", ".")
         if failure == "future_date":
             date = "01.01.2099"
