@@ -13,6 +13,12 @@ COPY requirements.lock ./
 RUN pip install --no-cache-dir --require-hashes --prefix=/install -r requirements.lock
 COPY pyproject.toml README.md ./
 COPY app ./app
+COPY --from=frontend-builder /frontend/node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2 /build/app/api/static/
+COPY --from=frontend-builder /frontend/node_modules/@fontsource-variable/inter/files/inter-cyrillic-wght-normal.woff2 /build/app/api/static/
+COPY --from=frontend-builder /frontend/node_modules/@fontsource-variable/playfair-display/files/playfair-display-latin-wght-normal.woff2 /build/app/api/static/
+COPY --from=frontend-builder /frontend/node_modules/@fontsource-variable/playfair-display/files/playfair-display-cyrillic-wght-normal.woff2 /build/app/api/static/
+COPY --from=frontend-builder /frontend/node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2 /build/app/api/static/
+COPY --from=frontend-builder /frontend/node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-cyrillic-wght-normal.woff2 /build/app/api/static/
 COPY media_probe ./media_probe
 RUN pip install --no-cache-dir --prefix=/install --no-deps .
 
@@ -27,6 +33,9 @@ COPY --from=builder /install /usr/local
 COPY alembic ./alembic
 COPY alembic.ini ./
 COPY --from=frontend-builder /frontend/out /app/cabinet-ui
+COPY --from=frontend-builder /frontend/node_modules/@fontsource-variable/inter/LICENSE /app/font-licenses/inter.txt
+COPY --from=frontend-builder /frontend/node_modules/@fontsource-variable/playfair-display/LICENSE /app/font-licenses/playfair-display.txt
+COPY --from=frontend-builder /frontend/node_modules/@fontsource-variable/jetbrains-mono/LICENSE /app/font-licenses/jetbrains-mono.txt
 USER neironych
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
