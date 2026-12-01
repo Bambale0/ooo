@@ -148,3 +148,12 @@ async def test_video_can_be_scrubbed_using_http_range(client):
     assert response.headers["content-range"].startswith("bytes 0-127/")
     assert len(response.content) == 128
     assert "bytes" in response.headers["accept-ranges"]
+
+
+async def test_public_home_content_and_footer_navigation(client):
+    response = await client.get("/")
+    assert response.status_code == 200
+    for anchor in ("possibilities", "use-cases", "home-faq", "getting-started"):
+        assert f'id="{anchor}"' in response.text
+    assert response.text.index('id="possibilities"') < response.text.index('class="motion-scroll"')
+    assert 'aria-label="Разделы сайта"' in response.text
