@@ -30,6 +30,13 @@ router = APIRouter()
 
 _ASSETS = {
     "brand.css": "text/css",
+    "cult.css": "text/css",
+    "inter-latin-wght-normal.woff2": "font/woff2",
+    "inter-cyrillic-wght-normal.woff2": "font/woff2",
+    "playfair-display-latin-wght-normal.woff2": "font/woff2",
+    "playfair-display-cyrillic-wght-normal.woff2": "font/woff2",
+    "jetbrains-mono-latin-wght-normal.woff2": "font/woff2",
+    "jetbrains-mono-cyrillic-wght-normal.woff2": "font/woff2",
     "brand.js": "text/javascript",
     "portal.css": "text/css",
     "portal.js": "text/javascript",
@@ -46,11 +53,15 @@ _ASSETS = {
 async def public_asset(asset: str):
     if asset not in _ASSETS:
         raise HTTPException(status_code=404)
-    return Response(
-        files("app.api").joinpath("static", asset).read_bytes(),
-        media_type=_ASSETS[asset],
-        headers={"Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff"},
-    )
+    resource = files("app.api").joinpath("static", asset)
+    if not resource.is_file():
+        raise HTTPException(status_code=404)
+    headers = {"Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff"}
+    if _ASSETS[asset] == "font/woff2":
+        # Public font binaries are identical for every account and may be used
+        # by the separate documentation origin. Never enable credentialed CORS.
+        headers["Access-Control-Allow-Origin"] = "*"
+    return Response(resource.read_bytes(), media_type=_ASSETS[asset], headers=headers)
 
 
 async def _public_connection_guide(db: DbSession, lang: str, model: str = "", output: str = "") -> Response:

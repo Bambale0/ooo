@@ -15,3 +15,20 @@ remains available using `/cabinet?section=integration&ui=classic`.
 Do not merge without a committed npm lockfile, a passing vulnerability audit,
 browser checks and the repository's existing full CI. No paid provider calls are
 made by browser smoke tests.
+
+
+## Site-wide visual system
+
+`app/api/static/cult.css` is the shared theme for FastAPI's public, authentication
+and cabinet templates, including the contract-driven playground, all transactional
+forms, and the classic integration fallback. React continues to own the
+integration route; the existing server-rendered workflows intentionally remain
+server-rendered. Both use the same Cult palette and typefaces.
+The Docker build packages Latin and Cyrillic OFL-licensed Fontsource fonts.
+The external docs host loads the theme from the API origin; only public font
+assets receive non-credentialed cross-origin access.
+
+The backend pytest suite captures isolated test-account HTML for 34 page variants.
+The required CI job replays those rendered pages and the real contract catalogue
+in Chromium at 1440px and 390px. This checks typography, palette, overflow and
+the disabled paid request control. It does not submit real paid requests.

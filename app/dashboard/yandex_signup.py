@@ -62,8 +62,13 @@ async def begin_signup(subject: str, *, model: str = "") -> HTMLResponse:
     response = HTMLResponse(
         '<!doctype html><html lang="ru"><head><meta charset="utf-8">'
         '<meta http-equiv="refresh" content="0;url=/cabinet/yandex/register">'
-        '<title>Регистрация</title></head><body>'
-        '<a href="/cabinet/yandex/register">Продолжить регистрацию</a></body></html>', headers=_HEADERS,
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<link rel="stylesheet" href="/ui/cabinet.css?v=4">'
+        '<link rel="stylesheet" href="/ui/cult.css?v=1">'
+        '<title>Регистрация</title></head><body class="cult-auth">'
+        '<main class="workspace"><section class="login-card"><h1>Регистрация</h1>'
+        '<a class="primary" href="/cabinet/yandex/register">Продолжить регистрацию</a></section></main></body></html>',
+        headers=_HEADERS,
     )
     response.set_cookie(_COOKIE, token, max_age=_TTL, secure=True, httponly=True, samesite="strict", path="/")
     response.delete_cookie(oauth_cookie, secure=True, httponly=True, samesite="lax", path="/")

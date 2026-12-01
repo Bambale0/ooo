@@ -325,8 +325,12 @@ def session_response(token: str, *, model: str = "") -> HTMLResponse:
     response = HTMLResponse(
         '<!doctype html><html lang="ru"><head><meta charset="utf-8">'
         f'<meta http-equiv="refresh" content="0;url={target}">'
-        "<title>Вход выполнен</title></head><body>"
-        f'<a href="{target}">Открыть личный кабинет</a></body></html>',
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<link rel="stylesheet" href="/ui/cabinet.css?v=4">'
+        '<link rel="stylesheet" href="/ui/cult.css?v=1">'
+        '<title>Вход выполнен</title></head><body class="cult-auth">'
+        '<main class="workspace"><section class="login-card"><h1>Вход выполнен</h1>'
+        f'<a class="primary" href="{target}">Открыть личный кабинет</a></section></main></body></html>',
         headers=_HEADERS,
     )
     response.set_cookie(
