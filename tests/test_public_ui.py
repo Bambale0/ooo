@@ -41,6 +41,7 @@ async def test_public_entry_links_ctas_to_the_configured_telegram_bot(client, mo
     "asset,mime",
     [
         ("brand.css", "text/css"),
+        ("cult.css", "text/css"),
         ("brand.js", "text/javascript"),
         ("logo-mark.svg", "image/svg+xml"),
         ("neuronych.webp", "image/webp"),
@@ -92,3 +93,13 @@ async def test_prices_keep_precision_visibility_and_escape_untrusted_names(clien
     assert "&lt;script&gt;" in body
     assert "<tbody>" in body  # The actual prices remain readable without JavaScript.
     assert 'id="no-results"' in body
+
+
+async def test_separate_docs_origin_uses_api_theme(client, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "public_docs_url", "https://docs.example.test/docs")
+    monkeypatch.setattr(settings, "public_api_base_url", "https://api.example.test")
+    docs = await client.get("/docs")
+    assert docs.status_code == 200
+    assert 'href="https://api.example.test/ui/cult.css?v=1"' in docs.text
+    assert (await client.get("/ui/cult.css")).status_code == 200
