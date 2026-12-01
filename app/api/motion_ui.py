@@ -78,6 +78,7 @@ def chrome_scene(ru: bool) -> str:
         '<video id="motion-chrome" data-src="/ui/motion-chrome.mp4" poster="/ui/motion-chrome-poster.webp" '
         'preload="none" muted playsinline loop disablepictureinpicture aria-hidden="true" tabindex="-1"></video>'
         f'<div><p class="eyebrow">02 / API</p><h2>{headline}</h2>'
-        f'<button class="motion-local-control" type="button" data-motion-toggle aria-pressed="true" hidden>{play}</button>'
+        '<button class="motion-local-control" type="button" data-motion-toggle '
+        f'aria-pressed="true" hidden>{play}</button>'
         '</div></section>'
     )
