@@ -59,7 +59,8 @@ test("reduced motion is static and never requests the video files", async ({ pag
   const requests: string[] = [];
   page.on("request", r => { if (r.url().endsWith(".mp4")) requests.push(r.url()); });
   await openHome(page);
-  await expect(page.locator("#motion-play")).toBeHidden();
+  await expect(page.locator("#motion-play")).toBeVisible();
+  await expect(page.locator("#motion-play")).toHaveAttribute("aria-pressed", "false");
   await expect(page.locator("#motion-hero")).not.toHaveAttribute("src", /.+/);
   await page.locator(".motion-chrome").scrollIntoViewIfNeeded();
   await expect(page.locator("#motion-chrome")).not.toHaveAttribute("src", /.+/);
@@ -68,14 +69,39 @@ test("reduced motion is static and never requests the video files", async ({ pag
   await expect(page.locator(".hero-actions").getByRole("link", { name: "Каталог моделей" })).toHaveAttribute("href", "/models");
 });
 
-test("mobile uses the portrait and poster without downloading desktop videos", async ({ page }) => {
+test("mobile shows real visible hero video above the fold and can scrub the transformation", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openHome(page);
-  await expect(page.locator("#motion-play")).toBeHidden();
-  await expect(page.locator("#motion-hero")).not.toHaveAttribute("src", /.+/);
-  await expect(page.locator(".motion-mobile-art img")).toBeVisible();
-  expect(await page.locator(".motion-mobile-art img").evaluate(el => (el as HTMLImageElement).currentSrc)).toContain("motion-mascot-portrait.webp");
+  await expect(page.locator("#motion-play")).toBeVisible();
+  const hero = page.locator("#motion-hero");
+  await expect.poll(() => hero.evaluate(el => (el as HTMLVideoElement).currentTime), { timeout: 15000 }).toBeGreaterThan(.1);
+  await expect(hero).toHaveClass(/is-playing/);
+  await expect(hero).toHaveCSS("opacity", "1");
+  expect((await hero.boundingBox())!.y).toBeLessThan(600);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await scrollScene(page, .25);
+  await expect.poll(() => currentTime(page), { timeout: 15000 }).toBeGreaterThan(1.5);
+  await scrollScene(page, .8);
+  await expect.poll(() => currentTime(page), { timeout: 15000 }).toBeGreaterThan(6);
+  await scrollScene(page, .15);
+  await expect.poll(() => currentTime(page), { timeout: 15000 }).toBeLessThan(3);
+  const local = page.locator(".motion-stage [data-motion-toggle]");
+  await expect(local).toBeVisible();
+  await local.click();
+  await expect(local).toHaveAttribute("aria-pressed", "false");
+});
+
+test("reduced motion is respected by default but users can explicitly play the intro", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openHome(page);
+  const hero = page.locator("#motion-hero");
+  await expect(hero).not.toHaveAttribute("src", /.+/);
+  const replay = page.locator("#motion-replay");
+  await expect(replay).toBeVisible();
+  await replay.click();
+  await expect.poll(() => hero.evaluate(el => (el as HTMLVideoElement).currentTime), { timeout: 15000 }).toBeGreaterThan(.1);
+  await expect(hero).toHaveCSS("opacity", "1");
+  await expect(page.locator("#motion-play")).toHaveAttribute("aria-pressed", "false");
 });
 
 test("failed video keeps a usable poster, heading and catalog link", async ({ page }) => {
