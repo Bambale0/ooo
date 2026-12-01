@@ -43,10 +43,26 @@ for (const name of pages) {
       expect(style.font).toContain("Cult Inter");
       expect(style.fonts).toBe(true);
       expect(style.overflow).toBeLessThanOrEqual(width);
+      if (name.startsWith("cabinet-") || name === "admin-broadcasts") {
+        expect(await page.locator(".topup-button").evaluate(el => getComputedStyle(el).backgroundColor)).toBe("rgb(204, 255, 0)");
+        expect(await page.locator(".portal-brand").evaluate(el => getComputedStyle(el).fontFamily)).toContain("Cult Playfair");
+      } else {
+        const heading = page.locator("h1").first();
+        await expect(heading).toBeVisible();
+        expect(await heading.evaluate(el => getComputedStyle(el).fontFamily)).toContain("Cult Playfair");
+      }
       if (name === "cabinet-playground" || name === "profile-signed-in") {
         await expect(page.locator("#pg-app")).toBeVisible();
         await expect(page.locator("#pg-run")).toBeDisabled();
         expect(await page.locator("#pg-run").evaluate(el => getComputedStyle(el).backgroundColor)).toBe("rgb(204, 255, 0)");
+        await page.locator("#pg-protocol").selectOption("images/edits");
+        const references = page.locator("#pg-references");
+        await expect(references.locator("input[type=file]")).toBeVisible();
+        await references.locator("input[type=url]").fill("https://example.test/reference.png");
+        await references.getByRole("button", { name: "Добавить ссылку" }).click();
+        await expect(page.locator("#pg-request")).toContainText("https://example.test/reference.png");
+        await references.getByRole("button", { name: "Удалить" }).click();
+        await expect(page.locator("#pg-request")).not.toContainText("https://example.test/reference.png");
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       }
     });
