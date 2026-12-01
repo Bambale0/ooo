@@ -142,7 +142,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cinematic-visual-evidence
-          path: |\n            frontend/test-results/**/desktop-*.png\n            frontend/test-results/**/mobile-*.png
+          path: |
+            frontend/test-results/**/desktop-*.png
+            frontend/test-results/**/mobile-*.png
           if-no-files-found: warn
           retention-days: 7
 
