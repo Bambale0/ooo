@@ -93,7 +93,7 @@
     transform:scaleX(var(--motion-progress,0)); background:var(--acid);
   }
   .motion-scroll-hint { display:none; }
-  .motion-supported .motion-scroll-hint { display:inline; }
+  .motion-enabled .motion-scroll-hint { display:inline; }
   .is-fallback .motion-scroll-hint { display:none; }
 
   .editorial-home .editorial-capabilities { padding-block:40px 0; margin-block:0 84px; }
