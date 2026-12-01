@@ -32,3 +32,7 @@ The backend pytest suite captures isolated test-account HTML for 34 page variant
 The required CI job replays those rendered pages and the real contract catalogue
 in Chromium at 1440px and 390px. This checks typography, palette, overflow and
 the disabled paid request control. It does not submit real paid requests.
+
+## Cinematic motion edition
+
+The public FastAPI templates use first-party `motion.css`, `motion.js` and approved WebP/MP4 assets packaged into the existing image. Motion is progressive enhancement, and the native page remains navigable with JS disabled. The hero plays once, the transformation follows scroll in either direction and the chrome loop plays only in view. User pause, reduced-motion, narrow screens and data saving prevent automatic playback; the static poster/portrait remains. The page never starts an inference request. The audio artwork is archived for future use and does not advertise an unsupported audio model. Production media are served only from an explicit allowlist with HTTP byte ranges. Existing theme checks plus motion-specific Chromium tests are mandatory before release.
