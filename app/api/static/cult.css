@@ -202,6 +202,10 @@
   }
   .portal-body .prompt-preview,.portal-body #integrations pre,.portal-body .secret-field { background:var(--cult-gloss); border-color:var(--cult-border-strong); color:var(--cult-text); }
   .portal-body #integrations .copy-button { background:var(--acid); color:var(--cult-black); border-radius:999px; }
+  .portal-body #integrations h2,.portal-body #integrations h3 { font-family:var(--cult-serif); font-weight:500; }
+  .portal-body #integrations h2 { font-size:clamp(28px,3vw,42px); line-height:1.15; }
+  .portal-body input[type=checkbox],.portal-body input[type=radio] { width:18px; height:18px; min-height:18px; padding:0; flex:none; }
+  .portal-body input[type=file] { height:auto; max-width:100%; }
   .portal-body .skip-link,.cult-auth .skip { background:var(--acid); color:var(--cult-black); }
   .portal-body .chart-bar { background:var(--acid); }
 
@@ -220,6 +224,11 @@
   body .pg-panel pre { font-family:var(--cult-mono); color:var(--cult-text); background:var(--cult-gloss); border-color:var(--cult-border); border-radius:12px; }
   body .pg-panel fieldset { min-width:0; padding:16px; margin:20px 0; border:1px solid var(--cult-border-strong); border-radius:12px; }
   body .pg-panel legend { font-weight:600; color:var(--acid); padding:0 6px; }
+  body .pg-panel fieldset button { min-height:40px; padding:8px 14px; background:var(--cult-raised); color:var(--cult-text); border:1px solid var(--cult-border-strong); border-radius:999px; cursor:pointer; font:500 12px var(--cult-sans); }
+  body .pg-panel fieldset button:hover:not(:disabled) { color:var(--acid); border-color:var(--acid); }
+  body .pg-panel fieldset li { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:6px 0; }
+  body .pg-panel fieldset li button { margin-left:auto; }
+  body .pg-panel fieldset [data-add] { min-height:44px; }
   body .pg-panel ul { padding-left:20px; overflow-wrap:anywhere; }
   body .pg-panel .hint { color:var(--cult-muted); font-size:12px; line-height:1.7; }
   body #pg-estimate { color:var(--acid); padding:16px 0; font-family:var(--cult-mono); font-size:13px; }
