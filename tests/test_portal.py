@@ -2,9 +2,11 @@
 
 import hashlib
 import hmac
+import os
 import re
 import time
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -555,3 +557,92 @@ async def test_packaged_react_shell_preserves_auth_and_classic_fallback(
     (tmp_path / "index.html").unlink()
     unavailable = await portal_browser.get("/cabinet-ui/", follow_redirects=False)
     assert unavailable.status_code == 303
+
+
+async def test_cult_theme_covers_all_html_surfaces(portal_browser, db_session, portal_accounts, monkeypatch):
+    from app.contracts.registry import MODELS
+    from app.dashboard.yandex import _failure
+    from app.dashboard.yandex_signup import _form as signup_form
+
+    own, _, _, _, raw_secret = portal_accounts
+    selected = {
+        "image": "gpt-image-2.5-sunburst",
+        "text": next(slug for slug, entry in MODELS.items() if entry["category"] == "chat"),
+        "video": next(slug for slug, entry in MODELS.items() if entry["category"] == "video"),
+    }
+    for category, slug in selected.items():
+        modality = "llm" if category == "text" else category
+        model = await db_session.scalar(select(Model).where(Model.slug == slug))
+        if model is None:
+            model = Model(slug=slug, name=slug, modality=modality, status="production")
+            db_session.add(model)
+            await db_session.flush()
+        else:
+            model.status = "production"
+        price = await db_session.scalar(select(PartnerPrice).where(PartnerPrice.model_id == model.id).limit(1))
+        if price is None:
+            db_session.add(PartnerPrice(
+                model_id=model.id, price_rub=Decimal("3.50"), provider_cost_usdt=Decimal("0.01"),
+                mode="default", resolution="default", billing_unit="generation",
+            ))
+    await db_session.commit()
+    monkeypatch.setattr(get_settings(), "admin_telegram_id", own.telegram_id)
+    monkeypatch.setattr(get_settings(), "terms_url", "https://example.test/terms")
+    monkeypatch.setattr(get_settings(), "privacy_policy_url", "https://example.test/privacy")
+    output = os.environ.get("CULT_FIXTURES_DIR")
+    directory = Path(output) if output else None
+    if directory is not None:
+        directory.mkdir(parents=True, exist_ok=True)
+
+    def verify(name, html):
+        assert '/ui/cult.css?v=1' in html, name
+        assert raw_secret not in html, name
+        assert "Foreign Tenant Secret" not in html, name
+        if directory is not None:
+            (directory / f"{name}.html").write_text(html, encoding="utf-8")
+
+    async def capture(name, url, *, params=None):
+        response = await portal_browser.get(url, params=params)
+        assert response.status_code == 200, (name, response.status_code, response.text[:300])
+        verify(name, response.text)
+
+    await capture("home", "/")
+    await capture("home-en", "/", params={"lang": "en"})
+    await capture("docs", "/docs")
+    await capture("docs-en", "/docs", params={"lang": "en"})
+    await capture("guide", "/guide")
+    await capture("partners", "/partners")
+    for route in ("models", "price", "prices"):
+        await capture(route, f"/{route}")
+    for category, slug in selected.items():
+        await capture(f"category-{category}", f"/models/{category}")
+        await capture(f"profile-{category}", f"/models/{slug}")
+    await capture("login", "/cabinet")
+    signup = signup_form({"csrf": "test", "legal_version": get_settings().legal_document_version})
+    assert signup.status_code == 200
+    verify("signup", signup.body.decode())
+    verify("auth-error", _failure(403, "invalid_or_expired_oauth_state").body.decode())
+    await _authenticate(portal_browser, own)
+    for section in (
+        "overview", "playground", "activity", "logs", "models", "integration", "keys",
+        "credits", "invoices", "ledger", "referrals", "notifications", "settings",
+    ):
+        params = {"section": section, "ui": "classic"}
+        if section == "playground":
+            params["model"] = selected["image"]
+        await capture(f"cabinet-{section}", "/cabinet", params=params)
+    await capture("cabinet-integration-model", "/cabinet", params={
+        "section": "integration", "model": selected["image"], "ui": "classic",
+    })
+    await capture("profile-signed-in", f"/models/{selected['image']}")
+    await capture("admin-broadcasts", "/cabinet/broadcasts")
+    catalogue = await portal_browser.get("/cabinet/playground/catalog")
+    assert catalogue.status_code == 200
+    if directory is not None:
+        (directory / "playground-catalog.json").write_text(catalogue.text, encoding="utf-8")
+    css = await portal_browser.get("/ui/cult.css")
+    assert css.status_code == 200
+    assert "--acid: #ccff00" in css.text
+    assert "--cult-black: #0a0a0a" in css.text
+    assert "Cult Playfair" in css.text
+    assert "prefers-reduced-motion" in css.text
