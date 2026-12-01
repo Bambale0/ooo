@@ -65,7 +65,7 @@ test("reduced motion is static and never requests the video files", async ({ pag
   await expect(page.locator("#motion-chrome")).not.toHaveAttribute("src", /.+/);
   await expect(page.locator("#motion-transform")).not.toHaveAttribute("src", /.+/);
   expect(requests).toEqual([]);
-  await expect(page.getByRole("link", { name: "Каталог моделей" })).toHaveAttribute("href", "/models");
+  await expect(page.locator(".hero-actions").getByRole("link", { name: "Каталог моделей" })).toHaveAttribute("href", "/models");
 });
 
 test("mobile uses the portrait and poster without downloading desktop videos", async ({ page }) => {
