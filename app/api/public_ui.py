@@ -46,7 +46,10 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
     def t(russian, english):
         return russian if ru else english
 
-    price_url = escape(get_settings().public_api_base_url.rstrip("/") + "/price", quote=True)
+    api_origin = get_settings().public_api_base_url.rstrip("/")
+    price_url = escape(api_origin + "/price", quote=True)
+    models_url = escape(api_origin + "/models", quote=True)
+    partners_url = escape(api_origin + "/partners", quote=True)
     cabinet_url = escape(get_settings().public_api_base_url.rstrip("/") + "/cabinet", quote=True)
     docs_url = escape(docs_href(f"?lang={lang}", legacy_path="/guide"), quote=True)
     home_url = (escape(get_settings().public_api_base_url.rstrip("/") + "/", quote=True)
@@ -159,13 +162,11 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
             f'<small>{t("Надёжная интеграция", "Reliable integration")}</small></a>'
             '</div></section>'
         )
-    # The docs host intentionally exposes only the public reference; keep private cabinet links on site and prices.
-    cabinet_nav_link = (
-        f'<a href="{cabinet_url}">{t("Личный кабинет", "Cabinet")}</a>' if landing or pricing or partners else ""
-    )
+    # Cross-origin navigation targets the configured API site, including from the documentation host.
+    cabinet_nav_link = f'<a href="{cabinet_url}">{t("Личный кабинет", "Cabinet")}</a>'
+    partner_link = "/partners" if landing or pricing or partners else partners_url
     partner_nav_link = (
-        f'<a href="/partners" {"aria-current=page" if partners else ""}>{t("Партнёрам", "Partners")}</a>'
-        if landing or pricing or partners else ""
+        f'<a href="{partner_link}" {"aria-current=page" if partners else ""}>{t("Партнёрам", "Partners")}</a>'
     )
     path = seo_path or ("/partners" if partners else "/" if landing else "/models" if pricing else "/docs")
     description = seo_description or description
@@ -174,11 +175,14 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         "pricing-page model-page" if model_page else "pricing-page" if pricing
         else "reference-page editorial-home" if landing else "reference-page" if partners else "docs-page"
     )
-    eyebrow = "Партнёрская программа" if partners else t("Нейроныч для разработчиков", "Neironych for developers")
+    eyebrow = (
+        "Партнёрская программа" if partners else "КАТАЛОГ / MODEL API" if pricing else
+        t("Нейроныч для разработчиков", "Neironych for developers")
+    )
     tags = ("API", "Разработка", "Реферальные начисления") if partners else (
         t("Текст", "Text"), t("Изображения", "Images"), t("Видео", "Video"),
     )
-    hero_tags = "".join(f"<span>{tag}</span>" for tag in tags)
+    hero_tags = "" if model_page else "".join(f"<span>{tag}</span>" for tag in tags)
     # The apex docs host intentionally forwards only its legacy public assets.
     # Load the shared theme from the API origin when the reference is hosted separately.
     theme_url = "/ui/cult.css?v=1"
@@ -215,7 +219,7 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         f'<a href="{home_url}" {"aria-current=page" if landing else ""}>{t("Обзор", "Overview")}</a>'
         f'<a href="{docs_url}" {"aria-current=page" if not pricing and not landing and not partners else ""}>'
         f"{t('Документация', 'Documentation')}</a>"
-        f'<a href="{price_url}" {"aria-current=page" if pricing else ""}>{t("Модели и цены", "Models & pricing")}</a>'
+        f'<a href="{models_url}" {"aria-current=page" if pricing else ""}>{t("Модели и цены", "Models & pricing")}</a>'
         f'{partner_nav_link}{cabinet_nav_link}</nav>'
         f'{bot_header}'
         f'{language}</div></header><main id="main" tabindex="-1" class="container">'
@@ -229,6 +233,10 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         f"{'<div class=reference-intro>' + introduction + '</div>' if introduction else ''}"
         f"{docs_tools}{body}</article></div>"
         '</main><footer class="site-footer container"><span>Нейроныч · API</span>'
-        f'{partner_nav_link}<a href="#main">{t("Наверх", "Back to top")} ↑</a></footer>'
+        f'<nav aria-label="{t("Разделы сайта", "Site links")}">'
+        f'<a href="{models_url}">{t("Каталог", "Catalog")}</a>'
+        f'<a href="{docs_url}">{t("Документация", "Documentation")}</a>'
+        f'{partner_nav_link}{cabinet_nav_link}</nav>'
+        f'<a href="#main">{t("Наверх", "Back to top")} ↑</a></footer>'
         '<p class="toast" role="status" aria-live="polite" aria-atomic="true"></p></body></html>'
     )
