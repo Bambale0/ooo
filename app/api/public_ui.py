@@ -5,6 +5,7 @@ from html import escape
 
 from fastapi.responses import HTMLResponse
 
+from app.api.motion_ui import artwork, hero_art
 from app.api.seo import seo_head
 from app.infrastructure.config import get_settings
 from app.infrastructure.urls import docs_href
@@ -26,7 +27,8 @@ def _telegram_icon() -> str:
 
 def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, landing: bool = False,
          seo_path: str | None = None, seo_description: str | None = None,
-         seo_headline: str | None = None, partners: bool = False, model_page: bool = False) -> HTMLResponse:
+         seo_headline: str | None = None, partners: bool = False, model_page: bool = False,
+         motion_art: str | None = None) -> HTMLResponse:
     ru = lang == "ru"
     bot_url = telegram_bot_url()
     bot_action = (
@@ -182,7 +184,17 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
     theme_url = "/ui/cult.css?v=1"
     if get_settings().public_docs_url and not (landing or pricing or partners):
         theme_url = get_settings().public_api_base_url.rstrip("/") + theme_url
+    motion_css = escape(theme_url.replace("cult.css", "motion.css"), quote=True)
     theme_url = escape(theme_url, quote=True)
+    motion_script = '<script src="/ui/motion.js?v=1" defer></script>' if landing or pricing or partners else ""
+    if landing:
+        visual = hero_art(ru)
+    else:
+        art = motion_art or ("mascot-portrait" if partners else "neural-infrastructure" if pricing else "")
+        image = artwork(art, lazy=False) if art else (
+            '<img src="/ui/neuronych.webp" width="473" height="1000" alt="">'
+        )
+        visual = f'<div class="hero-art motion-static-art" aria-hidden="true">{image}</div>'
     return HTMLResponse(
         f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -191,7 +203,8 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         f'{seo_head(title, description, path, lang)}'
         '<link rel="icon" href="/ui/logo-mark.svg" type="image/svg+xml">'
         '<link rel="stylesheet" href="/ui/brand.css?v=8">'
-        f'<link rel="stylesheet" href="{theme_url}"><script src="/ui/brand.js?v=3" defer></script>'
+        f'<link rel="stylesheet" href="{theme_url}"><link rel="stylesheet" href="{motion_css}">'
+        f'<script src="/ui/brand.js?v=3" defer></script>{motion_script}'
         f'</head><body class="{body_class}">'
         f'<a class="skip-link" href="#main">{t("К содержимому", "Skip to content")}</a>'
         '<header class="site-header"><div class="header-inner">'
@@ -210,10 +223,7 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         f'<p class="eyebrow">{eyebrow}</p>'
         f'<h1 id="page-title">{headline}</h1><p class="hero-description">{description}</p>'
         f'<div class="hero-actions">{action}</div><div class="hero-tags">'
-        f'{hero_tags}</div></div><div class="hero-art" aria-hidden="true">'
-        '<span class="orbit orbit-one"></span><span class="orbit orbit-two"></span>'
-        '<span class="art-code">{ }</span><img src="/ui/neuronych.webp" width="473" height="1000" alt="">'
-        f'<span class="art-note">{t("Умно. Просто. По делу.", "Smart. Simple. To the point.")}</span></div></section>'
+        f'{hero_tags}</div></div>{visual}</section>'
         f'<div class="{"landing-layout" if landing or partners or model_page else "document-layout"}">{side}'
         f'<article class="document" aria-label="{escape(title, quote=True)}">'
         f"{'<div class=reference-intro>' + introduction + '</div>' if introduction else ''}"
