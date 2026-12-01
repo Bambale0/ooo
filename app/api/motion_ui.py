@@ -55,6 +55,7 @@ def transform_scene(ru: bool) -> str:
     label = "Трансформация" if ru else "Transformation"
     hint = "Прокрутите, чтобы изменить форму" if ru else "Scroll to change its form"
     link = "Исследовать модели" if ru else "Explore models"
+    play = "Движение: включено" if ru else "Motion: on"
     return (
         '<section class="motion-scroll" aria-labelledby="motion-story-title">'
         '<div class="motion-stage"><div class="motion-stage-visual" aria-hidden="true">'
@@ -63,7 +64,9 @@ def transform_scene(ru: bool) -> str:
         'disablepictureinpicture tabindex="-1"></video>'
         '<canvas class="motion-halftone" aria-hidden="true"></canvas></div>'
         '<div class="motion-stage-copy"><p class="eyebrow">01 / ' + label + '</p>'
-        f'<h2 id="motion-story-title">{title}</h2><a class="button" href="#possibilities">{link} ↘</a></div>'
+        f'<h2 id="motion-story-title">{title}</h2><a class="button" href="#possibilities">{link} ↗</a>'
+        '<button class="motion-local-control" type="button" data-motion-toggle '
+        f'aria-pressed="true" hidden>{play}</button></div>'
         '<div class="motion-stage-index" aria-hidden="true"><span>01 — 03</span>'
         '<span class="motion-progress"></span>'
         f'<span class="motion-scroll-hint">{hint}</span></div></div></section>'
