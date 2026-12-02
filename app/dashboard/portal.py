@@ -266,6 +266,16 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
     section = request.query_params.get("section", "overview")
     if section not in _ALLOWED_SECTIONS:
         section = "overview"
+    from app.dashboard.react_ui import REACT_WORKSPACE_SECTIONS, available
+
+    if section in REACT_WORKSPACE_SECTIONS and available() and request.query_params.get("ui") != "classic":
+        from app.dashboard.web import _HEADERS
+
+        params = {"section": section}
+        params.update({key: request.query_params[key][:80]
+                       for key in ("days", "page", "status", "model", "generation", "type")
+                       if key in request.query_params})
+        return RedirectResponse("/cabinet-ui/?" + urlencode(params), status_code=303, headers=_HEADERS)
     csrf = _csrf_for_session(session_id, get_settings().telegram_bot_token or "")
     current_page = _int_value(request.query_params.get("page"), default=1, minimum=1, maximum=100000)
     notice = request.query_params.get("notice", "")[:40]
@@ -349,8 +359,6 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
             return await model_download(rows, slug, base_url, output)
         if slug and not any(row.slug == slug for row in rows):
             raise HTTPException(404, "model_not_available")
-        from app.dashboard.react_ui import available
-
         if available() and request.query_params.get("ui") != "classic":
             target = "/cabinet-ui/" + ("?" + urlencode({"model": slug}) if slug else "")
             from app.dashboard.web import _HEADERS
