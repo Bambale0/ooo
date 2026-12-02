@@ -428,3 +428,11 @@ library deprecation warnings, 122.51s. PostgreSQL-only cases are intentionally
 skipped locally and must pass CI. Final tenant-read fixture extension was also
 rerun separately (10 playground regressions passed). Browser smoke was repeated
 after the final JS/profile changes and passed.
+
+## 2026-12-02 — Native inference failure classification (#176)
+
+- Baseline `3c44c6408416b896195a8d2d544f63388864b674` matches healthy production OCI revision. Prior read-only six-hour correlation: eight events, six distinct generations; two policy refusals, three failed invalid responses and one completed/waived result; zero positive customer charges, six unknown provider costs. Legacy transport/decode event also covers policy and validation observations.
+- Add allowlisted `failure_kind` to existing log event and internal attempt diagnostics: policy_rejection, transport, response_decode, response_validation, other. Preserve event name, phase, validation reason, financial state, API status and retry/validation behavior. Classification describes observed boundary, not final outcome. Monitoring queries must use field (legacy records may lack it).
+- Pinned `.agents` commit `e4a2e491647fb9d88a61e50f1f05f5059235f09f`: initial remote initialization failed; isolated checkout successfully initialized from existing clean pinned local submodule without altering staging or production. Initial import probe failed due to isolated checkout filesystem permissions; test runner uses read-only mount, network none, all capabilities dropped, synthetic DB URL and Python 3.12 production image. No production environment variables/credentials mounted.
+- RED: one unittest with seven failing subtests for absent field. GREEN: same seven scenarios passed; git diff --check passed. Existing pytest full suite and Ruff remain mandatory in CI. No payments, external generation, moderation bypass or DB changes.
+- Skills used: systematic-debugging, test-driven-development, verification-before-completion (pinned `.agents`).
