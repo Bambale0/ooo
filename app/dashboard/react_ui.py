@@ -38,7 +38,9 @@ async def dashboard(request: Request, db: DbSession):
         section = "integration"
     partner, session_id = await _partner_from_cookie(request, db)
     if partner is None or session_id is None or not available():
-        return RedirectResponse(classic_href(model, section=section, request=request), status_code=303, headers=_HEADERS)
+        return RedirectResponse(
+            classic_href(model, section=section, request=request), status_code=303, headers=_HEADERS,
+        )
     return FileResponse(
         _BUILD_ROOT / "index.html", media_type="text/html",
         headers={**_HEADERS, "Vary": "Cookie"},
