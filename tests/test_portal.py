@@ -735,3 +735,31 @@ async def test_invoice_creation_redirects_only_to_active_trusted_checkout(
         assert response.headers["location"] == payment_url
     else:
         assert response.headers["location"].startswith("/cabinet?section=invoices")
+
+
+async def test_react_workspace_data_is_session_scoped_and_exact(portal_browser, portal_accounts):
+    own, _, _, _, raw_secret = portal_accounts
+    denied = await portal_browser.get("/cabinet/workspace-data?section=overview")
+    assert denied.status_code == 401
+    await _authenticate(portal_browser, own)
+    for section in ("overview", "activity", "logs", "ledger"):
+        result = await portal_browser.get("/cabinet/workspace-data", params={"section": section})
+        assert result.status_code == 200, (section, result.text)
+        assert result.headers["cache-control"].startswith("private, no-store")
+        assert "Cookie" in result.headers["vary"]
+        assert result.json()["section"] == section
+        assert "foreign-model-hidden" not in result.text
+        assert "999999" not in result.text
+        assert raw_secret not in result.text
+        assert "Visible own prompt" not in result.text
+    data = (await portal_browser.get("/cabinet/workspace-data?section=overview")).json()
+    assert data["balance"] == "420.75"
+    assert data["usage"]["spent"] == "18.50"
+    assert data["recent"][0]["model"] == "gemini-own"
+    assert data["activeKeys"] == 1
+    filtered = await portal_browser.get("/cabinet/workspace-data?section=logs&status=failed")
+    assert filtered.json()["rows"] == []
+    ledger = (await portal_browser.get("/cabinet/workspace-data?section=ledger")).json()
+    assert ledger["rows"][0]["amount"] == "-18.50"
+    assert ledger["rows"][0]["balanceAfter"] == "420.75"
+    assert (await portal_browser.get("/cabinet/workspace-data?section=credits")).status_code == 422
