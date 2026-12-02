@@ -187,6 +187,18 @@ class NativeRequestTrace:
             if error.actual in {"PNG", "JPEG", "WEBP"} and error.expected in {"PNG", "JPEG", "WEBP"}:
                 event["actual_format"] = error.actual
                 event["expected_format"] = error.expected
+        # Classify the observed boundary, not the final customer or cost outcome.
+        # Keep the legacy event name for existing log consumers.
+        if phase == "provider_policy_rejection" and event.get("validation_reason") == "content_policy_violation":
+            event["failure_kind"] = "policy_rejection"
+        elif isinstance(error, (httpx.TransportError, TimeoutError)):
+            event["failure_kind"] = "transport"
+        elif isinstance(error, json.JSONDecodeError):
+            event["failure_kind"] = "response_decode"
+        elif event.get("validation_reason"):
+            event["failure_kind"] = "response_validation"
+        else:
+            event["failure_kind"] = "other"
         attempt.raw_error = json.dumps(event, separators=(",", ":"))
         # No exception string or exc_info: they may contain signed URLs or keys.
         logger.warning("native_inference_transport_or_decode_failed", extra=event)
