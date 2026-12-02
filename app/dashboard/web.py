@@ -245,6 +245,21 @@ async def cabinet(request: Request, db: DbSession) -> HTMLResponse:
 
     return await render_portal(request, db, partner, session_id)
 
+@router.get("/cabinet/workspace-data", include_in_schema=False)
+async def react_workspace_data(request: Request, db: DbSession) -> JSONResponse:
+    from app.dashboard.workspace import workspace_data
+
+    headers = {**_HEADERS, "Vary": "Cookie"}
+    partner, session_id = await _partner_from_cookie(request, db)
+    if partner is None or session_id is None:
+        return JSONResponse({"detail": "cabinet_not_authenticated"}, status_code=401, headers=headers)
+    try:
+        data = await workspace_data(request, db, partner)
+    except HTTPException as exc:
+        return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=headers)
+    return JSONResponse(data, headers=headers)
+
+
 @router.get("/cabinet/integration-data", include_in_schema=False)
 async def integration_data(request: Request, db: DbSession) -> JSONResponse:
     """Read-only projection of the existing session-scoped integration catalogue."""
