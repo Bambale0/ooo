@@ -571,6 +571,14 @@ async def test_packaged_react_shell_preserves_auth_and_classic_fallback(
     entry = await portal_browser.get("/cabinet?section=integration", follow_redirects=False)
     assert entry.status_code == 303
     assert entry.headers["location"] == "/cabinet-ui/"
+    for section in ("overview", "activity", "logs", "ledger"):
+        entry = await portal_browser.get("/cabinet", params={"section": section}, follow_redirects=False)
+        assert entry.status_code == 303
+        assert entry.headers["location"] == f"/cabinet-ui/?section={section}"
+        fallback = await portal_browser.get("/cabinet", params={"section": section, "ui": "classic"})
+        assert fallback.status_code == 200 and "React shell" not in fallback.text
+    filtered = await portal_browser.get("/cabinet?section=activity&days=7", follow_redirects=False)
+    assert filtered.headers["location"] == "/cabinet-ui/?section=activity&days=7"
     shell = await portal_browser.get("/cabinet-ui/")
     assert shell.status_code == 200 and "React shell" in shell.text
     assert raw_secret not in shell.text
