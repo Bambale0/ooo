@@ -9,7 +9,7 @@ import SmoothScroll from "../components/SmoothScroll";
 import CustomCursor from "../components/CustomCursor";
 
 export const metadata: Metadata = {
-  title: "Нейроныч — интеграция моделей",
+  title: "Нейроныч — личный кабинет",
   robots: { index: false, follow: false },
 };
 

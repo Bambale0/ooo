@@ -13,7 +13,7 @@ from decimal import Decimal
 from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, Form, HTTPException, Request, Response
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import ValidationError
 from sqlalchemy import and_, func, or_, select
 
@@ -144,6 +144,108 @@ async def _usage(db: DbSession, partner_id: str, days: int) -> dict:
     }
 
 
+def _workspace_money(value: Decimal | None) -> str | None:
+    return format(value, ".2f") if value is not None else None
+
+
+def _workspace_generation(gen: Generation, *, detail: bool = False) -> dict:
+    item = {
+        "id": gen.id, "model": gen.model_slug, "status": gen.status,
+        "amount": _workspace_money(gen.actual_charge_rub), "createdAt": gen.created_at.isoformat(),
+    }
+    if detail:
+        item.update({
+            "mode": gen.mode, "resolution": gen.resolution, "duration": gen.duration_seconds,
+            "prompt": (gen.prompt or "")[:1800],
+            "finalizedAt": gen.client_finalized_at.isoformat() if gen.client_finalized_at else None,
+        })
+    return item
+
+
+def _workspace_usage(usage: dict) -> dict:
+    return {
+        "days": usage["days"], "requests": usage["requests"], "completed": usage["completed"],
+        "failed": usage["failed"], "spent": _workspace_money(usage["spent"]),
+        "daily": [{"date": date, "requests": count, "spent": _workspace_money(spent)}
+                  for date, count, spent in usage["daily"]],
+        "models": [{"model": model, "requests": count, "spent": _workspace_money(spent)}
+                   for model, count, spent in usage["models"]],
+    }
+
+
+@router.get("/cabinet/workspace-data", include_in_schema=False)
+async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
+    """A read-only, session-bound projection; no provider credentials or internal costs."""
+    from app.dashboard.web import _HEADERS, _money, _partner_from_cookie
+    from app.infrastructure.urls import docs_href
+
+    headers = {**_HEADERS, "Vary": "Cookie"}
+    partner, session_id = await _partner_from_cookie(request, db)
+    if partner is None or session_id is None:
+        return JSONResponse({"detail": "cabinet_not_authenticated"}, status_code=401, headers=headers)
+    section = request.query_params.get("section", "overview")
+    if section not in {"overview", "activity", "logs", "ledger"}:
+        return JSONResponse({"detail": "section_not_available"}, status_code=404, headers=headers)
+    data = {"section": section, "balanceDisplay": _money(partner.balance_rub), "docsUrl": docs_href()}
+    page = _int_value(request.query_params.get("page"), default=1, minimum=1, maximum=100000)
+    if section in {"overview", "activity"}:
+        usage = await _usage(db, partner.id, 30 if section == "overview" else _period(request))
+        data["usage"] = _workspace_usage(usage)
+        if section == "overview":
+            recent = (await db.execute(
+                select(Generation).where(Generation.partner_id == partner.id)
+                .order_by(Generation.created_at.desc()).limit(7)
+            )).scalars().all()
+            keys = (await db.execute(
+                select(ApiKey).where(ApiKey.partner_id == partner.id)
+                .order_by(ApiKey.created_at.desc()).limit(5)
+            )).scalars().all()
+            active = (await db.execute(
+                select(func.count()).select_from(ApiKey)
+                .where(ApiKey.partner_id == partner.id, ApiKey.is_active.is_(True))
+            )).scalar_one()
+            data.update({
+                "availableBalance": _money(partner.available_balance_rub), "activeKeys": active,
+                "recent": [_workspace_generation(gen) for gen in recent],
+                "keys": [{"name": key.name, "prefix": key.key_prefix, "active": key.is_active} for key in keys],
+            })
+    elif section == "logs":
+        status = request.query_params.get("status", "")
+        model = request.query_params.get("model", "")[:80]
+        query = select(Generation).where(Generation.partner_id == partner.id)
+        if status in {"queued", "submitting", "processing", "completed", "failed", "cancelled"}:
+            query = query.where(Generation.status == status)
+        else:
+            status = ""
+        if model:
+            query = query.where(Generation.model_slug == model)
+        rows, total = await _page_items(db, query.order_by(Generation.created_at.desc(), Generation.id.desc()), page)
+        selected_id = request.query_params.get("generation", "")[:40]
+        selected = None
+        if selected_id:
+            selected = (await db.execute(select(Generation).where(
+                Generation.id == selected_id, Generation.partner_id == partner.id,
+            ))).scalar_one_or_none()
+        data.update({
+            "rows": [_workspace_generation(gen) for gen in rows], "total": total,
+            "page": page, "pageSize": _PAGE_SIZE, "status": status, "model": model,
+            "detail": _workspace_generation(selected, detail=True) if selected else None,
+        })
+    else:
+        operation = request.query_params.get("type", "")[:64]
+        query = select(LedgerEntry).where(LedgerEntry.partner_id == partner.id)
+        if operation:
+            query = query.where(LedgerEntry.operation_type == operation)
+        rows, total = await _page_items(db, query.order_by(LedgerEntry.created_at.desc(), LedgerEntry.id.desc()), page)
+        data.update({
+            "rows": [{"id": row.id, "createdAt": row.created_at.isoformat(), "type": row.operation_type,
+                      "amount": _workspace_money(row.amount_rub), "balance": _workspace_money(row.balance_after_rub)}
+                     for row in rows],
+            "total": total, "page": page, "pageSize": _PAGE_SIZE, "operation": operation,
+        })
+    return JSONResponse(data, headers=headers)
+
+
 async def render_portal(request: Request, db: DbSession, partner: Partner, session_id: str) -> HTMLResponse:
     """Render a real, data-backed page, querying only the selected section."""
     from app.dashboard.portal_ui import (
@@ -164,6 +266,16 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
     section = request.query_params.get("section", "overview")
     if section not in _ALLOWED_SECTIONS:
         section = "overview"
+    from app.dashboard.react_ui import REACT_WORKSPACE_SECTIONS, available
+
+    if section in REACT_WORKSPACE_SECTIONS and available() and request.query_params.get("ui") != "classic":
+        from app.dashboard.web import _HEADERS
+
+        params = {"section": section}
+        params.update({key: request.query_params[key][:80]
+                       for key in ("days", "page", "status", "model", "generation", "type")
+                       if key in request.query_params})
+        return RedirectResponse("/cabinet-ui/?" + urlencode(params), status_code=303, headers=_HEADERS)
     csrf = _csrf_for_session(session_id, get_settings().telegram_bot_token or "")
     current_page = _int_value(request.query_params.get("page"), default=1, minimum=1, maximum=100000)
     notice = request.query_params.get("notice", "")[:40]
@@ -247,8 +359,6 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
             return await model_download(rows, slug, base_url, output)
         if slug and not any(row.slug == slug for row in rows):
             raise HTTPException(404, "model_not_available")
-        from app.dashboard.react_ui import available
-
         if available() and request.query_params.get("ui") != "classic":
             target = "/cabinet-ui/" + ("?" + urlencode({"model": slug}) if slug else "")
             from app.dashboard.web import _HEADERS

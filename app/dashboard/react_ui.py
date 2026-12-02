@@ -11,16 +11,20 @@ from app.api.dependencies import DbSession
 
 router = APIRouter(include_in_schema=False)
 _BUILD_ROOT = Path("/app/cabinet-ui")
+REACT_WORKSPACE_SECTIONS = frozenset({"overview", "activity", "logs", "ledger"})
+_QUERY_FIELDS = ("days", "page", "status", "model", "generation", "type")
 
 
 def available() -> bool:
     return (_BUILD_ROOT / "index.html").is_file() and (_BUILD_ROOT / "_next" / "static").is_dir()
 
 
-def classic_href(model: str) -> str:
-    params = {"section": "integration", "ui": "classic"}
+def classic_href(model: str, *, section: str = "integration", request: Request | None = None) -> str:
+    params = {"section": section, "ui": "classic"}
     if model:
         params["model"] = model
+    if request is not None and section in REACT_WORKSPACE_SECTIONS:
+        params.update({key: request.query_params[key][:80] for key in _QUERY_FIELDS if key in request.query_params})
     return "/cabinet?" + urlencode(params)
 
 
@@ -29,9 +33,14 @@ async def dashboard(request: Request, db: DbSession):
     from app.dashboard.web import _HEADERS, _partner_from_cookie
 
     model = request.query_params.get("model", "")[:80]
+    section = request.query_params.get("section", "integration")
+    if section not in REACT_WORKSPACE_SECTIONS:
+        section = "integration"
     partner, session_id = await _partner_from_cookie(request, db)
     if partner is None or session_id is None or not available():
-        return RedirectResponse(classic_href(model), status_code=303, headers=_HEADERS)
+        return RedirectResponse(
+            classic_href(model, section=section, request=request), status_code=303, headers=_HEADERS,
+        )
     return FileResponse(
         _BUILD_ROOT / "index.html", media_type="text/html",
         headers={**_HEADERS, "Vary": "Cookie"},

@@ -571,6 +571,14 @@ async def test_packaged_react_shell_preserves_auth_and_classic_fallback(
     entry = await portal_browser.get("/cabinet?section=integration", follow_redirects=False)
     assert entry.status_code == 303
     assert entry.headers["location"] == "/cabinet-ui/"
+    for section in ("overview", "activity", "logs", "ledger"):
+        entry = await portal_browser.get("/cabinet", params={"section": section}, follow_redirects=False)
+        assert entry.status_code == 303
+        assert entry.headers["location"] == f"/cabinet-ui/?section={section}"
+        fallback = await portal_browser.get("/cabinet", params={"section": section, "ui": "classic"})
+        assert fallback.status_code == 200 and "React shell" not in fallback.text
+    filtered = await portal_browser.get("/cabinet?section=activity&days=7", follow_redirects=False)
+    assert filtered.headers["location"] == "/cabinet-ui/?section=activity&days=7"
     shell = await portal_browser.get("/cabinet-ui/")
     assert shell.status_code == 200 and "React shell" in shell.text
     assert raw_secret not in shell.text
@@ -735,3 +743,34 @@ async def test_invoice_creation_redirects_only_to_active_trusted_checkout(
         assert response.headers["location"] == payment_url
     else:
         assert response.headers["location"].startswith("/cabinet?section=invoices")
+
+
+async def test_react_workspace_data_is_private_and_uses_real_tenant_data(portal_browser, portal_accounts):
+    own, _, _, _, raw_secret = portal_accounts
+    url = "/cabinet/workspace-data"
+    assert (await portal_browser.get(url)).status_code == 401
+    await _authenticate(portal_browser, own)
+    for section in ("overview", "activity", "logs", "ledger"):
+        response = await portal_browser.get(url, params={"section": section, "days": 7})
+        assert response.status_code == 200
+        assert response.headers["cache-control"].startswith("private, no-store")
+        assert "Cookie" in response.headers["vary"]
+        assert raw_secret not in response.text
+        assert "foreign-model-hidden" not in response.text
+        assert "999999" not in response.text
+        data = response.json()
+        assert data["section"] == section
+        assert data["balanceDisplay"] == "420.75 ₽"
+        if section == "overview":
+            assert data["activeKeys"] == 1
+            assert data["recent"][0]["model"] == "gemini-own"
+        if section == "activity":
+            assert data["usage"]["days"] == 7
+            assert data["usage"]["requests"] == 1
+        if section == "logs":
+            assert data["total"] == 1 and data["rows"][0]["model"] == "gemini-own"
+        if section == "ledger":
+            assert data["total"] == 1 and data["rows"][0]["amount"] == "-18.50"
+    empty = await portal_browser.get(url, params={"section": "logs", "model": "foreign-model-hidden"})
+    assert empty.json()["rows"] == []
+    assert (await portal_browser.get(url, params={"section": "keys"})).status_code == 404

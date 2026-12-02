@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import MagneticButton from "./MagneticButton";
 import RevealText from "./RevealText";
+import Workspace, { WORKSPACE_SECTIONS, workspaceHref, type WorkspaceData, type WorkspaceSection } from "./Workspace";
 
 const SPRING = { type: "spring" as const, stiffness: 300, damping: 20 };
 const ROOT = "/cabinet-ui/";
@@ -29,7 +30,7 @@ type IntegrationData = {
   model: Model | null;
 };
 type Load = { status: "loading" } | { status: "error"; message: string; login?: boolean }
-  | { status: "ready"; data: IntegrationData };
+  | { status: "ready"; data: IntegrationData | WorkspaceData };
 
 const GROUPS: { title: string; items: [string, string, LucideIcon][] }[] = [
   { title: "Рабочее пространство", items: [
@@ -72,16 +73,16 @@ function Brand() {
   </a>;
 }
 
-function Navigation({ model, close }: { model?: string; close?: () => void }) {
+function Navigation({ model, close, section: activeSection }: { model?: string; close?: () => void; section: string }) {
   const reduced = useReducedMotion();
   return <nav aria-label="Разделы личного кабинета" className="space-y-6">
     {GROUPS.map(group => <div key={group.title}>
       <p className="mb-2 px-3 font-mono text-[10px] uppercase tracking-wider text-cult-muted">{group.title}</p>
       <div className="space-y-1">
         {group.items.map(([section, label, Icon]) => {
-          const active = section === "integration";
+          const active = section === activeSection;
           return <motion.a key={section}
-            href={active ? integration() : cabinet(section, section === "playground" ? model : undefined)}
+            href={section === "integration" ? integration() : WORKSPACE_SECTIONS.has(section) ? workspaceHref(section as WorkspaceSection) : cabinet(section, section === "playground" ? model : undefined)}
             aria-current={active ? "page" : undefined} onClick={close}
             initial={false}
             whileHover={reduced ? undefined : { x: 3, color: "#CCFF00", backgroundColor: "rgba(255,255,255,.05)" }}
@@ -98,11 +99,11 @@ function Navigation({ model, close }: { model?: string; close?: () => void }) {
   </nav>;
 }
 
-function Sidebar({ data }: { data: IntegrationData }) {
+function Sidebar({ data, section }: { data: IntegrationData | WorkspaceData; section: string }) {
   return <aside data-lenis-prevent
     className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col overflow-y-auto overscroll-contain border-r border-cult-border bg-cult-black px-5 py-8 lg:flex">
     <div className="mb-10 px-2"><Brand /></div>
-    <Navigation model={data.model?.id} />
+    <Navigation section={section} model={"model" in data && typeof data.model === "object" ? data.model?.id : undefined} />
     <div className="mt-auto pt-10 font-mono text-[11px] text-cult-muted">
       <a href={data.docsUrl} className="flex items-center justify-between border-t border-cult-border px-3 pt-5">
         API REFERENCE <ArrowUpRight size={14} aria-hidden="true" />
@@ -111,7 +112,7 @@ function Sidebar({ data }: { data: IntegrationData }) {
   </aside>;
 }
 
-function Header({ data }: { data: IntegrationData }) {
+function Header({ data, section }: { data: IntegrationData | WorkspaceData; section: string }) {
   const [open, setOpen] = useState(false);
   return <header className="border-b border-cult-border pb-7">
     <div className="flex flex-wrap items-center justify-between gap-5">
@@ -123,8 +124,8 @@ function Header({ data }: { data: IntegrationData }) {
         </MagneticButton>
         <div className="lg:hidden"><Brand /></div>
         <nav aria-label="Хлебные крошки" className="hidden items-center gap-3 font-mono text-xs text-cult-muted lg:flex">
-          <a href={cabinet("overview")}>Кабинет</a><ChevronRight size={13} aria-hidden="true" />
-          <span className="text-cult-text">Интеграция</span>
+          <a href={workspaceHref("overview")}>Кабинет</a><ChevronRight size={13} aria-hidden="true" />
+          <span className="text-cult-text">{GROUPS.flatMap(group => group.items).find(item => item[0] === section)?.[1] ?? "Кабинет"}</span>
         </nav>
       </div>
       <div className="flex flex-wrap items-center gap-4 sm:gap-8">
@@ -138,7 +139,7 @@ function Header({ data }: { data: IntegrationData }) {
     </div>
     <div id="mobile-navigation" hidden={!open} className="mt-7 border-t border-cult-border pt-7 lg:hidden"
       onKeyDown={e => { if (e.key === "Escape") setOpen(false); }}>
-      <Navigation model={data.model?.id} close={() => setOpen(false)} />
+      <Navigation section={section} model={"model" in data && typeof data.model === "object" ? data.model?.id : undefined} close={() => setOpen(false)} />
     </div>
   </header>;
 }
@@ -316,15 +317,22 @@ export default function DashboardPage() {
   const [classic, setClassic] = useState(CLASSIC);
   useEffect(() => {
     const controller = new AbortController();
-    const model = new URLSearchParams(window.location.search).get("model") || "";
-    const fallback = cabinet("integration", model || undefined) + "&ui=classic";
-    setClassic(fallback);
-    setLoad({ status: "loading" });
+    const search = new URLSearchParams(window.location.search);
+    const section = search.get("section") || "integration";
+    const isWorkspace = WORKSPACE_SECTIONS.has(section);
     const params = new URLSearchParams();
-    if (model) params.set("model", model);
+    for (const key of isWorkspace ? ["section", "days", "page", "status", "model", "generation", "type"] : ["model"]) {
+      const value = search.get(key);
+      if (value) params.set(key, value);
+    }
+    const fallback = new URLSearchParams(params);
+    fallback.set("section", isWorkspace ? section : "integration");
+    fallback.set("ui", "classic");
+    setClassic("/cabinet?" + fallback.toString());
+    setLoad({ status: "loading" });
     async function getData() {
       try {
-        const response = await fetch("/cabinet/integration-data?" + params.toString(), {
+        const response = await fetch((isWorkspace ? "/cabinet/workspace-data?" : "/cabinet/integration-data?") + params.toString(), {
           credentials: "same-origin", cache: "no-store", signal: controller.signal,
           headers: { Accept: "application/json" },
         });
@@ -338,7 +346,7 @@ export default function DashboardPage() {
           return;
         }
         if (!response.ok) throw Error("Integration data unavailable");
-        const data = await response.json() as IntegrationData;
+        const data = await response.json() as IntegrationData | WorkspaceData;
         if (!controller.signal.aborted) setLoad({ status: "ready", data });
       } catch {
         if (!controller.signal.aborted) setLoad({ status: "error", message: "Не удалось загрузить данные. Повторите попытку." });
@@ -366,13 +374,14 @@ export default function DashboardPage() {
   </main>;
 
   const { data } = load;
+  const section = "section" in data ? data.section : "integration";
   return <div className="min-h-screen bg-cult-black font-sans text-cult-text">
     <a href="#main-content" className="fixed left-4 top-4 z-[110] -translate-y-32 bg-acid px-4 py-3 text-cult-black focus:translate-y-0">К содержимому</a>
-    <Sidebar data={data} />
+    <Sidebar data={data} section={section} />
     <main id="main-content" tabIndex={-1} className="min-w-0 px-5 py-6 sm:px-8 sm:py-8 lg:ml-64 lg:px-12 xl:px-16">
       <div className="mx-auto max-w-[1440px]">
-        <Header data={data} />
-        {data.model ? <ModelProfile model={data.model} base={data.apiBaseUrl} /> : <ModelDirectory models={data.models} />}
+        <Header data={data} section={section} />
+        {"section" in data ? <Workspace data={data} /> : data.model ? <ModelProfile model={data.model} base={data.apiBaseUrl} /> : <ModelDirectory models={data.models} />}
         <footer className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-cult-border py-8 font-mono text-[11px] text-cult-muted">
           <span>НЕЙРОНЫЧ / API PLATFORM</span><a href={classic} className="underline underline-offset-4">Обычная версия</a>
           <a href={data.docsUrl} className="inline-flex items-center gap-2">DOCUMENTATION <ArrowUpRight size={13} aria-hidden="true" /></a>

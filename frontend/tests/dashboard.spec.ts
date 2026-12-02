@@ -58,3 +58,46 @@ test("directory search and session expiry", async ({ page }) => {
   await page.goto("/cabinet-ui/?model=" + id);
   await expect(page.getByRole("link", { name: "Войти", exact: true })).toBeVisible();
 });
+
+
+test("workspace views share the React navigation and use real data contracts at notebook widths", async ({ page }) => {
+  const request = { id: "request-123456", model: "test-model", status: "completed", amount: "18.50", createdAt: new Date().toISOString() };
+  const usage = { days: 30, requests: 1, completed: 1, failed: 0, spent: "18.50",
+    daily: [{ date: new Date().toISOString().slice(0,10), requests: 1, spent: "18.50" }],
+    models: [{ model: "test-model", requests: 1, spent: "18.50" }] };
+  await page.route("**/cabinet/workspace-data*", route => {
+    const params = new URL(route.request().url()).searchParams;
+    const section = params.get("section");
+    const shared = { section, docsUrl: "/docs", balanceDisplay: "420.75 ₽" };
+    if (section === "overview") return route.fulfill({ json: { ...shared, usage, availableBalance: "420.75 ₽",
+      activeKeys: 1, recent: [request], keys: [{name:"Production",prefix:"nrn_demo",active:true}] } });
+    if (section === "activity") return route.fulfill({ json: { ...shared, usage: {...usage, days:Number(params.get("days") || "30")} } });
+    if (section === "logs") return route.fulfill({ json: { ...shared, rows:[request], detail:null,
+      total:1,page:1,pageSize:25,status:"",model:params.get("model") || "" } });
+    return route.fulfill({ json: {...shared,rows:[{id:"ledger-1",createdAt:request.createdAt,type:"generation_charge",amount:"-18.50",balance:"420.75"}],
+      total:1,page:1,pageSize:25,operation:""} });
+  });
+  for (const [width,height] of [[1280,720],[1366,768],[1440,900],[390,844]]) {
+    await page.setViewportSize({width,height});
+    await page.goto("/cabinet-ui/?section=overview");
+    await expect(page.getByRole("heading",{name:"Обзор использования"})).toBeVisible();
+    await expect(page.getByText("test-model",{exact:true})).toBeVisible();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await page.setViewportSize({width:1366,height:768});
+  await page.goto("/cabinet-ui/?section=overview");
+  await page.getByRole("navigation",{name:"Разделы личного кабинета"}).getByRole("link",{name:"Аналитика",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Аналитика"})).toBeVisible();
+  await page.getByRole("link",{name:"7 дней"}).click();
+  await expect(page).toHaveURL(/days=7/);
+  await expect(page.getByRole("link",{name:"7 дней"})).toHaveAttribute("aria-current","page");
+  await page.getByRole("navigation",{name:"Разделы личного кабинета"}).getByRole("link",{name:"Запросы",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Журнал запросов"})).toBeVisible();
+  await page.getByRole("searchbox").fill("test-model");
+  await page.getByRole("button",{name:"Применить"}).click();
+  await expect(page).toHaveURL(/model=test-model/);
+  await page.getByRole("navigation",{name:"Разделы личного кабинета"}).getByRole("link",{name:"История операций"}).click();
+  await expect(page.getByRole("heading",{name:"Операции по балансу"})).toBeVisible();
+  await expect(page.getByText("-18,50 ₽",{exact:true})).toBeVisible();
+  await expect(page.getByRole("link",{name:"Обычная версия"})).toHaveAttribute("href",/section=ledger.*ui=classic/);
+});
