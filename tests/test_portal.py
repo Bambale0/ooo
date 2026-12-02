@@ -774,3 +774,32 @@ async def test_react_workspace_data_is_private_and_uses_real_tenant_data(portal_
     empty = await portal_browser.get(url, params={"section": "logs", "model": "foreign-model-hidden"})
     assert empty.json()["rows"] == []
     assert (await portal_browser.get(url, params={"section": "keys"})).status_code == 404
+
+
+async def test_react_catalog_and_community_are_scoped(portal_browser, portal_accounts, db_session):
+    from app.broadcasts.models import Broadcast, Recipient
+
+    own, other, _, _, _ = portal_accounts
+    own_notice = Broadcast(created_by=own.id, title="Own product news", body="Read the update")
+    foreign_notice = Broadcast(created_by=other.id, title="Foreign hidden news", body="Private")
+    from datetime import UTC, datetime
+
+    own_notice.published_at = datetime.now(UTC)
+    foreign_notice.published_at = datetime.now(UTC)
+    db_session.add_all([own_notice, foreign_notice])
+    await db_session.flush()
+    db_session.add_all([
+        Recipient(broadcast_id=own_notice.id, partner_id=own.id, telegram_status="skipped"),
+        Recipient(broadcast_id=foreign_notice.id, partner_id=other.id, telegram_status="skipped"),
+    ])
+    await db_session.commit()
+    await _authenticate(portal_browser, own)
+    for section in ("models", "referrals", "notifications"):
+        response = await portal_browser.get("/cabinet/workspace-data", params={"section": section})
+        assert response.status_code == 200
+        assert response.headers["cache-control"].startswith("private, no-store")
+        assert "Foreign hidden news" not in response.text
+        assert response.json()["section"] == section
+    inbox = await portal_browser.get("/cabinet/workspace-data?section=notifications")
+    assert inbox.json()["total"] == 1
+    assert inbox.json()["rows"][0]["title"] == "Own product news"
