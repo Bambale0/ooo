@@ -3,7 +3,7 @@
 import argparse
 import asyncio
 import json
-from decimal import Decimal, ROUND_CEILING, ROUND_HALF_UP
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from importlib.resources import files
 
 from sqlalchemy import select
