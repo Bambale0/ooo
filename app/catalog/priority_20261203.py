@@ -1,4 +1,5 @@
 """Scoped, reviewable ArgoLink price plan. Never enables models or claims a smoke."""
+
 import argparse
 import asyncio
 import json
