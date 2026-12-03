@@ -21,3 +21,7 @@ refuses non-draft or smoke-verified models, and never enables a model or grants 
 capabilities. Existing custom partner rates are preserved by the normal pricing path.
 This is the pricing/draft registration stage; runtime contracts, request validation,
 public docs, provider capabilities, live smoke and release gates are separate work.
+
+## Reviewed text pricing rules
+
+The provider's individual GPT-6.2 cards document Priority ×2 and prompt >272,000 tokens: input/cache ×2 and output ×1.5, multiplicative with Priority. The Claude 5.5 cards document 1-hour cache write = 2× input. These rules are separate from base procurement and frozen at admission; settlement uses actual reported tokens. Initial exposure is limited to the upstream native protocol for each of the nine text models. Unadvertised positive cache-write usage fails closed rather than inventing a tariff. Other models remain draft-only until their runtime contracts are verified.

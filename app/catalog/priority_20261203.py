@@ -34,6 +34,11 @@ def price_dimensions(entry):
         for mode, field in TOKEN_FIELDS.items():
             if field in price and price[field] is not None:
                 yield mode, "default", "million_tokens", Decimal(price[field])
+        if entry.get("cache_write_1h_multiplier") is not None:
+            yield (
+                "cache_write_1h_tokens", "default", "million_tokens",
+                Decimal(price["input_per_million"]) * Decimal(entry["cache_write_1h_multiplier"]),
+            )
         return
     unit = "second" if entry["category"] == "video" else "generation"
     for tier in price["tiers"]:
@@ -78,7 +83,11 @@ def review_blockers():
         notes = ["provider_contract_and_paid_smoke_required"]
         if entry["category"] == "chat" and "cache_write_per_million" not in entry["procurement"]:
             notes.append("cache_write_rate_not_advertised")
-        if entry["endpoint"] == "/v1/messages" and "cache_write_1h_per_million" not in entry["procurement"]:
+        if (
+            entry["endpoint"] == "/v1/messages"
+            and not entry.get("cache_write_1h_multiplier")
+            and "cache_write_1h_per_million" not in entry["procurement"]
+        ):
             notes.append("hour_cache_write_rate_not_advertised")
         if slug == "grok-imagine-image-2.0":
             notes.append("edit_procurement_disagrees_with_catalog")

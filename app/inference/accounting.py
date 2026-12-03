@@ -72,9 +72,28 @@ def token_usage(protocol: str, usage: dict) -> dict[str, int]:
     return result
 
 
-def charges(rates: dict, units: dict, *, divisor=Decimal(1)) -> tuple[Decimal, Decimal]:
-    retail = sum((Decimal(rates[k]["retail"]) * Decimal(v) / divisor for k, v in units.items()), Decimal(0))
-    cost = sum((Decimal(rates[k]["cost"]) * Decimal(v) / divisor for k, v in units.items()), Decimal(0))
+def charges(
+    rates: dict, units: dict, *, divisor=Decimal(1), long_context=None, reserve=False,
+) -> tuple[Decimal, Decimal]:
+    # Use the policy frozen at admission, never today's model catalog, for
+    # historical/in-flight generations. Reserve the higher tier conservatively.
+    is_long = long_context is not None and (
+        reserve or sum(units.get(k, 0) for k in (
+            "input_tokens", "cached_input_tokens", "cache_write_tokens", "cache_write_1h_tokens",
+        )) > long_context["threshold"]
+    )
+    retail, cost = Decimal(0), Decimal(0)
+    for key, count in units.items():
+        if key not in rates:
+            if count == 0:
+                continue
+            raise ValueError("unpriced_usage_dimension")
+        multiplier = Decimal(1)
+        if is_long:
+            multiplier = Decimal(str(long_context["output_multiplier" if key == "output_tokens" else "input_multiplier"]))
+        quantity = Decimal(count) * multiplier / divisor
+        retail += Decimal(rates[key]["retail"]) * quantity
+        cost += Decimal(rates[key]["cost"]) * quantity
     return retail.quantize(Decimal(".01"), rounding=ROUND_HALF_UP), cost.quantize(
         Decimal(".000000000000000001"), rounding=ROUND_HALF_UP
     )
@@ -122,7 +141,7 @@ async def settle_actual(
     if provider_cost is None and generation.actual_provider_cost_usdt is not None:
         provider_cost = generation.actual_provider_cost_usdt
     divisor = MILLION if snapshot.get("protocol") in {"responses", "chat/completions", "messages"} else Decimal(1)
-    charge, cost = charges(snapshot["rates"], units, divisor=divisor)
+    charge, cost = charges(snapshot["rates"], units, divisor=divisor, long_context=snapshot.get("long_context"))
     if provider_cost is not None:
         if not provider_cost.is_finite() or provider_cost < 0:
             raise ValueError("invalid_provider_cost")

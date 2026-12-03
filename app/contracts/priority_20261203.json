@@ -16,6 +16,16 @@
         "output_per_million": 2.5,
         "cached_input_per_million": 0.025,
         "cache_write_per_million": 0.625
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "responses"
+      ],
+      "fast_multiplier": 2,
+      "long_context": {
+        "threshold": 272000,
+        "input_multiplier": 2,
+        "output_multiplier": 1.5
       }
     },
     "gpt-6.2-astra": {
@@ -30,6 +40,16 @@
         "output_per_million": 10,
         "cached_input_per_million": 0.1,
         "cache_write_per_million": 2.5
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "responses"
+      ],
+      "fast_multiplier": 2,
+      "long_context": {
+        "threshold": 272000,
+        "input_multiplier": 2,
+        "output_multiplier": 1.5
       }
     },
     "gpt-image-2.6-sunburst": {
@@ -92,7 +112,12 @@
         "output_per_million": 7,
         "cached_input_per_million": 0.07,
         "cache_write_per_million": 1.75
-      }
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "messages"
+      ],
+      "cache_write_1h_multiplier": 2
     },
     "claude-sonnet-5-5": {
       "name": "Claude Sonnet 5.5",
@@ -106,7 +131,12 @@
         "output_per_million": 3.5,
         "cached_input_per_million": 0.035,
         "cache_write_per_million": 0.875
-      }
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "messages"
+      ],
+      "cache_write_1h_multiplier": 2
     },
     "kling-4.0-flash": {
       "name": "Kling 4.0 Flash",
@@ -137,7 +167,11 @@
         "input_per_million": 1.2,
         "output_per_million": 6,
         "cached_input_per_million": 0.06
-      }
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "chat/completions"
+      ]
     },
     "gemini-4-carbon": {
       "name": "Gemini 4 Carbon",
@@ -150,7 +184,11 @@
         "input_per_million": 1.2,
         "output_per_million": 6,
         "cached_input_per_million": 0.06
-      }
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "chat/completions"
+      ]
     },
     "gemini-4-hydrogen": {
       "name": "Gemini 4 Hydrogen",
@@ -163,7 +201,11 @@
         "input_per_million": 0.45,
         "output_per_million": 2.25,
         "cached_input_per_million": 0.0225
-      }
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "chat/completions"
+      ]
     },
     "gemini-4-neon": {
       "name": "Gemini 4 Neon",
@@ -176,7 +218,11 @@
         "input_per_million": 0.9,
         "output_per_million": 4.5,
         "cached_input_per_million": 0.045
-      }
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "chat/completions"
+      ]
     },
     "minimax-h3": {
       "name": "MiniMax H3",
@@ -299,7 +345,11 @@
         "input_per_million": 0.6,
         "output_per_million": 1.8,
         "cached_input_per_million": 0.15
-      }
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "responses"
+      ]
     },
     "grok-imagine-image-2.0": {
       "name": "Grok Imagine Image 2.0",

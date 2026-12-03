@@ -1390,6 +1390,204 @@
       "checked_at": "2026-11-05",
       "source": "https://argolink.io/api/catalog/v1/models?page_size=100",
       "source_revision": "61d65a9a72ed9a1f"
+    },
+    "gpt-6.2-sol": {
+      "category": "chat",
+      "endpoint": "/v1/responses",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 0.5,
+        "output_per_million": 2.5,
+        "cached_input_per_million": 0.025,
+        "cache_write_per_million": 0.625
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "responses"
+      ],
+      "fast_multiplier": 2,
+      "long_context": {
+        "threshold": 272000,
+        "input_multiplier": 2,
+        "output_multiplier": 1.5
+      },
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/gpt-6.2-sol",
+      "source_revision": "e227250750c791d1",
+      "retail_markup_percent": 30
+    },
+    "gpt-6.2-astra": {
+      "category": "chat",
+      "endpoint": "/v1/responses",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 2,
+        "output_per_million": 10,
+        "cached_input_per_million": 0.1,
+        "cache_write_per_million": 2.5
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "responses"
+      ],
+      "fast_multiplier": 2,
+      "long_context": {
+        "threshold": 272000,
+        "input_multiplier": 2,
+        "output_multiplier": 1.5
+      },
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/gpt-6.2-astra",
+      "source_revision": "e227250750c791d1",
+      "retail_markup_percent": 30
+    },
+    "claude-opus-5-5": {
+      "category": "chat",
+      "endpoint": "/v1/messages",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 1.4,
+        "output_per_million": 7,
+        "cached_input_per_million": 0.07,
+        "cache_write_per_million": 1.75
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "messages"
+      ],
+      "cache_write_1h_multiplier": 2,
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/claude-opus-5-5",
+      "source_revision": "e227250750c791d1",
+      "retail_markup_percent": 30
+    },
+    "claude-sonnet-5-5": {
+      "category": "chat",
+      "endpoint": "/v1/messages",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 0.7,
+        "output_per_million": 3.5,
+        "cached_input_per_million": 0.035,
+        "cache_write_per_million": 0.875
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "messages"
+      ],
+      "cache_write_1h_multiplier": 2,
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/claude-sonnet-5-5",
+      "source_revision": "e227250750c791d1",
+      "retail_markup_percent": 30
+    },
+    "gemini-4-argon": {
+      "category": "chat",
+      "endpoint": "/v1/chat/completions",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 1.2,
+        "output_per_million": 6,
+        "cached_input_per_million": 0.06
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "chat/completions"
+      ],
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/gemini-4-argon",
+      "source_revision": "e227250750c791d1",
+      "retail_markup_percent": 30
+    },
+    "gemini-4-carbon": {
+      "category": "chat",
+      "endpoint": "/v1/chat/completions",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 1.2,
+        "output_per_million": 6,
+        "cached_input_per_million": 0.06
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "chat/completions"
+      ],
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/gemini-4-carbon",
+      "source_revision": "e227250750c791d1",
+      "retail_markup_percent": 30
+    },
+    "gemini-4-hydrogen": {
+      "category": "chat",
+      "endpoint": "/v1/chat/completions",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 0.45,
+        "output_per_million": 2.25,
+        "cached_input_per_million": 0.0225
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "chat/completions"
+      ],
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/gemini-4-hydrogen",
+      "source_revision": "e227250750c791d1",
+      "retail_markup_percent": 30
+    },
+    "gemini-4-neon": {
+      "category": "chat",
+      "endpoint": "/v1/chat/completions",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 0.9,
+        "output_per_million": 4.5,
+        "cached_input_per_million": 0.045
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "chat/completions"
+      ],
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/gemini-4-neon",
+      "source_revision": "e227250750c791d1",
+      "retail_markup_percent": 30
+    },
+    "grok-4.7": {
+      "category": "chat",
+      "endpoint": "/v1/responses",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 0.6,
+        "output_per_million": 1.8,
+        "cached_input_per_million": 0.15
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "responses"
+      ],
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/grok-4.7",
+      "source_revision": "e227250750c791d1",
+      "retail_markup_percent": 30
     }
   }
 }

@@ -225,7 +225,11 @@ async def reserve(
         if not await has_provider_capability(db, model.id, mode, tier):
             raise InferenceAdmissionError(409, "capability_mismatch", failure_stage="capability")
     divisor = MILLION if protocol in TEXT_PROTOCOLS else Decimal(1)
-    charge, cost = charges(rates, units, divisor=divisor)
+    long_context = MODELS[model.slug].get("long_context") if protocol in TEXT_PROTOCOLS else None
+    if long_context is not None:
+        # JSON snapshots must retain exact, serialization-safe multiplier values.
+        long_context = {key: int(value) if key == "threshold" else str(value) for key, value in long_context.items()}
+    charge, cost = charges(rates, units, divisor=divisor, long_context=long_context, reserve=True)
     fx = fx_data["rate"]
     provider_cost_reserve_usdt = cost
     if protocol == "videos/generations":
@@ -302,6 +306,8 @@ async def reserve(
         "native_usage_reconciliation_seconds": get_settings().native_usage_reconciliation_seconds,
         "api_key_id": auth.api_key.id,
     }
+    if long_context is not None:
+        snapshot["long_context"] = long_context
     if client_request_id is not None:
         snapshot["client_request_id"] = client_request_id
     if video:
@@ -495,7 +501,13 @@ def quote(protocol, body, prices, *, fx=None, trial=False, video_seconds=None, r
 
         if uses_hour_cache(body):
             add("cache_write_1h_tokens", "cache_write_1h_tokens", "default", "million_tokens")
+        entry = MODELS[body["model"]]
         for mode in TOKEN_MODES:
+            if (
+                mode == "cache_write_tokens" and entry.get("explicit_token_rates")
+                and "cache_write_per_million" not in entry["procurement"]
+            ):
+                continue
             add(mode, mode, "default", "million_tokens")
         if body.get("service_tier") in ("priority", "fast"):
             multiplier = Decimal(str(MODELS[body["model"]].get("fast_multiplier", 1)))

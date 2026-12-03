@@ -76,8 +76,15 @@ def variants(entry):
         ]:
             # A cache miss uses input pricing; cache-write pricing must be explicit
             # before enabling a route that supports paid cache creation.
+            if entry.get("explicit_token_rates") and source not in price:
+                continue
             value = price.get(source, price.get("input_per_million"))
             yield mode, "default", "million_tokens", Decimal(str(value))
+        if entry.get("cache_write_1h_multiplier") is not None:
+            yield (
+                "cache_write_1h_tokens", "default", "million_tokens",
+                Decimal(str(price["input_per_million"])) * Decimal(str(entry["cache_write_1h_multiplier"])),
+            )
     else:
         for tier in price["tiers"]:
             yield (
