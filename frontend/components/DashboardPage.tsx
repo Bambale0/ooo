@@ -269,7 +269,7 @@ function ModelProfile({ model, base }: { model: Model; base: string }) {
       <p className="mt-8 max-w-2xl text-sm leading-relaxed text-cult-muted sm:text-base">Интеграция через API Нейроныча. Параметры, примеры и ограничения формируются из действующего контракта модели.</p>
       <div className="mt-8 flex flex-wrap gap-4">
         <MagneticButton className="rounded-full bg-acid px-7 py-3 text-sm font-bold text-cult-black"
-          onClick={() => window.location.assign(cabinet("playground", model.id))}>
+          onClick={() => window.location.assign(workspaceHref("playground", {model: model.id}))}>
           <Play size={17} aria-hidden="true" />Попробовать модель <ArrowUpRight size={15} aria-hidden="true" />
         </MagneticButton>
         <motion.a href={model.public ? "/models/" + encodeURIComponent(model.id) : cabinet("models")} whileHover={reduced ? undefined : { color: "#CCFF00", y: -2 }}

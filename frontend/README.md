@@ -3,7 +3,7 @@
 Next.js static App Router export. All account data is read from the same-origin
 FastAPI session endpoint `GET /cabinet/integration-data`. No machine keys are
 sent to React. The existing server-rendered cabinet owns billing, access checks,
-generation, documents and authentication. The integration list and model profile, overview, analytics, request history, ledger, account-visible model tariffs, keys, settings, billing, referrals, notifications and the playground use native React views. Other workflows retain the existing server-rendered pages until parity is verified. The read-only workspace projection is session-scoped and represents money as exact decimal strings. The classic fallback is available with ui=classic.
+generation, documents and authentication. The integration list and model profile, overview, analytics, request history, ledger, account-visible model tariffs, keys, settings, billing, referrals, notifications and the playground use native React views. Other workflows retain the existing server-rendered pages until parity is verified. The read-only workspace projection is session-scoped and represents money as exact decimal strings. The classic fallback is available with ui=classic. Public model cards open the React playground with the selected model when the packaged application is available; the classic inline form is reserved for missing-build fallback.
 
 Build with Node 22: `npm ci && npm run build && npm run typecheck`.
 Browser tests: `npx playwright install chromium && npm test`.

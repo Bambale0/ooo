@@ -247,6 +247,7 @@ async def model_detail(slug: str, db: DbSession, request: Request):
         )
     if slug not in _CATEGORIES:
         from app.dashboard.playground_ui import playground_view
+        from app.dashboard.react_ui import available
         from app.dashboard.web import _csrf_for_session, _partner_from_cookie
 
         base_url = get_settings().public_api_base_url.rstrip("/")
@@ -263,7 +264,13 @@ async def model_detail(slug: str, db: DbSession, request: Request):
         )
         cabinet = escape(base_url + "/cabinet?" + urlencode({"section": "playground", "model": slug}), quote=True)
         partner, session_id = await _partner_from_cookie(request, db)
-        if partner is not None and session_id is not None:
+        if partner is not None and session_id is not None and available():
+            sandbox = (
+                '<h2>Песочница</h2><p>Настройте параметры модели, добавьте референсы и рассчитайте '
+                'стоимость запроса в рабочем пространстве API.</p>'
+                f'<a class="button primary" href="{cabinet}">Открыть песочницу →</a>'
+            )
+        elif partner is not None and session_id is not None:
             csrf = _csrf_for_session(session_id, get_settings().telegram_bot_token or "")
             sandbox = playground_view(csrf, model=slug, embedded=True)
         else:
@@ -297,7 +304,7 @@ async def model_detail(slug: str, db: DbSession, request: Request):
                     model_page=slug not in _CATEGORIES,
                     motion_art=CATEGORY_ART.get(rows[0][0].modality))
     if slug not in _CATEGORIES:
-        # The authenticated variant contains a session-bound CSRF token, never cache it.
+        # The authenticated variant may contain a session-bound CSRF token; never cache it.
         response.headers["Cache-Control"] = "private, no-store"
         response.headers["Vary"] = "Cookie"
     return response

@@ -497,9 +497,12 @@ async def test_web_cabinet_selects_lava_paypal(portal_browser, portal_accounts, 
     assert response.status_code == 303 and observed == ["lava_paypal"]
 
 
-async def test_public_model_profile_and_authenticated_inline_playground(
-    portal_browser, db_session, portal_accounts
+async def test_public_model_profile_and_authenticated_playground_entry(
+    portal_browser, db_session, portal_accounts, monkeypatch
 ):
+    from app.dashboard import react_ui
+
+    monkeypatch.setattr(react_ui, "available", lambda: False)
     own, _, _, _, raw_secret = portal_accounts
     slug = "gpt-image-2.5-sunburst"
     model = (await db_session.execute(select(Model).where(Model.slug == slug))).scalar_one_or_none()
@@ -543,6 +546,22 @@ async def test_public_model_profile_and_authenticated_inline_playground(
     direct = await portal_browser.get("/cabinet", params={"section": "playground", "model": slug})
     assert direct.status_code == 200
     assert f'data-model="{slug}"' in direct.text
+
+    # With the packaged React application present, the public card must not mount
+    # another legacy form. The selected model follows the authenticated entry.
+    monkeypatch.setattr(react_ui, "available", lambda: True)
+    current = await portal_browser.get(url)
+    assert current.status_code == 200
+    assert "Открыть песочницу" in current.text
+    assert "section=playground&amp;model=" + slug in current.text
+    assert 'id="pg-app"' not in current.text
+    assert 'name="playground-csrf"' not in current.text
+    assert "private, no-store" in current.headers["cache-control"]
+    entry = await portal_browser.get(
+        "/cabinet", params={"section": "playground", "model": slug}, follow_redirects=False,
+    )
+    assert entry.status_code == 303
+    assert entry.headers["location"] == f"/cabinet-ui/?section=playground&model={slug}"
 
 
 async def test_react_integration_data_uses_session_and_contracts(portal_browser, db_session, portal_accounts):
