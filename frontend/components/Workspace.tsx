@@ -1,11 +1,11 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowDownToLine, ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
 import RevealText from "./RevealText";
 
-export type WorkspaceSection = "overview" | "activity" | "logs" | "ledger" | "models";
+export type WorkspaceSection = "overview" | "activity" | "logs" | "ledger" | "models" | "keys" | "settings" | "credits" | "invoices";
 type Generation = { id: string; model: string; status: string; amount: string | null; createdAt: string };
 type Usage = { days: number; requests: number; completed: number; failed: number; spent: string;
   daily: { date: string; requests: number; spent: string }[];
@@ -17,15 +17,26 @@ type Ledger = { id: string; createdAt: string; type: string; amount: string; bal
 type TariffModel = { id: string; name: string; category: string; tariffs: { label: string; price: string; unit: string }[] };
 type Shared = { docsUrl: string; balanceDisplay: string };
 type Paged = { total: number; page: number; pageSize: number };
+type MutationData = { csrf: string; notice: string };
+type AccountKey = KeySummary & { id: string; createdAt: string; webhookUrl: string };
+type Invoice = { id: string; createdAt: string; method: string; amount: string; checkout: string | null;
+  status: string; url: string | null; canCancel: boolean };
+type KeysData = Shared & MutationData & { section: "keys"; keys: AccountKey[] };
+type SettingsData = Shared & MutationData & { section: "settings"; company: string; project: string;
+  partnerId: string; telegramId: string | null; paymentEmail: string; yandexLinked: boolean; yandexAvailable: boolean };
+type CreditsData = Shared & MutationData & { section: "credits"; creditLimit: string; availableBalance: string;
+  paymentEmail: string; methods: {id: string; label: string}[]; defaultMethod: string;
+  idempotencyKey: string; rows: Invoice[] };
+type InvoicesData = Shared & MutationData & Paged & { section: "invoices"; status: string; rows: Invoice[] };
 export type WorkspaceData = Shared & (
   { section: "overview"; usage: Usage; availableBalance: string; activeKeys: number; recent: Generation[]; keys: KeySummary[] }
   | { section: "activity"; usage: Usage }
   | { section: "models"; models: TariffModel[]; search: string }
   | (Paged & { section: "logs"; rows: Generation[]; detail: Detail | null; status: string; model: string })
   | (Paged & { section: "ledger"; rows: Ledger[]; operation: string })
-);
+) | KeysData | SettingsData | CreditsData | InvoicesData;
 
-export const WORKSPACE_SECTIONS = new Set<string>(["overview", "activity", "logs", "ledger", "models"]);
+export const WORKSPACE_SECTIONS = new Set<string>(["overview", "activity", "logs", "ledger", "models", "keys", "settings", "credits", "invoices"]);
 export function workspaceHref(section: WorkspaceSection, params: Record<string, string> = {}) {
   const query = new URLSearchParams({ section, ...params });
   return "/cabinet-ui/?" + query.toString();
@@ -33,6 +44,9 @@ export function workspaceHref(section: WorkspaceSection, params: Record<string, 
 const statuses: Record<string, string> = {
   queued: "В очереди", submitting: "Отправляется", processing: "В работе",
   completed: "Завершено", failed: "Ошибка", cancelled: "Отменено",
+  active: "Ожидает оплаты", creating: "Создаётся", paid: "Оплачен", credited: "Зачислен",
+  expired: "Истёк", refunded: "Возвращён", paid_waiting_credit: "Ожидает зачисления",
+  partially_refunded: "Частичный возврат", creation_unknown: "Уточняется",
 };
 const operations: Record<string, string> = {
   generation_charge: "Списание за генерацию", payment_credit: "Пополнение",
@@ -92,7 +106,7 @@ function Table({ headers, children }: { headers: string[]; children: ReactNode }
 }
 const cell = "px-3 py-3.5 align-middle";
 function Status({ value }: { value: string }) {
-  return <span className={"inline-flex items-center gap-2 whitespace-nowrap text-xs " + (value === "completed" ? "text-acid" : ["failed", "cancelled"].includes(value) ? "text-red-300" : "text-cult-muted")}>
+  return <span className={"inline-flex items-center gap-2 whitespace-nowrap text-xs " + (["completed","paid","credited"].includes(value) ? "text-acid" : ["failed", "cancelled", "expired", "refunded"].includes(value) ? "text-red-300" : "text-cult-muted")}>
     <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />{statuses[value] ?? value}</span>;
 }
 function Requests({ rows }: { rows: Generation[] }) {
@@ -127,7 +141,7 @@ function UsageChart({ usage, metric }: { usage: Usage; metric: "requests" | "spe
     </details>
   </div>;
 }
-function Pagination({ data, section, params }: { data: Paged; section: "logs" | "ledger"; params: Record<string,string> }) {
+function Pagination({ data, section, params }: { data: Paged; section: "logs" | "ledger" | "invoices"; params: Record<string,string> }) {
   const last = Math.max(1, Math.ceil(data.total/data.pageSize));
   return <nav aria-label="Страницы" className="mt-5 flex flex-wrap items-center justify-between gap-3 text-xs text-cult-muted">
     <span>Всего: {number(data.total)} · Страница {data.page} из {last}</span><div className="flex gap-2">
@@ -136,9 +150,146 @@ function Pagination({ data, section, params }: { data: Paged; section: "logs" | 
     </div></nav>;
 }
 
+const primaryButton = "inline-flex min-h-11 items-center justify-center rounded-full bg-acid px-5 py-2 text-sm font-semibold text-cult-black disabled:opacity-50";
+const labelClass = "block min-w-0 text-xs text-cult-muted";
+function ActionFields({ csrf, action }: {csrf: string; action: string}) {
+  return <><input type="hidden" name="csrf" value={csrf}/><input type="hidden" name="action" value={action}/></>;
+}
+const notices: Record<string,string> = {
+  updated:"Изменения сохранены",
+  payment_unavailable:"Не удалось создать счёт. Проверьте раздел счетов или выберите другой способ оплаты.",
+  payment_fx_unavailable:"Не удалось получить актуальный курс доллара. Повторите попытку позже.",
+  payment_email_required:"Укажите email для чека.",
+  payment_email_rejected:"Платёжный сервис не принял email. Укажите другой адрес.",
+};
+function Notice({ value }: {value:string}) {
+  const message = notices[value];
+  return message ? <p role={value==="updated"?"status":"alert"} className={"rounded-xl border border-cult-border p-4 text-sm "+(value==="updated"?"text-acid":"text-red-300")}>{message}</p> : null;
+}
+function KeysView({data}:{data:KeysData}) {
+  const [secret,setSecret] = useState<string|null>(null);
+  const [pending,setPending] = useState(false);
+  const [error,setError] = useState("");
+  const [copied,setCopied] = useState(false);
+  const busy = useRef(false);
+  async function create(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy.current || secret) return;
+    busy.current=true; setPending(true); setError("");
+    const body = new URLSearchParams();
+    for (const [key,value] of new FormData(event.currentTarget).entries()) if (typeof value === "string") body.set(key,value);
+    try {
+      const response = await fetch("/cabinet/action",{method:"POST",body,credentials:"same-origin",cache:"no-store",headers:{Accept:"application/json"}});
+      if (!response.ok) throw Error("create failed");
+      const result = await response.json() as {apiKey?:string};
+      if (!result.apiKey) throw Error("invalid response");
+      setSecret(result.apiKey);
+    } catch {
+      setError("Не удалось получить новый ключ. Проверьте список ключей перед повторной попыткой.");
+    } finally {busy.current=false;setPending(false);}
+  }
+  async function copy() {
+    if (!secret) return;
+    try { await navigator.clipboard.writeText(secret); setCopied(true); }
+    catch { setError("Не удалось скопировать. Выделите ключ вручную."); }
+  }
+  return <div className="space-y-5">
+    <Heading title="API-ключи" description="Отдельные ключи для интеграций и настройка webhook."/>
+    <Notice value={data.notice}/>
+    <Panel title={secret?"API-ключ создан":"Создать новый ключ"} subtitle="Полное значение показывается только один раз. Сохраните его в менеджере секретов.">
+      {secret ? <div className="space-y-4">
+        <code data-native-cursor className="block select-all break-all border border-cult-border p-4 text-sm" data-testid="new-api-key">{secret}</code>
+        <div className="flex flex-wrap gap-3"><button className={primaryButton} type="button" onClick={()=>void copy()}>{copied?"Скопировано":"Копировать ключ"}</button>
+        <button className={button} type="button" onClick={()=>{setSecret(null);window.location.replace(workspaceHref("keys"));}}>Готово</button></div>
+      </div> : <form onSubmit={create} className="flex flex-wrap items-end gap-3">
+        <ActionFields csrf={data.csrf} action="create_key"/>
+        <label className={labelClass+" flex-1 basis-52"}>Название ключа<input className={field+" mt-2"} name="name" minLength={2} maxLength={120} required placeholder="Production backend"/></label>
+        <button className={primaryButton} disabled={pending}>{pending?"Создаём…":"Создать ключ"}</button>
+      </form>}
+      {error && <p role="alert" className="mt-4 text-sm text-red-300">{error}</p>}
+    </Panel>
+    <Panel title="Ваши ключи" subtitle={data.keys.filter(key=>key.active).length+" активных"}>
+      {data.keys.length ? <div className="grid gap-3 xl:grid-cols-2">{data.keys.map(key=><article key={key.id} className="min-w-0 rounded-xl border border-cult-border p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap justify-between gap-2"><h3 className="min-w-0 break-words font-medium">{key.name}</h3><span className={key.active?"text-sm text-acid":"text-sm text-cult-muted"}>{key.active?"Активен":"Отключён"}</span></div>
+        <p className="break-all font-mono text-sm">{key.prefix}••••••</p><p className="text-xs text-cult-muted">{date(key.createdAt)} UTC</p>
+        <p className="break-all text-xs text-cult-muted">Webhook: {key.webhookUrl||"Не настроен"}</p>
+        {key.active && <><details className="border-t border-cult-border pt-3"><summary className="cursor-pointer text-sm text-acid">Настроить webhook</summary>
+          <form action="/cabinet/action" method="post" className="mt-4 space-y-4"><ActionFields csrf={data.csrf} action="set_webhook"/><input type="hidden" name="key_id" value={key.id}/>
+          <label className={labelClass}>HTTPS webhook URL<input className={field+" mt-2"} type="url" name="webhook_url" defaultValue={key.webhookUrl} maxLength={2048} placeholder="https://example.com/webhook"/></label>
+          <label className={labelClass}>Секрет подписи (новый, необязательно)<input className={field+" mt-2"} type="password" name="webhook_secret" minLength={16} maxLength={4096} autoComplete="new-password"/></label>
+          <button className={button}>Сохранить webhook</button></form></details>
+          <form action="/cabinet/action" method="post" onSubmit={event=>{if(!window.confirm("Отозвать этот API-ключ? Это действие необратимо."))event.preventDefault();}}>
+            <ActionFields csrf={data.csrf} action="revoke_key"/><input type="hidden" name="key_id" value={key.id}/><button className={button+" text-red-300"}>Отозвать</button></form></>}
+      </article>)}</div>:<Empty>Создайте первый API-ключ.</Empty>}
+    </Panel>
+  </div>;
+}
+function SettingsView({data}:{data:SettingsData}) {
+  return <div className="space-y-5">
+    <Heading title="Настройки" description="Данные организации, платёжная информация и безопасность."/>
+    <Notice value={data.notice}/>
+    <Panel title="Профиль организации">
+      <dl className="grid gap-5 sm:grid-cols-2">{[["Компания",data.company],["Проект",data.project],["Partner ID",data.partnerId],["Telegram ID",data.telegramId||"Не подключён"]].map(([label,value])=>
+        <div key={label} className="min-w-0"><dt className="text-xs text-cult-muted">{label}</dt><dd className="mt-2 break-all text-sm">{value}</dd></div>)}</dl>
+    </Panel>
+    <Panel title="Платёжные данные" subtitle="Адрес для чеков и уведомлений о пополнении.">
+      <form method="post" action="/cabinet/action" className="flex flex-wrap items-end gap-3"><ActionFields csrf={data.csrf} action="update_email"/>
+        <label className={labelClass+" flex-1 basis-52"}>Email для чеков<input className={field+" mt-2"} type="email" name="buyer_email" defaultValue={data.paymentEmail} maxLength={320} autoComplete="email"/></label>
+        <button className={primaryButton}>Сохранить</button></form>
+    </Panel>
+    <Panel title="Безопасность" subtitle="Сеанс хранится на сервере и может быть закрыт в любой момент.">
+      <div className="space-y-4">{data.yandexLinked?<p className="text-sm text-acid">Яндекс ID подключён.</p>:data.yandexAvailable?<><p className="text-sm text-cult-muted">Перед подключением Яндекс ID войдите заново через Telegram (не более 5 минут назад).</p>
+        <form method="post" action="/cabinet/yandex/start"><input type="hidden" name="csrf" value={data.csrf}/><input type="hidden" name="mode" value="link"/><button className={button}>Подключить Яндекс ID</button></form></>:null}
+        <form method="post" action="/cabinet/logout"><input type="hidden" name="csrf" value={data.csrf}/><button className={button}>Выйти из аккаунта</button></form></div>
+    </Panel>
+  </div>;
+}
+function InvoiceRows({rows,csrf,allowCancel=false}:{rows:Invoice[];csrf:string;allowCancel?:boolean}) {
+  return rows.length?<Table headers={["Счёт / дата UTC","Способ оплаты","Сумма","Статус","Действия"]}>{rows.map(row=><tr key={row.id}>
+    <td className={cell}><p className="font-mono text-xs">{row.id.slice(0,8)}…</p><p className="mt-1 whitespace-nowrap text-xs text-cult-muted">{date(row.createdAt)}</p></td>
+    <td className={cell}>{row.method}</td><td className={cell}><p className="whitespace-nowrap font-medium">{rub(row.amount)}</p><p className="mt-1 whitespace-nowrap text-xs text-cult-muted">К оплате: {row.checkout||"Уточняется"}</p></td>
+    <td className={cell}><Status value={row.status}/></td><td className={cell}><div className="space-y-2">
+      {row.url&&<a href={row.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 text-acid">Оплатить <ArrowUpRight size={14}/></a>}
+      {allowCancel&&row.canCancel&&<form action="/cabinet/action" method="post" onSubmit={event=>{if(!window.confirm("Отменить этот счёт?"))event.preventDefault();}}><ActionFields csrf={csrf} action="cancel_invoice"/><input type="hidden" name="payment_id" value={row.id}/><button className={button+" text-red-300"}>Отменить</button></form>}
+    </div></td></tr>)}</Table>:<Empty>Счетов пока нет.</Empty>;
+}
+function CreditsView({data}:{data:CreditsData}) {
+  const [pending,setPending]=useState(false);
+  return <div className="space-y-5">
+    <Heading title="Баланс и пополнение" description="Зачисление выполняется после подтверждения оплаты."/>
+    <Notice value={data.notice}/>
+    <Metrics items={[{label:"Баланс",value:data.balanceDisplay,note:"Доступные средства"},{label:"Кредитный лимит",value:data.creditLimit,note:"Установлен администратором"},{label:"Доступно",value:data.availableBalance,note:"Баланс + кредитный лимит"}]}/>
+    <Panel title="Пополнить баланс" subtitle="После создания счёта вы будете перенаправлены на страницу оплаты.">
+      <form method="post" action="/cabinet/action" className="grid gap-4 sm:grid-cols-2" onSubmit={event=>{if(pending)event.preventDefault();else setPending(true);}}>
+        <ActionFields csrf={data.csrf} action="create_invoice"/><input type="hidden" name="idempotency_key" value={data.idempotencyKey}/>
+        <label className={labelClass}>Сумма, ₽<input className={field+" mt-2"} type="number" name="requested_rub" min={1000} step={1} defaultValue={1000} required/></label>
+        <label className={labelClass}>Способ оплаты<select className={field+" mt-2"} name="payment_method" defaultValue={data.defaultMethod} disabled={!data.methods.length} required>{data.methods.length?data.methods.map(method=><option key={method.id} value={method.id}>{method.label}</option>):<option value="">Нет доступных способов</option>}</select></label>
+        <label className={labelClass}>Email для чека<input className={field+" mt-2"} type="email" name="buyer_email" defaultValue={data.paymentEmail} autoComplete="email" maxLength={320}/></label>
+        <div className="flex items-end"><button className={primaryButton+" w-full"} disabled={pending||!data.methods.length}>{pending?"Создаём счёт…":"Создать счёт"}</button></div>
+      </form>
+      {!data.methods.length&&<p role="alert" className="mt-4 text-sm text-red-300">Платёжные способы временно недоступны.</p>}
+    </Panel>
+    <Panel title="Недавние счета" action={<Link href={workspaceHref("invoices")}>Все счета <ArrowUpRight size={14}/></Link>}><InvoiceRows rows={data.rows} csrf={data.csrf}/></Panel>
+  </div>;
+}
+function InvoicesView({data}:{data:InvoicesData}) {
+  return <div className="space-y-5">
+    <Heading title="Счета" description="История выставления счетов и зачисления средств."><Link primary href={workspaceHref("credits")}>Новый счёт <ArrowUpRight size={14}/></Link></Heading>
+    <Notice value={data.notice}/>
+    <Panel title="История счетов" action={<Link href="/cabinet/export/invoices"><ArrowDownToLine size={15}/>CSV</Link>}>
+      <form method="get" action="/cabinet-ui/" className="mb-5 flex flex-wrap items-end gap-3"><input type="hidden" name="section" value="invoices"/>
+        <label className={labelClass+" flex-1 max-w-xs"}>Статус<select name="status" defaultValue={data.status} className={field+" mt-2"}><option value="">Все</option>{["creating","active","paid","credited","expired","refunded","cancelled"].map(status=><option key={status} value={status}>{statuses[status]}</option>)}</select></label><button className={button}>Фильтровать</button></form>
+      <InvoiceRows rows={data.rows} csrf={data.csrf} allowCancel/><Pagination data={data} section="invoices" params={{status:data.status}}/>
+    </Panel>
+  </div>;
+}
 export default function Workspace({ data }: { data: WorkspaceData }) {
+  if (data.section === "keys") return <KeysView data={data}/>;
+  if (data.section === "settings") return <SettingsView data={data}/>;
+  if (data.section === "credits") return <CreditsView data={data}/>;
+  if (data.section === "invoices") return <InvoicesView data={data}/>;
   if (data.section === "overview") return <div className="space-y-5">
-    <Heading title="Обзор использования" description="Запросы, расходы и доступ к API в одном рабочем пространстве."><Link primary href="/cabinet?section=keys">Создать API-ключ <ArrowUpRight size={15}/></Link></Heading>
+    <Heading title="Обзор использования" description="Запросы, расходы и доступ к API в одном рабочем пространстве."><Link primary href={workspaceHref("keys")}>Создать API-ключ <ArrowUpRight size={15}/></Link></Heading>
     <Metrics items={[
       {label:"Доступный баланс",value:data.availableBalance,note:"С учётом кредитного лимита"},
       {label:"Расход за 30 дней",value:rub(data.usage.spent),note:"Фактические списания"},
@@ -147,7 +298,7 @@ export default function Workspace({ data }: { data: WorkspaceData }) {
     ]}/>
     <Panel title="Динамика запросов" subtitle="Последние 30 дней" action={<Link href={workspaceHref("activity")}>Аналитика <ArrowUpRight size={14}/></Link>}><UsageChart usage={data.usage} metric="requests"/></Panel>
     <Panel title="Последние запросы" action={<Link href={workspaceHref("logs")}>Все запросы <ArrowUpRight size={14}/></Link>}><Requests rows={data.recent}/></Panel>
-    <Panel title="API-ключи" action={<Link href="/cabinet?section=keys">Управление <ArrowUpRight size={14}/></Link>}>
+    <Panel title="API-ключи" action={<Link href={workspaceHref("keys")}>Управление <ArrowUpRight size={14}/></Link>}>
       {data.keys.length ? <Table headers={["Название","Префикс","Статус"]}>{data.keys.map((key,i) => <tr key={key.prefix+i}><td className={cell}>{key.name}</td><td className={cell+" font-mono"}>{key.prefix}••••</td><td className={cell}><Status value={key.active?"completed":"cancelled"}/></td></tr>)}</Table> : <Empty>У вас пока нет API-ключей.</Empty>}
     </Panel></div>;
   if (data.section === "activity") return <div className="space-y-5">

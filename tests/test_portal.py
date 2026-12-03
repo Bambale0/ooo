@@ -584,7 +584,7 @@ async def test_packaged_react_shell_preserves_auth_and_classic_fallback(
     entry = await portal_browser.get("/cabinet?section=integration", follow_redirects=False)
     assert entry.status_code == 303
     assert entry.headers["location"] == "/cabinet-ui/"
-    for section in ("overview", "activity", "logs", "ledger", "models"):
+    for section in ("overview", "activity", "logs", "ledger", "models", "keys", "settings", "credits", "invoices"):
         entry = await portal_browser.get("/cabinet", params={"section": section}, follow_redirects=False)
         assert entry.status_code == 303
         assert entry.headers["location"] == f"/cabinet-ui/?section={section}"
@@ -788,4 +788,43 @@ async def test_react_workspace_data_is_private_and_uses_real_tenant_data(portal_
             assert data["total"] == 1 and data["rows"][0]["amount"] == "-18.50"
     empty = await portal_browser.get(url, params={"section": "logs", "model": "foreign-model-hidden"})
     assert empty.json()["rows"] == []
-    assert (await portal_browser.get(url, params={"section": "keys"})).status_code == 404
+    assert (await portal_browser.get(url, params={"section": "unknown"})).status_code == 404
+
+
+
+async def test_react_account_and_billing_projection_and_one_time_key(portal_browser, portal_accounts):
+    own, _, _, foreign_key, raw_secret = portal_accounts
+    url = "/cabinet/workspace-data"
+    for section in ("keys", "settings", "credits", "invoices"):
+        assert (await portal_browser.get(url, params={"section": section})).status_code == 401
+    csrf = await _authenticate(portal_browser, own)
+    for section in ("keys", "settings", "credits", "invoices"):
+        response = await portal_browser.get(url, params={"section": section})
+        assert response.status_code == 200
+        assert response.headers["cache-control"].startswith("private, no-store")
+        assert "Cookie" in response.headers["vary"]
+        assert raw_secret not in response.text and foreign_key.id not in response.text
+        assert "Foreign Tenant Secret" not in response.text and "90000" not in response.text
+        data = response.json()
+        assert data["section"] == section and data["csrf"] == csrf
+        if section == "keys":
+            assert len(data["keys"]) == 1 and data["keys"][0]["name"] == "My production key"
+            assert "key_hash" not in response.text and "webhook_secret" not in response.text
+        elif section == "settings":
+            assert data["paymentEmail"] == "owner@example.org"
+        elif section == "credits":
+            assert data["idempotencyKey"] and data["rows"][0]["amount"] == "1000.00"
+        else:
+            assert data["total"] == 1 and data["rows"][0]["amount"] == "1000.00"
+    headers = {"Origin": get_settings().public_api_base_url.rstrip("/"), "Accept": "application/json"}
+    denied = await portal_browser.post(
+        "/cabinet/action", data=_form("f" * 64, "create_key", name="React key"), headers=headers,
+    )
+    assert denied.status_code == 403
+    created = await portal_browser.post(
+        "/cabinet/action", data=_form(csrf, "create_key", name="React key"), headers=headers,
+    )
+    assert created.status_code == 200 and created.json()["apiKey"].startswith("nrn_")
+    assert created.headers["cache-control"].startswith("private, no-store")
+    keys = await portal_browser.get(url, params={"section": "keys"})
+    assert "React key" in keys.text and created.json()["apiKey"] not in keys.text
