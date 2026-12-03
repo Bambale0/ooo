@@ -116,3 +116,23 @@ def test_nano_banana_2_lite_preserves_supported_reference_requests(protocol, res
         "n": 1,
     }
     assert validate_request(protocol, body) == body
+
+
+
+@pytest.mark.parametrize("size", ["1024x1024", "1440x1920", "3840x2160"])
+@pytest.mark.parametrize("protocol", ["images/generations", "images/edits"])
+def test_flare_reviewed_pixel_size_and_wire_shape(size, protocol):
+    body = {"model": "gpt-image-2.5-flare", "prompt": "A cup", "size": size,
+            "quality": "low", "n": 1, "response_format": "b64_json"}
+    if protocol == "images/edits":
+        body["images"] = [{"image_url": "https://example.org/reference.png"}]
+    assert validate_request(protocol, body) == body
+
+
+@pytest.mark.parametrize("invalid", [
+    {"resolution": "4K"}, {"size": "4K"}, {"size": "4096x4096"},
+    {"quality": "xhigh"}, {"n": 8}, {"images": [{"image_url": "https://example.org/reference.png"}]},
+])
+def test_flare_rejects_unreviewed_generation_controls(invalid):
+    with pytest.raises(ValueError):
+        validate_request("images/generations", {"model": "gpt-image-2.5-flare", "prompt": "test", **invalid})
