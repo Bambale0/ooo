@@ -1,0 +1,1321 @@
+{
+  "revision": "e227250750c791d1",
+  "checked_at": "2026-12-03",
+  "models": {
+    "claude-fable-5-2": {
+      "name": "Claude Fable 5.2",
+      "category": "chat",
+      "endpoint": "/v1/messages",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 2.8,
+        "output_per_million": 14,
+        "cached_input_per_million": 0.07,
+        "cache_write_per_million": 3.5
+      },
+      "text": {
+        "context_tokens": 1000000,
+        "max_output_tokens": 128000,
+        "images": true,
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default_effort": "high",
+        "thinking": "always",
+        "caveat": {
+          "en": "Forcing a tool with tool_choice any or tool returns an error.",
+          "zh-CN": "用 tool_choice 的 any 或 tool 强制调用工具会报错。"
+        }
+      }
+    },
+    "claude-haiku-5-5": {
+      "name": "Claude Haiku 5.5",
+      "category": "chat",
+      "endpoint": "/v1/messages",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 0.035,
+        "output_per_million": 0.175,
+        "cached_input_per_million": 0.0035,
+        "cache_write_per_million": 0.04375
+      },
+      "text": {
+        "context_tokens": 1000000,
+        "max_output_tokens": 128000,
+        "images": true,
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default_effort": "medium",
+        "thinking": "switchable",
+        "long_context": {
+          "threshold_tokens": 100000,
+          "input_multiplier": 5,
+          "output_multiplier": 5
+        },
+        "caveat": {
+          "en": "temperature, top_p and top_k must stay at their defaults: any other value returns 400; thinking can be disabled only at effort low, medium or high.",
+          "zh-CN": "temperature、top_p、top_k 只能用默认值，传其他值返回 400；只有 effort 为 low、medium 或 high 时才能关闭思考。"
+        }
+      }
+    },
+    "deepseek-v4-pro": {
+      "name": "DeepSeek V4 Pro",
+      "category": "chat",
+      "endpoint": "/v1/chat/completions",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 0.396,
+        "output_per_million": 1.188,
+        "cached_input_per_million": 0.0132,
+        "cache_write_per_million": 0
+      },
+      "text": {
+        "context_tokens": 1048576,
+        "max_output_tokens": 393216,
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "effort_aliases": {
+          "medium": "high",
+          "minimal": "low",
+          "xhigh": "high"
+        },
+        "default_effort": "high",
+        "thinking": "always",
+        "reasoning_rule": {
+          "en": "Thinking cannot be turned off: thinking.type disabled and reasoning_effort none are both ignored.",
+          "zh-CN": "思考关不掉：thinking.type disabled 和 reasoning_effort none 都会被忽略。"
+        }
+      }
+    },
+    "deepseek-v4.1-flash": {
+      "name": "DeepSeek V4.1 Flash",
+      "category": "chat",
+      "endpoint": "/v1/chat/completions",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 0.09,
+        "output_per_million": 0.36,
+        "cached_input_per_million": 0.0018,
+        "cache_write_per_million": 0
+      },
+      "text": {
+        "context_tokens": 1048576,
+        "max_output_tokens": 393216,
+        "images": true,
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "effort_aliases": {
+          "medium": "high",
+          "minimal": "low",
+          "xhigh": "high"
+        },
+        "default_effort": "high",
+        "reasoning_rule": {
+          "en": "Thinking is on by default; reasoning_effort none turns it off, thinking.type disabled does not.",
+          "zh-CN": "默认开启思考；传 reasoning_effort none 可以关闭，传 thinking.type disabled 不起作用。"
+        }
+      }
+    },
+    "gemini-3.8-flash": {
+      "name": "Gemini 3.8 Flash",
+      "category": "chat",
+      "endpoint": "/v1/chat/completions",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 0.225,
+        "output_per_million": 1.125,
+        "cached_input_per_million": 0.0225
+      },
+      "text": {
+        "context_tokens": 1048576,
+        "max_output_tokens": 65536,
+        "images": true,
+        "efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "default_effort": "medium",
+        "thinking": "always"
+      }
+    },
+    "gemini-omni-1.2-flash": {
+      "name": "Gemini Omni 1.2 Flash",
+      "category": "video",
+      "endpoint": "/v1/videos/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "video",
+        "unit": "second",
+        "generation_per_unit": 0.0215,
+        "tiers": [
+          {
+            "label": "720p",
+            "price": 0.0215
+          },
+          {
+            "label": "1080p",
+            "price": 0.0215
+          },
+          {
+            "label": "4k",
+            "price": 0.05
+          }
+        ]
+      },
+      "video": {
+        "default_resolution": "720p",
+        "default_duration": 5,
+        "max_prompt_chars": 5000,
+        "generate_audio": "switch",
+        "modes": [
+          {
+            "mode": "text",
+            "min_duration": 3,
+            "max_duration": 15,
+            "duration_step": 1,
+            "aspect_ratios": [
+              "16:9",
+              "9:16"
+            ],
+            "default_aspect_ratio": "16:9",
+            "prompt_required": true
+          },
+          {
+            "mode": "start_image",
+            "min_duration": 3,
+            "max_duration": 15,
+            "duration_step": 1,
+            "aspect_ratios": [
+              "adaptive",
+              "16:9",
+              "9:16"
+            ],
+            "default_aspect_ratio": "adaptive",
+            "max_images": 1,
+            "max_assets": 1,
+            "prompt_required": true
+          },
+          {
+            "mode": "first_last_frames",
+            "min_duration": 3,
+            "max_duration": 15,
+            "duration_step": 1,
+            "aspect_ratios": [
+              "adaptive",
+              "16:9",
+              "9:16"
+            ],
+            "default_aspect_ratio": "adaptive",
+            "max_images": 2,
+            "max_assets": 2,
+            "prompt_required": true
+          },
+          {
+            "mode": "multimodal_reference",
+            "min_duration": 3,
+            "max_duration": 15,
+            "duration_step": 1,
+            "aspect_ratios": [
+              "16:9",
+              "9:16"
+            ],
+            "default_aspect_ratio": "16:9",
+            "max_images": 10,
+            "max_videos": 3,
+            "max_assets": 13,
+            "prompt_required": true
+          },
+          {
+            "mode": "video_edit",
+            "max_videos": 1,
+            "max_assets": 1,
+            "reference_video": {
+              "min_seconds": 3,
+              "max_seconds": 15,
+              "total_seconds": 15
+            },
+            "prompt_required": true
+          }
+        ]
+      }
+    },
+    "glm-5.3-flashx": {
+      "name": "GLM-5.3 FlashX",
+      "category": "chat",
+      "endpoint": "/v1/chat/completions",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 0.222,
+        "output_per_million": 0.75,
+        "cached_input_per_million": 0.045,
+        "cache_write_per_million": 0
+      },
+      "text": {
+        "context_tokens": 1000000,
+        "max_output_tokens": 128000,
+        "images": true,
+        "efforts": [
+          "high",
+          "max"
+        ],
+        "effort_aliases": {
+          "low": "high",
+          "medium": "high",
+          "xhigh": "max"
+        },
+        "default_effort": "max",
+        "thinking": "always"
+      }
+    },
+    "gpt-6-sol": {
+      "name": "GPT-6 Sol",
+      "category": "chat",
+      "endpoint": "/v1/responses",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 0.46,
+        "output_per_million": 2.3,
+        "cached_input_per_million": 0.046,
+        "cache_write_per_million": 0.575
+      },
+      "text": {
+        "context_tokens": 1050000,
+        "max_input_tokens": 922000,
+        "max_output_tokens": 128000,
+        "images": true,
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default_effort": "medium",
+        "fast_multiplier": 2,
+        "long_context": {
+          "threshold_tokens": 272000,
+          "input_multiplier": 2,
+          "output_multiplier": 1.5
+        },
+        "caveat": {
+          "en": "In Chat Completions it calls functions only with reasoning_effort none; for tools with reasoning, use the Responses API.",
+          "zh-CN": "在 Chat Completions 中只有 reasoning_effort 为 none 时才能调用函数；需要边推理边调用工具时请用 Responses API。"
+        }
+      }
+    },
+    "gpt-6.1-sol": {
+      "name": "GPT-6.1 Sol",
+      "category": "chat",
+      "endpoint": "/v1/responses",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 0.46,
+        "output_per_million": 2.3,
+        "cached_input_per_million": 0.023,
+        "cache_write_per_million": 0.575
+      },
+      "text": {
+        "context_tokens": 1050000,
+        "max_output_tokens": 128000,
+        "images": true,
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default_effort": "medium",
+        "fast_multiplier": 2,
+        "long_context": {
+          "threshold_tokens": 272000,
+          "input_multiplier": 2,
+          "output_multiplier": 1.5
+        },
+        "caveat": {
+          "en": "Use the Responses API for tool calling. Chat Completions supports this model without tools; none and minimal reasoning efforts are not supported.",
+          "zh-CN": "需要调用工具时请使用 Responses API；Chat Completions 支持该模型但不支持工具调用。该模型不支持 none 和 minimal 推理强度。"
+        }
+      }
+    },
+    "gpt-6.1-terra": {
+      "name": "GPT-6.1 Terra",
+      "category": "chat",
+      "endpoint": "/v1/responses",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 0.23,
+        "output_per_million": 1.15,
+        "cached_input_per_million": 0.0115,
+        "cache_write_per_million": 0.2875
+      },
+      "text": {
+        "context_tokens": 1050000,
+        "max_output_tokens": 128000,
+        "images": true,
+        "efforts": [
+          "none",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default_effort": "medium",
+        "fast_multiplier": 2,
+        "long_context": {
+          "threshold_tokens": 272000,
+          "input_multiplier": 2,
+          "output_multiplier": 1.5
+        }
+      }
+    },
+    "gpt-image-2.5-flare-azure": {
+      "name": "GPT Image 2.5 Flare (Azure)",
+      "category": "image",
+      "endpoint": "/v1/images/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 3.25,
+        "cached_input_per_million": 0.8125,
+        "image_input_per_million": 5.2,
+        "image_output_per_million": 19.5
+      },
+      "image": {
+        "frame": "size",
+        "resolutions": [
+          "1k",
+          "2k",
+          "4k"
+        ],
+        "sizes": [
+          {
+            "aspect_ratio": "1:1",
+            "pixels": {
+              "1k": "1024x1024",
+              "2k": "1440x1440",
+              "4k": "2160x2160"
+            }
+          },
+          {
+            "aspect_ratio": "3:4",
+            "pixels": {
+              "1k": "768x1024",
+              "2k": "1440x1920",
+              "4k": "2160x2880"
+            }
+          },
+          {
+            "aspect_ratio": "4:3",
+            "pixels": {
+              "1k": "1024x768",
+              "2k": "1920x1440",
+              "4k": "2880x2160"
+            }
+          },
+          {
+            "aspect_ratio": "2:3",
+            "pixels": {
+              "1k": "682x1024",
+              "2k": "1152x1728",
+              "4k": "2160x3240"
+            }
+          },
+          {
+            "aspect_ratio": "3:2",
+            "pixels": {
+              "1k": "1024x682",
+              "2k": "1728x1152",
+              "4k": "3240x2160"
+            }
+          },
+          {
+            "aspect_ratio": "9:16",
+            "pixels": {
+              "1k": "576x1024",
+              "2k": "1152x2048",
+              "4k": "2160x3840"
+            }
+          },
+          {
+            "aspect_ratio": "16:9",
+            "pixels": {
+              "1k": "1024x576",
+              "2k": "2048x1152",
+              "4k": "3840x2160"
+            }
+          },
+          {
+            "aspect_ratio": "21:9",
+            "pixels": {
+              "1k": "1024x439",
+              "2k": "2048x878",
+              "4k": "3840x1646"
+            }
+          },
+          {
+            "aspect_ratio": "5:2",
+            "pixels": {
+              "1k": "1024x410",
+              "2k": "2048x819",
+              "4k": "3840x1536"
+            }
+          }
+        ],
+        "quality": [
+          "auto",
+          "low",
+          "medium",
+          "high"
+        ],
+        "default_quality": "auto",
+        "max_outputs": 7,
+        "max_references": 16,
+        "response_formats": [
+          "url",
+          "b64_json"
+        ],
+        "caveat": {
+          "en": "Azure holds sizes to OpenAI's rules: both edges multiples of 16 and at least 655,360 pixels. A size outside them, such as 1024x576, is replaced by the nearest allowed size (1088x608), and you pay for the tokens of the image returned.",
+          "zh-CN": "Azure 按 OpenAI 的尺寸规则出图：宽高都要是 16 的倍数，且不少于 655,360 像素。不符合规则的尺寸（例如 1024x576）会换成最接近的合规尺寸（1088x608），按实际返回图片的 token 计费。"
+        }
+      }
+    },
+    "gpt-image-2.5-sunburst-azure": {
+      "name": "GPT Image 2.5 Sunburst (Azure)",
+      "category": "image",
+      "endpoint": "/v1/images/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 3.25,
+        "cached_input_per_million": 0.8125,
+        "image_input_per_million": 5.2,
+        "image_output_per_million": 19.5
+      },
+      "image": {
+        "frame": "size",
+        "resolutions": [
+          "1k",
+          "2k",
+          "4k"
+        ],
+        "sizes": [
+          {
+            "aspect_ratio": "1:1",
+            "pixels": {
+              "1k": "1024x1024",
+              "2k": "1440x1440",
+              "4k": "2160x2160"
+            }
+          },
+          {
+            "aspect_ratio": "3:4",
+            "pixels": {
+              "1k": "768x1024",
+              "2k": "1440x1920",
+              "4k": "2160x2880"
+            }
+          },
+          {
+            "aspect_ratio": "4:3",
+            "pixels": {
+              "1k": "1024x768",
+              "2k": "1920x1440",
+              "4k": "2880x2160"
+            }
+          },
+          {
+            "aspect_ratio": "2:3",
+            "pixels": {
+              "1k": "682x1024",
+              "2k": "1152x1728",
+              "4k": "2160x3240"
+            }
+          },
+          {
+            "aspect_ratio": "3:2",
+            "pixels": {
+              "1k": "1024x682",
+              "2k": "1728x1152",
+              "4k": "3240x2160"
+            }
+          },
+          {
+            "aspect_ratio": "9:16",
+            "pixels": {
+              "1k": "576x1024",
+              "2k": "1152x2048",
+              "4k": "2160x3840"
+            }
+          },
+          {
+            "aspect_ratio": "16:9",
+            "pixels": {
+              "1k": "1024x576",
+              "2k": "2048x1152",
+              "4k": "3840x2160"
+            }
+          },
+          {
+            "aspect_ratio": "21:9",
+            "pixels": {
+              "1k": "1024x439",
+              "2k": "2048x878",
+              "4k": "3840x1646"
+            }
+          },
+          {
+            "aspect_ratio": "5:2",
+            "pixels": {
+              "1k": "1024x410",
+              "2k": "2048x819",
+              "4k": "3840x1536"
+            }
+          }
+        ],
+        "quality": [
+          "auto",
+          "low",
+          "medium",
+          "high"
+        ],
+        "default_quality": "auto",
+        "max_outputs": 7,
+        "max_references": 16,
+        "response_formats": [
+          "url",
+          "b64_json"
+        ],
+        "caveat": {
+          "en": "Azure holds sizes to OpenAI's rules: both edges multiples of 16 and at least 655,360 pixels. A size outside them, such as 1024x576, is replaced by the nearest allowed size (1088x608), and you pay for the tokens of the image returned.",
+          "zh-CN": "Azure 按 OpenAI 的尺寸规则出图：宽高都要是 16 的倍数，且不少于 655,360 像素。不符合规则的尺寸（例如 1024x576）会换成最接近的合规尺寸（1088x608），按实际返回图片的 token 计费。"
+        }
+      }
+    },
+    "gpt-image-2.6-flare-token": {
+      "name": "GPT Image 2.6 Flare (Token)",
+      "category": "image",
+      "endpoint": "/v1/images/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 3.5,
+        "cached_input_per_million": 0.875,
+        "image_input_per_million": 5.6,
+        "image_output_per_million": 21
+      },
+      "image": {
+        "frame": "size",
+        "resolutions": [
+          "1k",
+          "2k",
+          "4k"
+        ],
+        "sizes": [
+          {
+            "aspect_ratio": "1:1",
+            "pixels": {
+              "1k": "1024x1024",
+              "2k": "1440x1440",
+              "4k": "2160x2160"
+            }
+          },
+          {
+            "aspect_ratio": "3:4",
+            "pixels": {
+              "1k": "768x1024",
+              "2k": "1440x1920",
+              "4k": "2160x2880"
+            }
+          },
+          {
+            "aspect_ratio": "4:3",
+            "pixels": {
+              "1k": "1024x768",
+              "2k": "1920x1440",
+              "4k": "2880x2160"
+            }
+          },
+          {
+            "aspect_ratio": "2:3",
+            "pixels": {
+              "1k": "682x1024",
+              "2k": "1152x1728",
+              "4k": "2160x3240"
+            }
+          },
+          {
+            "aspect_ratio": "3:2",
+            "pixels": {
+              "1k": "1024x682",
+              "2k": "1728x1152",
+              "4k": "3240x2160"
+            }
+          },
+          {
+            "aspect_ratio": "9:16",
+            "pixels": {
+              "1k": "576x1024",
+              "2k": "1152x2048",
+              "4k": "2160x3840"
+            }
+          },
+          {
+            "aspect_ratio": "16:9",
+            "pixels": {
+              "1k": "1024x576",
+              "2k": "2048x1152",
+              "4k": "3840x2160"
+            }
+          },
+          {
+            "aspect_ratio": "21:9",
+            "pixels": {
+              "1k": "1024x439",
+              "2k": "2048x878",
+              "4k": "3840x1646"
+            }
+          },
+          {
+            "aspect_ratio": "5:2",
+            "pixels": {
+              "1k": "1024x410",
+              "2k": "2048x819",
+              "4k": "3840x1536"
+            }
+          }
+        ],
+        "quality": [
+          "auto",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default_quality": "auto",
+        "max_outputs": 7,
+        "max_references": 16,
+        "response_formats": [
+          "url",
+          "b64_json"
+        ],
+        "output_formats": [
+          "png",
+          "jpeg",
+          "webp",
+          "gif",
+          "svg"
+        ],
+        "complexity": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "svg_author": "gpt-5.4-mini",
+        "caveat": {
+          "en": "Still images keep OpenAI's size rules: both edges multiples of 16 and at least 655,360 pixels. A size outside them, such as 1024x576, is replaced by the nearest allowed size (1088x608), and you pay for the tokens of the image returned. GIF frames may be smaller, with both edges multiples of 16.",
+          "zh-CN": "静态图按 OpenAI 的尺寸规则出图：宽高都要是 16 的倍数，且不少于 655,360 像素。不符合规则的尺寸（例如 1024x576）会换成最接近的合规尺寸（1088x608），按实际返回图片的 token 计费。GIF 每一帧可以更小，宽高同样要是 16 的倍数。"
+        }
+      }
+    },
+    "gpt-image-2.6-sunburst-token": {
+      "name": "GPT Image 2.6 Sunburst (Token)",
+      "category": "image",
+      "endpoint": "/v1/images/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 3.5,
+        "cached_input_per_million": 0.875,
+        "image_input_per_million": 5.6,
+        "image_output_per_million": 21
+      },
+      "image": {
+        "frame": "size",
+        "resolutions": [
+          "1k",
+          "2k",
+          "4k"
+        ],
+        "sizes": [
+          {
+            "aspect_ratio": "1:1",
+            "pixels": {
+              "1k": "1024x1024",
+              "2k": "1440x1440",
+              "4k": "2160x2160"
+            }
+          },
+          {
+            "aspect_ratio": "3:4",
+            "pixels": {
+              "1k": "768x1024",
+              "2k": "1440x1920",
+              "4k": "2160x2880"
+            }
+          },
+          {
+            "aspect_ratio": "4:3",
+            "pixels": {
+              "1k": "1024x768",
+              "2k": "1920x1440",
+              "4k": "2880x2160"
+            }
+          },
+          {
+            "aspect_ratio": "2:3",
+            "pixels": {
+              "1k": "682x1024",
+              "2k": "1152x1728",
+              "4k": "2160x3240"
+            }
+          },
+          {
+            "aspect_ratio": "3:2",
+            "pixels": {
+              "1k": "1024x682",
+              "2k": "1728x1152",
+              "4k": "3240x2160"
+            }
+          },
+          {
+            "aspect_ratio": "9:16",
+            "pixels": {
+              "1k": "576x1024",
+              "2k": "1152x2048",
+              "4k": "2160x3840"
+            }
+          },
+          {
+            "aspect_ratio": "16:9",
+            "pixels": {
+              "1k": "1024x576",
+              "2k": "2048x1152",
+              "4k": "3840x2160"
+            }
+          },
+          {
+            "aspect_ratio": "21:9",
+            "pixels": {
+              "1k": "1024x439",
+              "2k": "2048x878",
+              "4k": "3840x1646"
+            }
+          },
+          {
+            "aspect_ratio": "5:2",
+            "pixels": {
+              "1k": "1024x410",
+              "2k": "2048x819",
+              "4k": "3840x1536"
+            }
+          }
+        ],
+        "quality": [
+          "auto",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default_quality": "auto",
+        "max_outputs": 7,
+        "max_references": 16,
+        "response_formats": [
+          "url",
+          "b64_json"
+        ],
+        "output_formats": [
+          "png",
+          "jpeg",
+          "webp",
+          "gif",
+          "svg"
+        ],
+        "complexity": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "svg_author": "gpt-5.4-mini",
+        "caveat": {
+          "en": "Still images keep OpenAI's size rules: both edges multiples of 16 and at least 655,360 pixels. A size outside them, such as 1024x576, is replaced by the nearest allowed size (1088x608), and you pay for the tokens of the image returned. GIF frames may be smaller, with both edges multiples of 16.",
+          "zh-CN": "静态图按 OpenAI 的尺寸规则出图：宽高都要是 16 的倍数，且不少于 655,360 像素。不符合规则的尺寸（例如 1024x576）会换成最接近的合规尺寸（1088x608），按实际返回图片的 token 计费。GIF 每一帧可以更小，宽高同样要是 16 的倍数。"
+        }
+      }
+    },
+    "kimi-k3.1-pro": {
+      "name": "Kimi K3.1 Pro",
+      "category": "chat",
+      "endpoint": "/v1/chat/completions",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 1.2,
+        "output_per_million": 6,
+        "cached_input_per_million": 0.12,
+        "cache_write_per_million": 0
+      },
+      "text": {
+        "context_tokens": 1048576,
+        "max_output_tokens": 1048576,
+        "default_output_tokens": 131072,
+        "images": true,
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "default_effort": "max",
+        "thinking": "always",
+        "reasoning_rule": {
+          "en": "In multi-turn and tool-call conversations, send each assistant message back unchanged, reasoning_content included.",
+          "zh-CN": "多轮对话和工具调用时，把助手的每条消息原样传回，包括 reasoning_content。"
+        },
+        "caveat": {
+          "en": "Send images as base64 data URLs: public image URLs are not accepted.",
+          "zh-CN": "图片要用 base64 data URL 发送：不接受公网图片链接。"
+        }
+      }
+    },
+    "kimi-k3.1-pro-highspeed": {
+      "name": "Kimi K3.1 Pro Highspeed",
+      "category": "chat",
+      "endpoint": "/v1/chat/completions",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 2.4,
+        "output_per_million": 12,
+        "cached_input_per_million": 0.12,
+        "cache_write_per_million": 0
+      },
+      "text": {
+        "context_tokens": 1048576,
+        "max_output_tokens": 1048576,
+        "default_output_tokens": 131072,
+        "images": true,
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "default_effort": "max",
+        "thinking": "always",
+        "reasoning_rule": {
+          "en": "In multi-turn and tool-call conversations, send each assistant message back unchanged, reasoning_content included.",
+          "zh-CN": "多轮对话和工具调用时，把助手的每条消息原样传回，包括 reasoning_content。"
+        },
+        "caveat": {
+          "en": "Send images as base64 data URLs: public image URLs are not accepted.",
+          "zh-CN": "图片要用 base64 data URL 发送：不接受公网图片链接。"
+        }
+      }
+    },
+    "kling-3.0": {
+      "name": "Kling 3.0",
+      "category": "video",
+      "endpoint": "/v1/videos/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "video",
+        "unit": "second",
+        "generation_per_unit": 0.1134,
+        "tiers": [
+          {
+            "label": "720p",
+            "price": 0.1134
+          },
+          {
+            "label": "1080p",
+            "price": 0.1512
+          },
+          {
+            "label": "4k",
+            "price": 0.378
+          }
+        ]
+      },
+      "video": {
+        "default_resolution": "720p",
+        "default_duration": 5,
+        "generate_audio": "switch",
+        "modes": [
+          {
+            "mode": "text",
+            "min_duration": 3,
+            "max_duration": 15,
+            "duration_step": 1,
+            "aspect_ratios": [
+              "16:9",
+              "1:1",
+              "9:16"
+            ],
+            "default_aspect_ratio": "16:9",
+            "prompt_required": true
+          },
+          {
+            "mode": "start_image",
+            "min_duration": 3,
+            "max_duration": 15,
+            "duration_step": 1,
+            "aspect_ratios": [
+              "adaptive"
+            ],
+            "default_aspect_ratio": "adaptive",
+            "max_images": 1,
+            "max_assets": 1,
+            "prompt_required": true
+          },
+          {
+            "mode": "first_last_frames",
+            "min_duration": 3,
+            "max_duration": 15,
+            "duration_step": 1,
+            "aspect_ratios": [
+              "adaptive"
+            ],
+            "default_aspect_ratio": "adaptive",
+            "max_images": 2,
+            "max_assets": 2,
+            "prompt_required": true
+          }
+        ]
+      }
+    },
+    "kling-4.0-flash": {
+      "name": "Kling 4.0 Flash",
+      "category": "video",
+      "endpoint": "/v1/videos/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "video",
+        "unit": "second",
+        "generation_per_unit": 0.07536,
+        "tiers": [
+          {
+            "label": "720p",
+            "price": 0.07536
+          }
+        ],
+        "reference_video_multiplier": 0.666667
+      },
+      "video": {
+        "default_resolution": "720p",
+        "default_duration": 5,
+        "max_prompt_chars": 26000,
+        "generate_audio": "switch",
+        "mentions": true,
+        "modes": [
+          {
+            "mode": "text",
+            "min_duration": 3,
+            "max_duration": 20,
+            "duration_step": 1,
+            "aspect_ratios": [
+              "21:9",
+              "16:9",
+              "1:1",
+              "9:16"
+            ],
+            "default_aspect_ratio": "16:9",
+            "prompt_required": true
+          },
+          {
+            "mode": "start_image",
+            "min_duration": 3,
+            "max_duration": 20,
+            "duration_step": 1,
+            "aspect_ratios": [
+              "adaptive"
+            ],
+            "default_aspect_ratio": "adaptive",
+            "max_images": 1,
+            "max_assets": 1,
+            "prompt_required": true
+          },
+          {
+            "mode": "multimodal_reference",
+            "min_duration": 3,
+            "max_duration": 20,
+            "duration_step": 1,
+            "aspect_ratios": [
+              "21:9",
+              "16:9",
+              "1:1",
+              "9:16",
+              "adaptive"
+            ],
+            "default_aspect_ratio": "16:9",
+            "max_images": 10,
+            "max_videos": 5,
+            "max_assets": 15,
+            "reference_video": {
+              "min_seconds": 3,
+              "max_seconds": 20,
+              "total_seconds": 20
+            },
+            "prompt_required": true
+          },
+          {
+            "mode": "video_edit",
+            "max_images": 10,
+            "max_videos": 5,
+            "max_assets": 15,
+            "reference_video": {
+              "min_seconds": 3,
+              "max_seconds": 20,
+              "total_seconds": 20
+            },
+            "prompt_required": true
+          }
+        ]
+      }
+    },
+    "magi-2": {
+      "name": "MAGI-2",
+      "category": "video",
+      "endpoint": "/v1/videos/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "video",
+        "unit": "second",
+        "generation_per_unit": 0.072,
+        "tiers": [
+          {
+            "label": "1080p",
+            "price": 0.072
+          }
+        ]
+      },
+      "video": {
+        "default_resolution": "1080p",
+        "default_duration": 5,
+        "max_prompt_chars": 15000,
+        "generate_audio": "switch",
+        "modes": [
+          {
+            "mode": "text",
+            "min_duration": 4,
+            "max_duration": 30,
+            "duration_step": 1,
+            "aspect_ratios": [
+              "16:9",
+              "4:3",
+              "1:1",
+              "3:4",
+              "9:16",
+              "21:9"
+            ],
+            "default_aspect_ratio": "16:9",
+            "prompt_required": true
+          },
+          {
+            "mode": "multimodal_reference",
+            "min_duration": 4,
+            "max_duration": 30,
+            "duration_step": 1,
+            "aspect_ratios": [
+              "16:9",
+              "4:3",
+              "1:1",
+              "3:4",
+              "9:16",
+              "21:9"
+            ],
+            "default_aspect_ratio": "16:9",
+            "max_images": 10,
+            "max_videos": 5,
+            "max_audios": 5,
+            "max_assets": 20,
+            "audio_only": true,
+            "reference_video": {
+              "min_seconds": 2,
+              "max_seconds": 30,
+              "total_seconds": 30
+            },
+            "reference_audio": {
+              "min_seconds": 2,
+              "max_seconds": 30,
+              "total_seconds": 30
+            },
+            "prompt_required": true
+          }
+        ]
+      }
+    },
+    "seedream-5.0-flash": {
+      "name": "Seedream 5.0 Flash",
+      "category": "image",
+      "endpoint": "/v1/images/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "image",
+        "unit": "generation",
+        "tiers": [
+          {
+            "label": "1K",
+            "price": 0.009
+          },
+          {
+            "label": "2K",
+            "price": 0.009
+          }
+        ]
+      },
+      "image": {
+        "frame": "aspect_ratio",
+        "resolutions": [
+          "1k",
+          "2k"
+        ],
+        "default_resolution": "2k",
+        "aspect_ratios": [
+          "1:1",
+          "16:9",
+          "9:16",
+          "4:3",
+          "3:4",
+          "3:2",
+          "2:3",
+          "21:9",
+          "2:1",
+          "1:2",
+          "9:21"
+        ],
+        "default_aspect_ratio": "1:1",
+        "edit_frame": "default",
+        "output_sizes": [
+          {
+            "aspect_ratio": "1:1",
+            "pixels": {
+              "1k": "1088x1088",
+              "2k": "1984x1984"
+            }
+          },
+          {
+            "aspect_ratio": "16:9",
+            "pixels": {
+              "1k": "1472x832",
+              "2k": "2656x1504"
+            }
+          },
+          {
+            "aspect_ratio": "9:16",
+            "pixels": {
+              "1k": "832x1472",
+              "2k": "1504x2656"
+            }
+          },
+          {
+            "aspect_ratio": "4:3",
+            "pixels": {
+              "1k": "1280x960",
+              "2k": "2304x1728"
+            }
+          },
+          {
+            "aspect_ratio": "3:4",
+            "pixels": {
+              "1k": "960x1280",
+              "2k": "1728x2304"
+            }
+          },
+          {
+            "aspect_ratio": "3:2",
+            "pixels": {
+              "1k": "1344x896",
+              "2k": "2464x1632"
+            }
+          },
+          {
+            "aspect_ratio": "2:3",
+            "pixels": {
+              "1k": "896x1344",
+              "2k": "1632x2464"
+            }
+          },
+          {
+            "aspect_ratio": "21:9",
+            "pixels": {
+              "1k": "1664x704",
+              "2k": "3040x1312"
+            }
+          },
+          {
+            "aspect_ratio": "2:1",
+            "pixels": {
+              "1k": "1536x768",
+              "2k": "2816x1408"
+            }
+          },
+          {
+            "aspect_ratio": "1:2",
+            "pixels": {
+              "1k": "768x1536",
+              "2k": "1408x2816"
+            }
+          },
+          {
+            "aspect_ratio": "9:21",
+            "pixels": {
+              "1k": "704x1664",
+              "2k": "1312x3040"
+            }
+          }
+        ],
+        "max_outputs": 1,
+        "max_references": 8,
+        "max_reference_mb": 48,
+        "response_formats": [
+          "b64_json",
+          "url"
+        ]
+      }
+    }
+  }
+}
