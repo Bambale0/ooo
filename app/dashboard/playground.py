@@ -124,11 +124,14 @@ async def catalog(request: Request, db: DbSession):
         if entry is None or (model.status == RESTRICTED_STATUS and not await has_model_grant(db, model.id, partner.id)):
             continue
         # Only public request shape. Procurement/provider metadata never leaves BFF.
+        protocols = sorted(TEXT_PROTOCOLS) if entry['category'] == 'chat' else (
+            ['images/generations', 'images/edits'] if entry['category'] == 'image' else ['videos/generations']
+        )
+        if entry.get('allowed_protocols'):
+            protocols = [protocol for protocol in protocols if protocol in entry['allowed_protocols']]
         models.append({
             'id': model.slug, 'name': model.name, 'category': entry['category'],
-            'protocols': sorted(TEXT_PROTOCOLS) if entry['category'] == 'chat' else (
-                ['images/generations', 'images/edits'] if entry['category'] == 'image' else ['videos/generations']
-            ),
+            'protocols': protocols,
             'default_protocol': entry['endpoint'].removeprefix('/v1/'),
             'controls': playground_controls(model.slug),
         })

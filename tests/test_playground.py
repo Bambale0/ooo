@@ -357,3 +357,32 @@ def test_playground_controls_preserve_native_model_limits():
     body = {'model': 'kling-4.0', 'prompt': 'test', 'duration': video['duration']['min'],
             'resolution': video['default_resolution'], 'aspect_ratio': video['aspect_ratios'][0]}
     assert validate_request('videos/generations', body) == body
+
+
+
+async def test_playground_catalog_respects_model_protocol_allowlist(browser, db_session, monkeypatch):
+    def handler(request):
+        raise AssertionError("Catalogue must not call the provider")
+
+    partner, _, upstream = await setup(db_session, monkeypatch, handler, model="claude-opus-5-5")
+    try:
+        await signed_browser(browser, monkeypatch, partner)
+        response = await browser.get("/cabinet/playground/catalog")
+        assert response.status_code == 200
+        models = response.json()["models"]
+        assert len(models) == 1
+        assert models[0]["protocols"] == ["messages"]
+        assert models[0]["default_protocol"] == "messages"
+    finally:
+        await upstream.aclose()
+
+
+def test_flare_playground_uses_pixel_size_instead_of_resolution():
+    from app.dashboard.playground_controls import playground_controls
+
+    controls = playground_controls("gpt-image-2.5-flare")
+    assert controls["frame"] == "size"
+    assert "resolutions" not in controls
+    assert controls["quality"] == ["auto", "low", "medium", "high"]
+    assert controls["n"]["max"] == 7
+    assert controls["references"]["images"] == 16
