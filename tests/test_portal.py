@@ -268,14 +268,18 @@ async def test_catalog_shows_production_but_never_draft(portal_browser, db_sessi
     assert "Public Example Model" in response.text
     assert "12.50" in response.text
     assert "Draft Supplier Secret" not in response.text
-    projection = await portal_browser.get("/cabinet/workspace-data", params={"section": "models", "q": "public-portal-model"})
+    projection = await portal_browser.get(
+        "/cabinet/workspace-data", params={"section": "models", "q": "public-portal-model"},
+    )
     assert projection.status_code == 200
     assert projection.headers["cache-control"].startswith("private, no-store")
     assert projection.json()["models"] == [{
         "id": "public-portal-model", "name": "Public Example Model", "category": "Изображение",
         "tariffs": [{"label": "Базовый тариф", "price": "12.50 ₽", "unit": "за результат"}],
     }]
-    hidden = await portal_browser.get("/cabinet/workspace-data", params={"section": "models", "q": "private-incomplete-draft"})
+    hidden = await portal_browser.get(
+        "/cabinet/workspace-data", params={"section": "models", "q": "private-incomplete-draft"},
+    )
     assert hidden.status_code == 200 and hidden.json()["models"] == []
 
 
