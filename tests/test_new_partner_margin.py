@@ -4,9 +4,9 @@ from types import SimpleNamespace
 import pytest
 
 from app.accounts.models import ApiKey, Partner
+from app.catalog.margin_policy import minimum_partner_price
 from app.catalog.models import Model, PartnerPrice, PartnerPriceSnapshot
 from app.catalog.pricing import effective_partner_prices, snapshot_partner_prices
-from app.catalog.margin_policy import minimum_partner_price
 from app.catalog.video_edit_pricing import retail_rate, standard_partner_rate
 from app.inference.accounting import MILLION, charges
 from app.inference.service import quote
@@ -82,7 +82,9 @@ async def test_cohort_prices_and_api_preserve_legacy_snapshots(client, db_sessio
         await snapshot_partner_prices(db_session, partner.id)
         db_session.add(ApiKey(partner_id=partner.id, name="Test", key_hash=hash_secret(key), key_prefix="test"))
     await db_session.commit()
-    legacy_rates = await effective_partner_prices(db_session, partner_id=legacy.id, model_id=model.id, fx=Decimal("100"))
+    legacy_rates = await effective_partner_prices(
+        db_session, partner_id=legacy.id, model_id=model.id, fx=Decimal("100"),
+    )
     new_rates = await effective_partner_prices(db_session, partner_id=new.id, model_id=model.id, fx=Decimal("100"))
     assert legacy_rates[0].price_rub == Decimal("2.00")
     assert new_rates[0].price_rub == Decimal("2.86")
@@ -113,7 +115,7 @@ def test_native_quote_uses_margin_floor_on_input_and_cached_output():
                            ("cache_write_tokens", Decimal("1.25")), ("output_tokens", Decimal("5")))
     ]
     accepted, _, _ = quote("responses", {"model": "gpt-6.2-sol", "input": "Hi"}, rates, fx=Decimal("100"))
-    for mode, rate in accepted.items():
+    for rate in accepted.values():
         assert Decimal(rate["retail"]) >= Decimal(rate["cost"]) * 100 / Decimal(".70")
 
     later, _, _ = quote("responses", {"model": "gpt-6.2-sol", "input": "Hi"}, rates, fx=Decimal("120"))
