@@ -8,6 +8,7 @@ from app.contracts.registry import (
     image_reference_limit,
     nano_aspect_ratios,
     video_aspect_ratios,
+    video_default_resolution,
     video_duration_limits,
     video_reference_limits,
 )
@@ -41,11 +42,11 @@ def playground_controls(model):
     fields = ("reference_images", "reference_videos", "reference_audios")
     limits = video_reference_limits(model)
     refs = {field: count for field, count in zip(fields, limits[:3], strict=True) if count}
-    if model not in KLING_MODELS and model != "wan-3-prime":
+    if not entry.get("video_text_profile") and model not in KLING_MODELS and model != "wan-3-prime":
         refs.update(start_image=1, end_image=1)
     return {
         "resolutions": tiers,
-        "default_resolution": "768p" if model == "minimax-h3" else "720p",
+        "default_resolution": video_default_resolution(model),
         "duration": {"min": low, "max": high},
         "aspect_ratios": sorted(video_aspect_ratios(model)),
         "reference_aspect_ratios": sorted(video_aspect_ratios(model, refs=True)),

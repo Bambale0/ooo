@@ -3,6 +3,159 @@
   "revision": "5ce662ba88c3d07f",
   "checked_at": "2026-09-23",
   "models": {
+    "gemini-omni-1.2-flash": {
+      "category": "video",
+      "endpoint": "/v1/videos/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "video",
+        "unit": "second",
+        "generation_per_unit": 0.0215,
+        "tiers": [
+          {
+            "label": "720p",
+            "price": 0.0215
+          },
+          {
+            "label": "1080p",
+            "price": 0.0215
+          },
+          {
+            "label": "4k",
+            "price": 0.05
+          }
+        ]
+      },
+      "video_text_profile": {
+        "default_resolution": "720p",
+        "default_duration": 5,
+        "min_duration": 3,
+        "max_duration": 15,
+        "aspect_ratios": [
+          "16:9",
+          "9:16"
+        ],
+        "default_aspect_ratio": "16:9",
+        "generate_audio": "switch",
+        "max_prompt_chars": 5000
+      },
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/gemini-omni-1.2-flash",
+      "source_revision": "e227250750c791d1"
+    },
+    "kling-3.0": {
+      "category": "video",
+      "endpoint": "/v1/videos/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "video",
+        "unit": "second",
+        "generation_per_unit": 0.1134,
+        "tiers": [
+          {
+            "label": "720p",
+            "price": 0.1134
+          },
+          {
+            "label": "1080p",
+            "price": 0.1512
+          },
+          {
+            "label": "4k",
+            "price": 0.378
+          }
+        ]
+      },
+      "video_text_profile": {
+        "default_resolution": "720p",
+        "default_duration": 5,
+        "min_duration": 3,
+        "max_duration": 15,
+        "aspect_ratios": [
+          "16:9",
+          "1:1",
+          "9:16"
+        ],
+        "default_aspect_ratio": "16:9",
+        "generate_audio": "switch"
+      },
+      "publication_blocker": "provider_generation_smoke_failed",
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/kling-3.0",
+      "source_revision": "e227250750c791d1"
+    },
+    "kling-4.0-flash": {
+      "category": "video",
+      "endpoint": "/v1/videos/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "video",
+        "unit": "second",
+        "generation_per_unit": 0.07536,
+        "tiers": [
+          {
+            "label": "720p",
+            "price": 0.07536
+          }
+        ],
+        "reference_video_multiplier": 0.666667
+      },
+      "video_text_profile": {
+        "default_resolution": "720p",
+        "default_duration": 5,
+        "min_duration": 3,
+        "max_duration": 20,
+        "aspect_ratios": [
+          "21:9",
+          "16:9",
+          "1:1",
+          "9:16"
+        ],
+        "default_aspect_ratio": "16:9",
+        "generate_audio": "switch",
+        "max_prompt_chars": 26000
+      },
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/kling-4.0-flash",
+      "source_revision": "e227250750c791d1"
+    },
+    "magi-2": {
+      "category": "video",
+      "endpoint": "/v1/videos/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "video",
+        "unit": "second",
+        "generation_per_unit": 0.072,
+        "tiers": [
+          {
+            "label": "1080p",
+            "price": 0.072
+          }
+        ]
+      },
+      "video_text_profile": {
+        "default_resolution": "1080p",
+        "default_duration": 5,
+        "min_duration": 4,
+        "max_duration": 30,
+        "aspect_ratios": [
+          "16:9",
+          "4:3",
+          "1:1",
+          "3:4",
+          "9:16",
+          "21:9"
+        ],
+        "default_aspect_ratio": "16:9",
+        "generate_audio": "switch",
+        "max_prompt_chars": 15000
+      },
+      "publication_blocker": "provider_generation_smoke_pending",
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/magi-2",
+      "source_revision": "e227250750c791d1"
+    },
     "gpt-image-2.5-flare-azure": {
       "category": "image",
       "endpoint": "/v1/images/generations",
