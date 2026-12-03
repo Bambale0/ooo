@@ -286,7 +286,7 @@ EXAMPLES: list[dict[str, Any]] = [
     {
         "protocol": "chat/completions",
         "body": {
-            "model": "gpt-5.6-sol",
+            "model": "glm-5.3-flash",
             "messages": [{"role": "user", "content": "Check order A123 using the available tool."}],
             "max_completion_tokens": 512,
             "tools": [
@@ -351,7 +351,7 @@ EXAMPLES: list[dict[str, Any]] = [
     {
         "protocol": "chat/completions",
         "body": {
-            "model": "gpt-5.6-sol",
+            "model": "glm-5.3-flash",
             "messages": [{"role": "user", "content": "Return the word ready in a status field."}],
             "max_completion_tokens": 512,
             "response_format": {
@@ -388,7 +388,7 @@ EXAMPLES: list[dict[str, Any]] = [
     {
         "protocol": "chat/completions",
         "body": {
-            "model": "gpt-5.6-sol",
+            "model": "glm-5.3-flash",
             "messages": [
                 {
                     "role": "user",

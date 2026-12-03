@@ -10,10 +10,23 @@
         "currency": "USD",
         "billing_mode": "token",
         "unit": "million_tokens",
-        "input_per_million": 8,
-        "output_per_million": 40,
-        "cached_input_per_million": 0.8,
-        "cache_write_per_million": 10
+        "input_per_million": 2.3,
+        "output_per_million": 11.5,
+        "cached_input_per_million": 0.23,
+        "cache_write_per_million": 2.875
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "responses"
+      ],
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/gpt-6-astra",
+      "source_revision": "e227250750c791d1",
+      "fast_multiplier": 2,
+      "long_context": {
+        "threshold": 272000,
+        "input_multiplier": 2,
+        "output_multiplier": 1.5
       }
     },
     "gpt-5.6-luna": {
@@ -38,10 +51,23 @@
         "currency": "USD",
         "billing_mode": "token",
         "unit": "million_tokens",
-        "input_per_million": 1.6,
-        "output_per_million": 9.6,
-        "cached_input_per_million": 0.16,
-        "cache_write_per_million": 2
+        "input_per_million": 0.46,
+        "output_per_million": 2.76,
+        "cached_input_per_million": 0.046,
+        "cache_write_per_million": 0.575
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "responses"
+      ],
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/gpt-5.6-terra",
+      "source_revision": "e227250750c791d1",
+      "fast_multiplier": 2,
+      "long_context": {
+        "threshold": 272000,
+        "input_multiplier": 2,
+        "output_multiplier": 1.5
       }
     },
     "gpt-5.6-sol": {
@@ -51,50 +77,87 @@
         "currency": "USD",
         "billing_mode": "token",
         "unit": "million_tokens",
-        "input_per_million": 4,
-        "output_per_million": 24,
-        "cached_input_per_million": 0.4,
-        "cache_write_per_million": 5
+        "input_per_million": 0.92,
+        "output_per_million": 4.6,
+        "cached_input_per_million": 0.092,
+        "cache_write_per_million": 1.15
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "responses"
+      ],
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/gpt-5.6-sol",
+      "source_revision": "e227250750c791d1",
+      "fast_multiplier": 2,
+      "long_context": {
+        "threshold": 272000,
+        "input_multiplier": 2,
+        "output_multiplier": 1.5
       }
     },
     "claude-opus-5": {
       "category": "chat",
-      "endpoint": "/v1/chat/completions",
+      "endpoint": "/v1/messages",
       "procurement": {
         "currency": "USD",
         "billing_mode": "token",
         "unit": "million_tokens",
-        "input_per_million": 4,
-        "output_per_million": 20,
-        "cached_input_per_million": 0.4,
-        "cache_write_per_million": 5
-      }
+        "input_per_million": 1.75,
+        "output_per_million": 8.75,
+        "cached_input_per_million": 0.175,
+        "cache_write_per_million": 2.1875
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "messages"
+      ],
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/claude-opus-5",
+      "source_revision": "e227250750c791d1",
+      "publication_blocker": "provider_cache_ttl_accounting_unverified"
     },
     "claude-fable-5-1": {
       "category": "chat",
-      "endpoint": "/v1/chat/completions",
+      "endpoint": "/v1/messages",
       "procurement": {
         "currency": "USD",
         "billing_mode": "token",
         "unit": "million_tokens",
-        "input_per_million": 8,
-        "output_per_million": 40,
-        "cached_input_per_million": 0.2,
-        "cache_write_per_million": 10
-      }
+        "input_per_million": 3.5,
+        "output_per_million": 17.5,
+        "cached_input_per_million": 0.0875,
+        "cache_write_per_million": 4.375
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "messages"
+      ],
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/claude-fable-5-1",
+      "source_revision": "e227250750c791d1",
+      "publication_blocker": "provider_cache_ttl_accounting_unverified"
     },
     "claude-fable-5": {
       "category": "chat",
-      "endpoint": "/v1/chat/completions",
+      "endpoint": "/v1/messages",
       "procurement": {
         "currency": "USD",
         "billing_mode": "token",
         "unit": "million_tokens",
-        "input_per_million": 8,
-        "output_per_million": 40,
-        "cached_input_per_million": 0.8,
-        "cache_write_per_million": 10
-      }
+        "input_per_million": 3.5,
+        "output_per_million": 17.5,
+        "cached_input_per_million": 0.35,
+        "cache_write_per_million": 4.375
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "messages"
+      ],
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/claude-fable-5",
+      "source_revision": "e227250750c791d1",
+      "publication_blocker": "provider_cache_ttl_accounting_unverified"
     },
     "grok-4.6": {
       "category": "chat",
@@ -456,29 +519,45 @@
     },
     "claude-opus-4-8": {
       "category": "chat",
-      "endpoint": "/v1/chat/completions",
+      "endpoint": "/v1/messages",
       "procurement": {
         "currency": "USD",
         "billing_mode": "token",
         "unit": "million_tokens",
-        "input_per_million": 4,
-        "output_per_million": 20,
-        "cached_input_per_million": 0.4,
-        "cache_write_per_million": 5
-      }
+        "input_per_million": 1.75,
+        "output_per_million": 8.75,
+        "cached_input_per_million": 0.175,
+        "cache_write_per_million": 2.1875
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "messages"
+      ],
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/claude-opus-4-8",
+      "source_revision": "e227250750c791d1",
+      "publication_blocker": "provider_cache_ttl_accounting_unverified"
     },
     "claude-sonnet-5": {
       "category": "chat",
-      "endpoint": "/v1/chat/completions",
+      "endpoint": "/v1/messages",
       "procurement": {
         "currency": "USD",
         "billing_mode": "token",
         "unit": "million_tokens",
-        "input_per_million": 1.6,
-        "output_per_million": 8,
-        "cached_input_per_million": 0.16,
-        "cache_write_per_million": 2
-      }
+        "input_per_million": 0.7,
+        "output_per_million": 3.5,
+        "cached_input_per_million": 0.07,
+        "cache_write_per_million": 0.875
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "messages"
+      ],
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/claude-sonnet-5",
+      "source_revision": "e227250750c791d1",
+      "publication_blocker": "provider_cache_ttl_accounting_unverified"
     },
     "deepseek-v4-flash-vision-exp": {
       "category": "chat",
@@ -508,42 +587,63 @@
     },
     "glm-5.1": {
       "category": "chat",
-      "endpoint": "/v1/responses",
+      "endpoint": "/v1/chat/completions",
       "procurement": {
         "currency": "USD",
         "billing_mode": "token",
         "unit": "million_tokens",
-        "input_per_million": 1.12,
-        "output_per_million": 3.52,
-        "cached_input_per_million": 0.208,
+        "input_per_million": 0.84,
+        "output_per_million": 2.64,
+        "cached_input_per_million": 0.156,
         "cache_write_per_million": 0
-      }
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "chat/completions"
+      ],
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/glm-5.1",
+      "source_revision": "e227250750c791d1"
     },
     "glm-5.2": {
       "category": "chat",
-      "endpoint": "/v1/responses",
+      "endpoint": "/v1/chat/completions",
       "procurement": {
         "currency": "USD",
         "billing_mode": "token",
         "unit": "million_tokens",
-        "input_per_million": 1.12,
-        "output_per_million": 3.52,
-        "cached_input_per_million": 0.208,
+        "input_per_million": 0.84,
+        "output_per_million": 2.64,
+        "cached_input_per_million": 0.156,
         "cache_write_per_million": 0
-      }
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "chat/completions"
+      ],
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/glm-5.2",
+      "source_revision": "e227250750c791d1"
     },
     "glm-5.3": {
       "category": "chat",
-      "endpoint": "/v1/responses",
+      "endpoint": "/v1/chat/completions",
       "procurement": {
         "currency": "USD",
         "billing_mode": "token",
         "unit": "million_tokens",
-        "input_per_million": 1.12,
-        "output_per_million": 3.52,
-        "cached_input_per_million": 0.208,
+        "input_per_million": 0.84,
+        "output_per_million": 2.64,
+        "cached_input_per_million": 0.156,
         "cache_write_per_million": 0
-      }
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "chat/completions"
+      ],
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/glm-5.3",
+      "source_revision": "e227250750c791d1"
     },
     "glm-5.3-flash": {
       "category": "chat",
@@ -661,42 +761,63 @@
     },
     "kimi-k2.6": {
       "category": "chat",
-      "endpoint": "/v1/responses",
+      "endpoint": "/v1/chat/completions",
       "procurement": {
         "currency": "USD",
         "billing_mode": "token",
         "unit": "million_tokens",
-        "input_per_million": 0.76,
-        "output_per_million": 3.2,
-        "cached_input_per_million": 0.128,
+        "input_per_million": 0.57,
+        "output_per_million": 2.4,
+        "cached_input_per_million": 0.096,
         "cache_write_per_million": 0
-      }
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "chat/completions"
+      ],
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/kimi-k2.6",
+      "source_revision": "e227250750c791d1"
     },
     "kimi-k2.7-code": {
       "category": "chat",
-      "endpoint": "/v1/responses",
+      "endpoint": "/v1/chat/completions",
       "procurement": {
         "currency": "USD",
         "billing_mode": "token",
         "unit": "million_tokens",
-        "input_per_million": 0.76,
-        "output_per_million": 3.2,
-        "cached_input_per_million": 0.152,
+        "input_per_million": 0.57,
+        "output_per_million": 2.4,
+        "cached_input_per_million": 0.114,
         "cache_write_per_million": 0
-      }
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "chat/completions"
+      ],
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/kimi-k2.7-code",
+      "source_revision": "e227250750c791d1"
     },
     "kimi-k3": {
       "category": "chat",
-      "endpoint": "/v1/responses",
+      "endpoint": "/v1/chat/completions",
       "procurement": {
         "currency": "USD",
         "billing_mode": "token",
         "unit": "million_tokens",
-        "input_per_million": 2.4,
-        "output_per_million": 12,
-        "cached_input_per_million": 0.24,
+        "input_per_million": 1.8,
+        "output_per_million": 9,
+        "cached_input_per_million": 0.18,
         "cache_write_per_million": 0
-      }
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "chat/completions"
+      ],
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/kimi-k3",
+      "source_revision": "e227250750c791d1"
     },
     "minimax-h3": {
       "category": "video",
