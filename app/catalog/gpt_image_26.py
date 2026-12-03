@@ -9,13 +9,14 @@ from sqlalchemy import select
 
 from app.billing.fx import current_fx
 from app.catalog.models import Model, PartnerPrice
+from app.catalog.priority_20261203 import MULTIPLIER
 from app.catalog.router import upsert_price
 from app.catalog.schemas import PartnerPriceUpsert
 from app.contracts.registry import MODELS
 from app.providers.models import ProviderModelCapability
 
 MODEL_SLUGS = ("gpt-image-2.6-flare", "gpt-image-2.6-sunburst")
-RETAIL_MULTIPLIER = Decimal("1.35")
+RETAIL_MULTIPLIER = MULTIPLIER
 
 
 async def price_plan(db):

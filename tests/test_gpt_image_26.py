@@ -21,7 +21,7 @@ MODELS = ("gpt-image-2.6-flare", "gpt-image-2.6-sunburst")
 
 @pytest.mark.parametrize("model", MODELS)
 @pytest.mark.parametrize("quality", ["auto", "low", "medium", "high", "xhigh", "max"])
-@pytest.mark.parametrize("size", ["auto", "1024x1024", "1440x1440", "2048x1152"])
+@pytest.mark.parametrize("size", ["auto", "1024x1024", "1440x1440", "2048x1152", "3840x2160"])
 def test_documented_controls_are_forwarded_unchanged(model, quality, size):
     body = {"model": model, "prompt": "Cup", "quality": quality, "size": size, "n": 7}
     assert validate_request("images/generations", body) == body
@@ -33,7 +33,7 @@ def test_documented_controls_are_forwarded_unchanged(model, quality, size):
 @pytest.mark.parametrize(
     "controls",
     [
-        {"size": "3840x2160"}, {"size": "2049x1024"}, {"size": "0x1024"},
+        {"size": "3841x2160"}, {"size": "4096x1024"}, {"size": "0x1024"},
         {"size": "1024x1024x1024"}, {"size": None}, {"quality": "ultra"},
         {"resolution": "4k"}, {"aspect_ratio": "16:9"}, {"n": 8}, {"n": True},
         {"images": [{"image_url": "https://example.org/cup.png"}] * 17},
@@ -46,8 +46,8 @@ def test_unsupported_controls_fail_before_admission(model, controls):
 
 @pytest.mark.parametrize("model", MODELS)
 @pytest.mark.parametrize("protocol", ["images/generations", "images/edits"])
-@pytest.mark.parametrize("edge,tier", [(1024, "1K"), (1440, "2K")])
-async def test_actual_images_are_charged_once_with_35_percent_price(
+@pytest.mark.parametrize("edge,tier", [(1024, "1K"), (1440, "2K"), (2160, "4K")])
+async def test_actual_images_are_charged_once_with_30_percent_price(
     client, db_session, monkeypatch, model, protocol, edge, tier
 ):
     calls = []
@@ -58,7 +58,7 @@ async def test_actual_images_are_charged_once_with_35_percent_price(
 
     partner, headers, upstream = await setup(
         db_session, monkeypatch, handler, model=model, category="image",
-        rates=[("default", t, "generation", Decimal("2.03"), Decimal(".015")) for t in ("1K", "2K")],
+        rates=[("default", t, "generation", Decimal("1.95"), Decimal(".015")) for t in ("1K", "2K", "4K")],
     )
     body = {"model": model, "prompt": "Cup", "size": "auto", "quality": "max", "n": 3}
     if protocol.endswith("edits"):
@@ -69,11 +69,11 @@ async def test_actual_images_are_charged_once_with_35_percent_price(
         replay = await client.post(f"/v1/{protocol}", headers=headers, json=body)
         assert replay.status_code == 200 and replay.content == response.content
         generation = await db_session.scalar(select(Generation))
-        assert generation.partner_price_rub == Decimal("6.09")
-        assert generation.actual_charge_rub == Decimal("2.03")
+        assert generation.partner_price_rub == Decimal("5.85")
+        assert generation.actual_charge_rub == Decimal("1.95")
         assert generation.actual_provider_cost_usdt == Decimal(".015")
         assert generation.usage_snapshot == {tier: 1}
-        assert partner.balance_rub == Decimal("999997.97")
+        assert partner.balance_rub == Decimal("999998.05")
         assert await db_session.scalar(select(func.count()).select_from(LedgerEntry)) == 1
         assert calls == [body]
     finally:
@@ -90,7 +90,7 @@ async def test_multipart_edit_preserves_quality_and_files(client, db_session, mo
 
     _, headers, upstream = await setup(
         db_session, monkeypatch, handler, model=model, category="image",
-        rates=[("default", t, "generation", Decimal("2.03"), Decimal(".015")) for t in ("1K", "2K")],
+        rates=[("default", t, "generation", Decimal("1.95"), Decimal(".015")) for t in ("1K", "2K", "4K")],
     )
     try:
         response = await client.post(
@@ -124,16 +124,16 @@ async def test_registration_is_scoped_repeatable_and_preserves_custom_prices(db_
     assert len(models) == 2
     assert all(m.status == "draft" and not m.has_successful_smoke for m in models)
     prices = list(await db_session.scalars(select(PartnerPrice).where(PartnerPrice.model_id != unrelated.id)))
-    assert len(prices) == 4
-    assert all(p.price_rub == Decimal("2.03") and p.provider_cost_usdt == Decimal(".015") for p in prices)
-    assert await db_session.scalar(select(func.count()).select_from(ProviderModelCapability)) == 4
-    assert await db_session.scalar(select(func.count()).select_from(PartnerPriceSnapshot)) == 4
+    assert len(prices) == 6
+    assert all(p.price_rub == Decimal("1.95") and p.provider_cost_usdt == Decimal(".015") for p in prices)
+    assert await db_session.scalar(select(func.count()).select_from(ProviderModelCapability)) == 6
+    assert await db_session.scalar(select(func.count()).select_from(PartnerPriceSnapshot)) == 6
     custom = await db_session.get(PartnerPriceSnapshot, (partner.id, prices[0].id))
     custom.price_rub, custom.is_custom = Decimal("2.50"), True
     history_count = await db_session.scalar(select(func.count()).select_from(PartnerPriceHistory))
     await register_gpt_image_26(db_session)
     assert await db_session.scalar(select(func.count()).select_from(PartnerPriceHistory)) == history_count
-    assert await db_session.scalar(select(func.count()).select_from(ProviderModelCapability)) == 4
+    assert await db_session.scalar(select(func.count()).select_from(ProviderModelCapability)) == 6
     assert custom.price_rub == Decimal("2.50") and custom.is_custom
     assert old_price.price_rub == Decimal("9.99") and unrelated.status == "production"
     assert partner.balance_rub == Decimal("100")
@@ -144,7 +144,7 @@ async def test_registration_is_scoped_repeatable_and_preserves_custom_prices(db_
 async def test_invalid_results_never_debit_the_partner(client, db_session, monkeypatch, model, result):
     partner, headers, upstream = await setup(
         db_session, monkeypatch, lambda req: httpx.Response(200, json=result), model=model, category="image",
-        rates=[("default", t, "generation", Decimal("2.03"), Decimal(".015")) for t in ("1K", "2K")],
+        rates=[("default", t, "generation", Decimal("1.95"), Decimal(".015")) for t in ("1K", "2K", "4K")],
     )
     try:
         response = await client.post(
@@ -183,7 +183,7 @@ async def test_url_output_uses_verified_pixels_without_changing_the_delivered_fo
         db_session, monkeypatch,
         lambda req: httpx.Response(200, json={"data": [{"url": "https://example.org/result.png"}]}),
         model=model, category="image",
-        rates=[("default", t, "generation", Decimal("2.03"), Decimal(".015")) for t in ("1K", "2K")],
+        rates=[("default", t, "generation", Decimal("1.95"), Decimal(".015")) for t in ("1K", "2K", "4K")],
     )
     try:
         response = await client.post(
@@ -194,7 +194,7 @@ async def test_url_output_uses_verified_pixels_without_changing_the_delivered_fo
         assert response.json()["data"] == [{"url": "https://example.org/result.png"}]
         generation = await db_session.scalar(select(Generation))
         assert generation.usage_snapshot == {"2K": 1}
-        assert generation.actual_charge_rub == Decimal("2.03")
+        assert generation.actual_charge_rub == Decimal("1.95")
         assert calls == ["https://example.org/result.png"]
     finally:
         await upstream.aclose()
@@ -208,6 +208,6 @@ async def test_price_preview_is_read_only_and_uses_current_internal_fx(db_sessio
 
     monkeypatch.setattr("app.catalog.gpt_image_26.current_fx", fx)
     plan = await price_plan(db_session)
-    assert len(plan) == 4 and all(p.price_rub == Decimal("1.98") for p in plan)
+    assert len(plan) == 6 and all(p.price_rub == Decimal("1.90") for p in plan)
     assert await db_session.scalar(select(func.count()).select_from(Model)) == 0
     assert await db_session.scalar(select(func.count()).select_from(PartnerPrice)) == 0
