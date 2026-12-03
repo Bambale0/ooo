@@ -84,7 +84,7 @@ function Navigation({ model, close, section: activeSection, unreadCount, canMana
         {group.items.map(([section, label, Icon]) => {
           const active = section === activeSection;
           return <motion.a key={section}
-            href={section === "integration" ? integration() : WORKSPACE_SECTIONS.has(section) ? workspaceHref(section as WorkspaceSection) : cabinet(section, section === "playground" ? model : undefined)}
+            href={section === "integration" ? integration() : WORKSPACE_SECTIONS.has(section) ? workspaceHref(section as WorkspaceSection, section === "playground" && model ? {model} : {}) : cabinet(section)}
             aria-current={active ? "page" : undefined} onClick={close}
             initial={false}
             whileHover={reduced ? undefined : { x: 3, color: "#CCFF00", backgroundColor: "rgba(255,255,255,.05)" }}
@@ -324,7 +324,7 @@ export default function DashboardPage() {
     const section = search.get("section") || "integration";
     const isWorkspace = WORKSPACE_SECTIONS.has(section);
     const params = new URLSearchParams();
-    for (const key of isWorkspace ? ["section", "days", "page", "status", "model", "generation", "type", "q", "notice"] : ["model"]) {
+    for (const key of isWorkspace ? ["section", "days", "page", "status", "model", "generation", "type", "q", "notice", "generation_id"] : ["model"]) {
       const value = search.get(key);
       if (value) params.set(key, value);
     }

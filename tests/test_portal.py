@@ -596,7 +596,7 @@ async def test_packaged_react_shell_preserves_auth_and_classic_fallback(
     assert entry.headers["location"] == "/cabinet-ui/"
     for section in (
         "overview", "activity", "logs", "ledger", "models", "keys", "settings", "credits", "invoices",
-        "referrals", "notifications",
+        "referrals", "notifications", "playground",
     ):
         entry = await portal_browser.get("/cabinet", params={"section": section}, follow_redirects=False)
         assert entry.status_code == 303
@@ -607,6 +607,10 @@ async def test_packaged_react_shell_preserves_auth_and_classic_fallback(
     assert filtered.headers["location"] == "/cabinet-ui/?section=activity&days=7"
     filtered_catalog = await portal_browser.get("/cabinet?section=models&q=example", follow_redirects=False)
     assert filtered_catalog.headers["location"] == "/cabinet-ui/?section=models&q=example"
+    playground = await portal_browser.get(
+        "/cabinet?section=playground&model=test&generation_id=abc", follow_redirects=False,
+    )
+    assert playground.headers["location"] == "/cabinet-ui/?section=playground&model=test&generation_id=abc"
     shell = await portal_browser.get("/cabinet-ui/")
     assert shell.status_code == 200 and "React shell" in shell.text
     assert raw_secret not in shell.text
@@ -855,3 +859,15 @@ async def test_react_referral_projection_is_session_scoped(portal_browser, porta
     portal_browser.cookies.clear()
     await _authenticate(portal_browser, other)
     assert (await portal_browser.get(url)).json()["code"] != first.json()["code"]
+
+
+async def test_react_playground_bootstrap_is_private_and_preserves_deep_link(portal_browser, portal_accounts):
+    own, *_ = portal_accounts
+    url = "/cabinet/workspace-data?section=playground&model=test&generation_id=abc"
+    assert (await portal_browser.get(url)).status_code == 401
+    csrf = await _authenticate(portal_browser, own)
+    response = await portal_browser.get(url)
+    assert response.status_code == 200 and response.headers["cache-control"].startswith("private, no-store")
+    data = response.json()
+    assert data["csrf"] == csrf and data["scope"] == own.id
+    assert data["modelId"] == "test" and data["generationId"] == "abc"

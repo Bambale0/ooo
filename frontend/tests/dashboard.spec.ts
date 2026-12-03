@@ -192,3 +192,38 @@ test("React referrals and inbox preserve links, attachments, unread state and es
   await page.setViewportSize({width:390,height:844});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+
+test("React playground requires quote, invalidates on edits, and preserves idempotency on explicit retry",async({page})=>{
+  const model={id:"test-image",name:"Test image",category:"image",protocols:["images/generations"],default_protocol:"images/generations",controls:{n:{max:1},aspect_ratios:["1:1"],default_aspect_ratio:"1:1",references:{images:1}}};
+  await page.route("**/cabinet/workspace-data*",route=>route.fulfill({json:{section:"playground",docsUrl:"/docs",balanceDisplay:"420.75 ₽",csrf:"test-csrf",scope:"partner",modelId:"",generationId:""}}));
+  await page.route("**/cabinet/playground/catalog",route=>route.fulfill({json:{models:[model],keys:[{id:"key",name:"Backend"}]}}));
+  let quoteId="",runs=0;
+  await page.route("**/cabinet/playground/quote",route=>{
+    const body=route.request().postDataJSON();expect(route.request().headers()["x-csrf-token"]).toBe("test-csrf");
+    if(quoteId)expect(body.idempotency_key).toBe(quoteId);else quoteId=body.idempotency_key;
+    return route.fulfill({json:{estimate_rub:"2.00",quote_token:"signed",expires_at:Math.floor(Date.now()/1000)+300,notice:"Оценка"}});
+  });
+  await page.route("**/cabinet/playground/run",route=>{
+    runs++;const body=route.request().postDataJSON();expect(body.idempotency_key).toBe(quoteId);expect(body.body.prompt).toBe("Updated prompt");expect(body.quote_token).toBe("signed");
+    return runs===1?route.fulfill({status:503,json:{detail:"temporary"}}):route.fulfill({json:{id:"request-1",data:[]}});
+  });
+  await page.route("**/cabinet/playground/results/*",route=>route.fulfill({json:{status:"completed",charge_rub:"2.00",response:{data:[]}}}));
+  await page.goto("/cabinet-ui/?section=playground");
+  const submit=page.getByRole("button",{name:"Отправить платный запрос"});
+  await expect(submit).toBeDisabled();
+  await page.getByLabel("Задание").fill("Initial prompt");
+  await page.getByRole("button",{name:"Рассчитать стоимость"}).click();
+  await expect(submit).toBeEnabled();
+  await page.getByLabel("Задание").fill("Updated prompt");
+  await expect(submit).toBeDisabled();
+  await page.getByRole("button",{name:"Рассчитать стоимость"}).click();
+  await expect(submit).toBeEnabled();await submit.click();
+  await expect(page.getByText(/Ответ не получен: temporary/)).toBeVisible();
+  await expect(page.getByLabel("Задание")).toBeDisabled();
+  await expect(submit).toBeDisabled();await page.getByRole("button",{name:"Рассчитать стоимость"}).click();
+  await expect(submit).toBeEnabled();await submit.click();
+  await expect(page.getByText(/completed · request-1 · Списано 2.00/)).toBeVisible();
+  expect(runs).toBe(2);
+  await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
