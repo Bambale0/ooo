@@ -35,12 +35,15 @@ def test_reviewed_native_contract_and_procurement(
     assert entry["source_revision"] == "e227250750c791d1"
     assert entry["explicit_token_rates"] is True
     rates = {mode: cost for mode, _, _, cost in variants(entry)}
-    assert rates == {
+    expected = {
         "input_tokens": Decimal(input_rate),
         "output_tokens": Decimal(output_rate),
         "cached_input_tokens": Decimal(cached_rate),
         "cache_write_tokens": Decimal(write_rate),
     }
+    if protocol == "messages":
+        expected["cache_write_1h_tokens"] = Decimal(input_rate) * 2
+    assert rates == expected
     body = {"model": model, "max_tokens": 128}
     if protocol == "responses":
         body["input"] = "Hello"
@@ -66,6 +69,6 @@ def test_reviewed_gpt_fast_and_long_context_policy(model):
     "model",
     ["claude-opus-5", "claude-fable-5-1", "claude-fable-5", "claude-opus-4-8", "claude-sonnet-5"],
 )
-def test_claude_ttl_requires_separate_review(model):
-    assert MODELS[model]["publication_blocker"] == "provider_cache_ttl_accounting_unverified"
-    assert "cache_write_1h_multiplier" not in MODELS[model]
+def test_claude_ttl_reviewed_after_live_reconciliation(model):
+    assert not MODELS[model].get("publication_blocker")
+    assert MODELS[model]["cache_write_1h_multiplier"] == 2

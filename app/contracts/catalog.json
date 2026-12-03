@@ -235,7 +235,7 @@
       "source_revision": "e227250750c791d1",
       "checked_at": "2026-12-03",
       "max_output_tokens": 128000,
-      "publication_blocker": "provider_hourly_cache_accounting_unverified"
+      "cache_write_1h_multiplier": 2
     },
     "claude-haiku-5-5": {
       "category": "chat",
@@ -262,7 +262,7 @@
         "output_multiplier": 5
       },
       "max_output_tokens": 128000,
-      "publication_blocker": "provider_hourly_cache_accounting_unverified"
+      "cache_write_1h_multiplier": 2
     },
     "deepseek-v4-pro": {
       "category": "chat",
@@ -586,7 +586,7 @@
       "checked_at": "2026-12-03",
       "source": "https://argolink.io/en/models/claude-opus-5",
       "source_revision": "e227250750c791d1",
-      "publication_blocker": "provider_cache_ttl_accounting_unverified"
+      "cache_write_1h_multiplier": 2
     },
     "claude-fable-5-1": {
       "category": "chat",
@@ -607,7 +607,7 @@
       "checked_at": "2026-12-03",
       "source": "https://argolink.io/en/models/claude-fable-5-1",
       "source_revision": "e227250750c791d1",
-      "publication_blocker": "provider_cache_ttl_accounting_unverified"
+      "cache_write_1h_multiplier": 2
     },
     "claude-fable-5": {
       "category": "chat",
@@ -628,7 +628,7 @@
       "checked_at": "2026-12-03",
       "source": "https://argolink.io/en/models/claude-fable-5",
       "source_revision": "e227250750c791d1",
-      "publication_blocker": "provider_cache_ttl_accounting_unverified"
+      "cache_write_1h_multiplier": 2
     },
     "grok-4.6": {
       "category": "chat",
@@ -1007,7 +1007,7 @@
       "checked_at": "2026-12-03",
       "source": "https://argolink.io/en/models/claude-opus-4-8",
       "source_revision": "e227250750c791d1",
-      "publication_blocker": "provider_cache_ttl_accounting_unverified"
+      "cache_write_1h_multiplier": 2
     },
     "claude-sonnet-5": {
       "category": "chat",
@@ -1028,7 +1028,7 @@
       "checked_at": "2026-12-03",
       "source": "https://argolink.io/en/models/claude-sonnet-5",
       "source_revision": "e227250750c791d1",
-      "publication_blocker": "provider_cache_ttl_accounting_unverified"
+      "cache_write_1h_multiplier": 2
     },
     "deepseek-v4-flash-vision-exp": {
       "category": "chat",
