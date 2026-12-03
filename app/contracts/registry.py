@@ -265,7 +265,17 @@ def _video_families(model):
     return model in SEEDANCE, model in KLING_MODELS, model == "minimax-h3", model in {"wan-3", "wan-3-prime"}
 
 
+def video_default_resolution(model):
+    profile = MODELS[model].get("video_text_profile")
+    if profile:
+        return profile["default_resolution"]
+    return "768p" if model == "minimax-h3" else "720p"
+
+
 def video_duration_limits(model):
+    profile = MODELS[model].get("video_text_profile")
+    if profile:
+        return profile["min_duration"], profile["max_duration"]
     seedance, kling, minimax, wan = _video_families(model)
     url_video = seedance or kling or minimax or wan
     maximum = 30 if model in SEEDANCE_25_FAMILY or kling or wan else 15
@@ -274,6 +284,8 @@ def video_duration_limits(model):
 
 
 def video_reference_limits(model):
+    if MODELS[model].get("video_text_profile"):
+        return (0, 0, 0, 0)
     seedance, kling, minimax, wan = _video_families(model)
     return (
         (10, 5, 5, 20)
@@ -293,6 +305,9 @@ def video_reference_limits(model):
 
 
 def video_aspect_ratios(model, *, refs=False, start=False, edit=False):
+    profile = MODELS[model].get("video_text_profile")
+    if profile:
+        return set() if refs or start or edit else set(profile["aspect_ratios"])
     seedance, kling, minimax, wan = _video_families(model)
     prime = model == "wan-3-prime"
     url_video = seedance or kling or minimax or wan
@@ -316,6 +331,32 @@ def validate_video(original: dict[str, Any]) -> None:
 
     body = normalized_video(original)
     model = body["model"]
+    profile = MODELS[model].get("video_text_profile")
+    if profile:
+        # Only the reviewed text mode is available. Reference/extension
+        # accounting and special wire controls must not fall through to legacy defaults.
+        allowed = {"model", "prompt", "duration", "seconds", "resolution", "aspect_ratio", "ratio", "n",
+                   "generate_audio"}
+        if set(original) - allowed:
+            raise ValueError("unsupported_generation_control")
+        prompt = body.get("prompt", "")
+        if not prompt.strip():
+            raise ValueError("prompt_required")
+        maximum = profile.get("max_prompt_chars")
+        if maximum is not None and len(prompt) > maximum:
+            raise ValueError("prompt_too_long")
+        integer(body.get("duration", profile["default_duration"]), "duration",
+                profile["min_duration"], profile["max_duration"])
+        integer(body.get("n", 1), "n", 1, 1)
+        if body.get("resolution", profile["default_resolution"]) not in {
+            t["label"] for t in MODELS[model]["procurement"]["tiers"]
+        }:
+            raise ValueError("unsupported_resolution")
+        if body.get("aspect_ratio", profile["default_aspect_ratio"]) not in profile["aspect_ratios"]:
+            raise ValueError("unsupported_aspect_ratio")
+        if "generate_audio" in body and not isinstance(body["generate_audio"], bool):
+            raise ValueError("invalid_generate_audio")
+        return
     seedance = model in SEEDANCE
     kling = model in KLING_MODELS
     minimax = model == "minimax-h3"
@@ -454,6 +495,9 @@ def validate_video(original: dict[str, Any]) -> None:
 def video_reserve_seconds(original: dict[str, Any]) -> int:
     body = normalized_video(original)
     model = body["model"]
+    profile = MODELS[model].get("video_text_profile")
+    if profile:
+        return int(body.get("duration", profile["default_duration"]))
     refs = body.get("reference_videos", [])
     output = (
         30

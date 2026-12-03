@@ -4,7 +4,14 @@ from decimal import Decimal
 import pytest
 
 from app.catalog.sync import variants
-from app.contracts.registry import MODELS, TEXT_PROTOCOLS, normalized_video, validate_request, video_reserve_seconds
+from app.contracts.registry import (
+    MODELS,
+    TEXT_PROTOCOLS,
+    normalized_video,
+    validate_request,
+    video_default_resolution,
+    video_reserve_seconds,
+)
 from app.inference.streams import SSEDecoder, event_data
 
 
@@ -116,7 +123,7 @@ def test_every_catalog_model_has_valid_native_request_and_decimal_procurement(mo
             "model": model,
             "prompt": "Animate",
             "duration": 5,
-            "resolution": "768p" if model == "minimax-h3" else "720p",
+            "resolution": video_default_resolution(model),
         }
         assert validate_request("videos/generations", body) == body
     assert all(isinstance(v[3], Decimal) for v in variants(entry))

@@ -25,6 +25,7 @@ from app.contracts.registry import (
     TEXT_PROTOCOLS,
     image_tier,
     normalized_video,
+    video_default_resolution,
     video_reserve_seconds,
 )
 from app.generations.models import Generation
@@ -577,7 +578,7 @@ def quote(protocol, body, prices, *, fx=None, trial=False, video_seconds=None, r
         if "draft_task" in video
         else "480p"
         if video.get("draft") is True
-        else video.get("resolution", "768p" if body["model"] == "minimax-h3" else "720p")
+        else video.get("resolution", video_default_resolution(body["model"]))
     )
     video_cost = video_input_cost(body["model"], video, resolution)
     add("seconds", video_pricing_mode(video), resolution, "second", cost_override=video_cost)

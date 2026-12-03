@@ -120,6 +120,14 @@ def _details(slug, entry):
         for size in profile.get("output_sizes", profile.get("sizes", [])):
             lines.append(f"{size['aspect_ratio']}: {_display(size['pixels'])}")
         return tuple(lines)
+    if profile := entry.get("video_text_profile"):
+        return (
+            f"Длительность: {profile['min_duration']}–{profile['max_duration']} с",
+            "Разрешения: " + ", ".join(t["label"] for t in entry["procurement"]["tiers"]),
+            "Соотношения сторон: " + ", ".join(profile["aspect_ratios"]),
+            "Доступен text-to-video; референсы и редактирование пока не поддерживаются.",
+            "Итоговое списание по подтверждённой длительности.",
+        )
     if slug in NATIVE_VIDEO_LIMITS:
         return (NATIVE_VIDEO_LIMITS[slug][0],)
     for name, duration, resolution, refs in VIDEO_LIMITS:
@@ -151,6 +159,9 @@ def _examples(slug, entry):
         if entry["category"] == "video":
             minimal["prompt"] = "A slow camera move around a ceramic cup"
             minimal["duration"] = 5
+            if profile := entry.get("video_text_profile"):
+                minimal["resolution"] = profile["default_resolution"]
+                minimal["aspect_ratio"] = profile["default_aspect_ratio"]
         candidates = [(endpoint, minimal)]
         candidates += [(protocol, body) for protocol, body in MEDIA_EXAMPLES.values() if body.get("model") == slug]
         candidates += [(endpoint, body) for body in NATIVE_VIDEO_EXAMPLES.get(slug, [])]

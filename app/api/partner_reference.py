@@ -212,6 +212,10 @@ EXAMPLES = {
 
 # Public contract limits, deliberately independent of procurement/pricing metadata.
 VIDEO_LIMITS = (
+    ("gemini-omni-1.2-flash", "3–15", "720p, 1080p, 4k", "0 / 0 / 0 / 0"),
+    ("kling-3.0", "3–15", "720p, 1080p, 4k", "0 / 0 / 0 / 0"),
+    ("kling-4.0-flash", "3–20", "720p", "0 / 0 / 0 / 0"),
+    ("magi-2", "4–30", "1080p", "0 / 0 / 0 / 0"),
     ("seedance-2.5-flash", "4–30", "480p, 720p", "10 / 5 / 5 / 20"),
     ("seedance-2.5", "4–30", "480p, 720p, 1080p", "30 / 10 / 10 / 50"),
     ("seedance-2.5-self-developed-nsfw", "4–30", "720p, 1080p", "30 / 10 / 10 / 50"),
