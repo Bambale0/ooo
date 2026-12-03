@@ -38,7 +38,7 @@ def token_usage(protocol: str, usage: dict) -> dict[str, int]:
         total = count("prompt_tokens")
         cached = count("cached_tokens", usage.get("prompt_tokens_details"), 0)
         output = count("completion_tokens")
-        written = 0
+        written = count("cache_write_tokens", usage.get("prompt_tokens_details"), 0)
     elif protocol == "messages":
         total = count("input_tokens")
         cached = count("cache_read_input_tokens", default=0)
@@ -50,7 +50,7 @@ def token_usage(protocol: str, usage: dict) -> dict[str, int]:
         total = count("input_tokens")
         cached = count("cached_tokens", usage.get("input_tokens_details"), 0)
         output = count("output_tokens")
-        written = 0
+        written = count("cache_write_tokens", usage.get("input_tokens_details"), 0)
     if cached + written > total:
         raise ValueError("invalid_usage")
     if protocol != "messages" and "total_tokens" in usage:

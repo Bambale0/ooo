@@ -80,3 +80,21 @@ def test_unadvertised_cache_write_fails_closed_and_zero_bucket_is_safe():
     assert charges(rates, units, divisor=MILLION)[1] == Decimal(".009225")
     with pytest.raises(ValueError, match="unpriced_usage_dimension"):
         charges(rates, {**units, "cache_write_tokens": 1}, divisor=MILLION)
+
+
+@pytest.mark.parametrize("protocol,input_key,output_key,details_key", [
+    ("responses", "input_tokens", "output_tokens", "input_tokens_details"),
+    ("chat/completions", "prompt_tokens", "completion_tokens", "prompt_tokens_details"),
+])
+def test_nested_cache_write_does_not_double_bill_input(protocol, input_key, output_key, details_key):
+    raw = {
+        input_key: 10000, output_key: 500, "total_tokens": 10500,
+        details_key: {"cached_tokens": 3000, "cache_write_tokens": 2000},
+    }
+    assert token_usage(protocol, raw) == {
+        "input_tokens": 5000, "cached_input_tokens": 3000,
+        "cache_write_tokens": 2000, "output_tokens": 500,
+    }
+    raw[details_key]["cache_write_tokens"] = 8000
+    with pytest.raises(ValueError, match="invalid_usage"):
+        token_usage(protocol, raw)
