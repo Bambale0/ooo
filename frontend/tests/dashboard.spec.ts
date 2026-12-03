@@ -101,3 +101,27 @@ test("workspace views share the React navigation and use real data contracts at 
   await expect(page.getByText("-18,50 ₽",{exact:true})).toBeVisible();
   await expect(page.getByRole("link",{name:"Обычная версия"})).toHaveAttribute("href",/section=ledger.*ui=classic/);
 });
+
+
+test("native React tariff catalog keeps search, retail prices and mobile navigation", async ({ page }) => {
+  const model = {id:"test-image",name:"Тестовая модель",category:"Изображение",tariffs:[{label:"Базовый тариф",price:"12.50 ₽",unit:"за результат"}]};
+  await page.route("**/cabinet/workspace-data*", route => {
+    const params = new URL(route.request().url()).searchParams;
+    const search = params.get("q") || "";
+    return route.fulfill({ json:{section:"models",docsUrl:"/docs",balanceDisplay:"420.75 ₽",search,
+      models:!search || search === model.id ? [model] : []} });
+  });
+  await page.goto("/cabinet-ui/");
+  await page.getByRole("navigation",{name:"Разделы личного кабинета"}).getByRole("link",{name:"Модели и тарифы"}).click();
+  await expect(page.getByRole("heading",{name:"Модели и тарифы",exact:true})).toBeVisible();
+  await expect(page.getByText("12.50 ₽",{exact:true})).toBeVisible();
+  await page.getByRole("searchbox").fill("missing");
+  await page.getByRole("button",{name:"Найти",exact:true}).click();
+  await expect(page).toHaveURL(/section=models&q=missing/);
+  await expect(page.getByText("Доступных моделей по запросу не найдено.")).toBeVisible();
+  await expect(page.getByRole("link",{name:"Обычная версия"})).toHaveAttribute("href",/section=models.*q=missing.*ui=classic/);
+  await page.getByRole("link",{name:"Сбросить",exact:true}).click();
+  await expect(page.getByText("12.50 ₽",{exact:true})).toBeVisible();
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});

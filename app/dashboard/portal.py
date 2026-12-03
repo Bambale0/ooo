@@ -173,6 +173,44 @@ def _workspace_usage(usage: dict) -> dict:
     }
 
 
+async def _catalog_rows(request: Request, db: DbSession, partner: Partner) -> tuple[list, str]:
+    """Partner-visible tariffs, shared by classic and React catalog views."""
+    query = (
+        select(Model, PartnerPrice, PartnerPriceSnapshot)
+        .join(PartnerPrice, PartnerPrice.model_id == Model.id)
+        .outerjoin(
+            PartnerPriceSnapshot,
+            and_(
+                PartnerPriceSnapshot.partner_price_id == PartnerPrice.id,
+                PartnerPriceSnapshot.partner_id == partner.id,
+            ),
+        )
+        .outerjoin(
+            PartnerModelGrant,
+            and_(
+                PartnerModelGrant.model_id == Model.id,
+                PartnerModelGrant.partner_id == partner.id,
+                PartnerModelGrant.revoked_at.is_(None),
+            ),
+        )
+        .where(
+            or_(
+                Model.status == "production",
+                and_(Model.status == "restricted", PartnerModelGrant.id.is_not(None)),
+            )
+        )
+        .order_by(Model.name, PartnerPrice.mode, PartnerPrice.resolution)
+    )
+    tariff_rows = list((await db.execute(query)).all())
+    search = request.query_params.get("q", "")[:80].strip()
+    if search:
+        tariff_rows = [
+            row for row in tariff_rows
+            if search.casefold() in (row[0].slug + " " + row[0].name).casefold()
+        ]
+    return tariff_rows, search
+
+
 @router.get("/cabinet/workspace-data", include_in_schema=False)
 async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
     """A read-only, session-bound projection; no provider credentials or internal costs."""
@@ -184,7 +222,9 @@ async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
     if partner is None or session_id is None:
         return JSONResponse({"detail": "cabinet_not_authenticated"}, status_code=401, headers=headers)
     section = request.query_params.get("section", "overview")
-    if section not in {"overview", "activity", "logs", "ledger"}:
+    from app.dashboard.react_ui import REACT_WORKSPACE_SECTIONS
+
+    if section not in REACT_WORKSPACE_SECTIONS:
         return JSONResponse({"detail": "section_not_available"}, status_code=404, headers=headers)
     data = {"section": section, "balanceDisplay": _money(partner.balance_rub), "docsUrl": docs_href()}
     page = _int_value(request.query_params.get("page"), default=1, minimum=1, maximum=100000)
@@ -209,6 +249,11 @@ async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
                 "recent": [_workspace_generation(gen) for gen in recent],
                 "keys": [{"name": key.name, "prefix": key.key_prefix, "active": key.is_active} for key in keys],
             })
+    elif section == "models":
+        from app.dashboard.portal_ui import catalog_tariffs
+
+        tariff_rows, search = await _catalog_rows(request, db, partner)
+        data.update({"models": await catalog_tariffs(db, tariff_rows), "search": search})
     elif section == "logs":
         status = request.query_params.get("status", "")
         model = request.query_params.get("model", "")[:80]
@@ -273,7 +318,7 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
 
         params = {"section": section}
         params.update({key: request.query_params[key][:80]
-                       for key in ("days", "page", "status", "model", "generation", "type")
+                       for key in ("days", "page", "status", "model", "generation", "type", "q")
                        if key in request.query_params})
         return RedirectResponse("/cabinet-ui/?" + urlencode(params), status_code=303, headers=_HEADERS)
     csrf = _csrf_for_session(session_id, get_settings().telegram_bot_token or "")
@@ -368,39 +413,7 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
             rows, base_url, "/cabinet?section=integration", slug,
         ) + "</section>"
     elif section == "models":
-        query = (
-            select(Model, PartnerPrice, PartnerPriceSnapshot)
-            .join(PartnerPrice, PartnerPrice.model_id == Model.id)
-            .outerjoin(
-                PartnerPriceSnapshot,
-                and_(
-                    PartnerPriceSnapshot.partner_price_id == PartnerPrice.id,
-                    PartnerPriceSnapshot.partner_id == partner.id,
-                ),
-            )
-            .outerjoin(
-                PartnerModelGrant,
-                and_(
-                    PartnerModelGrant.model_id == Model.id,
-                    PartnerModelGrant.partner_id == partner.id,
-                    PartnerModelGrant.revoked_at.is_(None),
-                ),
-            )
-            .where(
-                or_(
-                    Model.status == "production",
-                    and_(Model.status == "restricted", PartnerModelGrant.id.is_not(None)),
-                )
-            )
-            .order_by(Model.name, PartnerPrice.mode, PartnerPrice.resolution)
-        )
-        tariff_rows = (await db.execute(query)).all()
-        search = request.query_params.get("q", "")[:80].strip()
-        if search:
-            tariff_rows = [
-                row for row in tariff_rows
-                if search.casefold() in (row[0].slug + " " + row[0].name).casefold()
-            ]
+        tariff_rows, search = await _catalog_rows(request, db, partner)
         body = await models_view(db, tariff_rows, search)
     elif section == "keys":
         keys = (

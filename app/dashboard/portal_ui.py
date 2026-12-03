@@ -433,20 +433,8 @@ def logs_view(
     )
 
 
-async def models_view(db, tariff_rows: list, search: str) -> str:
-    title = _heading(
-        "КАТАЛОГ / MODELS", "Модели и тарифы",
-        "Только модели, доступные вашему аккаунту. Все тарифы показаны в рублях.",
-        '<a class="button button-secondary" href="/cabinet?section=integration">'
-        'Документация API ↗</a>',
-    )
-    filters = (
-        '<form class="filterbar" action="/cabinet" method="get">'
-        '<input type="hidden" name="section" value="models">'
-        '<label class="grow">Поиск по модели<input type="search" name="q"'
-        f' placeholder="Найти модель..." maxlength="80" value="{_e(search)}"></label>'
-        '<button class="button button-secondary" type="submit">Найти</button></form>'
-    )
+async def catalog_tariffs(db, tariff_rows: list) -> list[dict]:
+    """Only public retail display values; shared with classic HTML rendering."""
     needs_live_fx = any(
         model.slug == EDIT_MODEL and rate.mode == EDIT_MODE
         and snapshot is None and edit_markup(model.slug) is not None
@@ -487,14 +475,40 @@ async def models_view(db, tariff_rows: list, search: str) -> str:
         if rate.mode == "cache_write_tokens" and price == _rub(Decimal("0")):
             price = "Без доплаты"
         _, items = tariffs.setdefault(model.slug, (model, []))
-        items.append(f'<li>{_e(label)} — <strong>{_e(price)}</strong> {_e(unit)}</li>')
+        items.append({"label": label, "price": price, "unit": unit})
+    return [
+        {"id": model.slug, "name": model.name,
+         "category": {"llm": "Текст", "image": "Изображение", "video": "Видео"}.get(model.modality, model.modality),
+         "tariffs": items}
+        for model, items in tariffs.values()
+    ]
+
+
+async def models_view(db, tariff_rows: list, search: str) -> str:
+    title = _heading(
+        "КАТАЛОГ / MODELS", "Модели и тарифы",
+        "Только модели, доступные вашему аккаунту. Все тарифы показаны в рублях.",
+        '<a class="button button-secondary" href="/cabinet?section=integration">'
+        'Документация API ↗</a>',
+    )
+    filters = (
+        '<form class="filterbar" action="/cabinet" method="get">'
+        '<input type="hidden" name="section" value="models">'
+        '<label class="grow">Поиск по модели<input type="search" name="q"'
+        f' placeholder="Найти модель..." maxlength="80" value="{_e(search)}"></label>'
+        '<button class="button button-secondary" type="submit">Найти</button></form>'
+    )
+    models = await catalog_tariffs(db, tariff_rows)
     rows = [
         (
-            f'<strong class="model-name">{_e(model.name)}</strong><small class="model-id">{_e(model.slug)}</small>',
-            _e({"llm": "Текст", "image": "Изображение", "video": "Видео"}.get(model.modality, model.modality)),
-            '<ul class="model-tariffs">' + "".join(items) + '</ul>',
+            f'<strong class="model-name">{_e(model["name"])}</strong><small class="model-id">{_e(model["id"])}</small>',
+            _e(model["category"]),
+            '<ul class="model-tariffs">' + "".join(
+                f'<li>{_e(item["label"])} — <strong>{_e(item["price"])}</strong> {_e(item["unit"])}</li>'
+                for item in model["tariffs"]
+            ) + '</ul>',
         )
-        for model, items in tariffs.values()
+        for model in models
     ]
     return (
         title + '<section class="surface">' + filters
