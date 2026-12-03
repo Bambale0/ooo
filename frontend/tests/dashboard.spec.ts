@@ -172,3 +172,23 @@ test("React account and billing use native secure forms and one-time key respons
   await page.setViewportSize({width:390,height:844});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+
+test("React referrals and inbox preserve links, attachments, unread state and escape message text", async ({page})=>{
+  const common={docsUrl:"/docs",balanceDisplay:"420.75 ₽",page:1,pageSize:25,total:1,unreadCount:1};
+  await page.route("**/cabinet/workspace-data*",route=>{
+    const section=new URL(route.request().url()).searchParams.get("section");
+    if(section==="referrals")return route.fulfill({json:{...common,section,code:"refcode",link:"https://t.me/demo?start=ref_refcode",invited:1,earned:"10 ₽",topupRate:"7%",developmentRate:"20%",rows:[]}});
+    return route.fulfill({json:{...common,section,csrf:"csrf",rows:[{id:"recipient",title:"Новости API",publishedAt:"2026-12-01T10:00:00Z",read:false,test:false,parts:[{text:"<script>alert(1)</script>"},{text:"Документация",url:"https://example.com/docs"}],button:null,attachments:[{id:"attachment",name:"report.pdf",contentType:"application/pdf"}]}]}});
+  });
+  await page.goto("/cabinet-ui/?section=referrals");
+  await expect(page.getByRole("heading",{name:"Партнёрская программа",exact:true})).toBeVisible();
+  await expect(page.getByText("https://t.me/demo?start=ref_refcode",{exact:true})).toBeVisible();
+  await page.getByRole("navigation",{name:"Разделы личного кабинета"}).getByRole("link",{name:/Уведомления/}).click();
+  await expect(page.getByRole("heading",{name:"Уведомления",exact:true})).toBeVisible();
+  await expect(page.getByText("<script>alert(1)</script>",{exact:true})).toBeVisible();
+  await expect(page.getByRole("link",{name:"report.pdf"})).toHaveAttribute("href","/cabinet/broadcast-files/attachment");
+  await expect(page.locator("form[action='/cabinet/broadcast-read/recipient'] input[name='csrf']")).toHaveValue("csrf");
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});

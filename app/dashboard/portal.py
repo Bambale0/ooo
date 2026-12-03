@@ -243,7 +243,12 @@ async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
 
     if section not in REACT_WORKSPACE_SECTIONS:
         return JSONResponse({"detail": "section_not_available"}, status_code=404, headers=headers)
-    data = {"section": section, "balanceDisplay": _money(partner.balance_rub), "docsUrl": docs_href()}
+    from app.broadcasts.web import operator, unread_count
+
+    data = {
+        "section": section, "balanceDisplay": _money(partner.balance_rub), "docsUrl": docs_href(),
+        "unreadCount": await unread_count(db, partner.id), "canManageBroadcasts": operator(partner),
+    }
     page = _int_value(request.query_params.get("page"), default=1, minimum=1, maximum=100000)
     if section in {"overview", "activity"}:
         usage = await _usage(db, partner.id, 30 if section == "overview" else _period(request))
@@ -266,6 +271,44 @@ async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
                 "recent": [_workspace_generation(gen) for gen in recent],
                 "keys": [{"name": key.name, "prefix": key.key_prefix, "active": key.is_active} for key in keys],
             })
+    elif section == "notifications":
+        from app.broadcasts.web import inbox_projection
+        from app.dashboard.web import _csrf_for_session
+
+        data.update(await inbox_projection(db, partner, page))
+        data["csrf"] = _csrf_for_session(session_id, get_settings().telegram_bot_token or "")
+    elif section == "referrals":
+        from urllib.parse import quote
+
+        from app.api.public_ui import telegram_bot_url
+        from app.referrals.models import ReferralCommission
+        from app.referrals.service import API_TOPUP_RATE, DEVELOPMENT_ORDER_RATE, get_or_create_profile
+        from app.referrals.service import rate_percent, referral_stats
+
+        profile = await get_or_create_profile(db, partner.id)
+        stats = await referral_stats(db, partner.id)
+        query = select(ReferralCommission).where(ReferralCommission.referrer_partner_id == partner.id)
+        commissions, total = await _page_items(
+            db, query.order_by(ReferralCommission.created_at.desc(), ReferralCommission.id.desc()), page,
+        )
+        bot_url = telegram_bot_url()
+        kinds = {
+            "api_topup": "Пополнение API",
+            "api_topup_refund": "Корректировка пополнения API",
+            "development_order": "Заказ на разработку",
+        }
+        data.update({
+            "code": profile.code, "link": f"{bot_url}?start=ref_{quote(profile.code, safe='')}" if bot_url else "",
+            "invited": stats["invited"], "earned": _money(stats["balance_rub"]),
+            "topupRate": rate_percent(API_TOPUP_RATE), "developmentRate": rate_percent(DEVELOPMENT_ORDER_RATE),
+            "page": page, "pageSize": _PAGE_SIZE, "total": total,
+            "rows": [{
+                "id": row.id, "createdAt": row.created_at.isoformat(),
+                "kind": kinds.get(row.kind, "Корректировка" if row.amount_rub < 0 else "Вознаграждение"),
+                "base": _workspace_money(row.base_amount_rub), "rate": rate_percent(row.rate),
+                "amount": _workspace_money(row.amount_rub), "adjustment": row.amount_rub < 0,
+            } for row in commissions],
+        })
     elif section in {"keys", "settings", "credits", "invoices"}:
         from app.dashboard.web import _csrf_for_session
 

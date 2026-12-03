@@ -254,6 +254,8 @@ async def integration_data(request: Request, db: DbSession) -> JSONResponse:
     partner, session_id = await _partner_from_cookie(request, db)
     if partner is None or session_id is None:
         return JSONResponse({"detail": "cabinet_not_authenticated"}, status_code=401, headers=headers)
+    from app.broadcasts.web import operator, unread_count
+
     rows = await documented_models(db, partner.id)
     slug = request.query_params.get("model", "")
     selected = next((row for row in rows if row.slug == slug), None)
@@ -273,6 +275,7 @@ async def integration_data(request: Request, db: DbSession) -> JSONResponse:
         "apiBaseUrl": base_url,
         "docsUrl": docs_href(),
         "balanceDisplay": _money(partner.balance_rub),
+        "unreadCount": await unread_count(db, partner.id), "canManageBroadcasts": operator(partner),
         "models": [{"id": row.slug, "name": row.name, "category": row.modality} for row in rows],
         "model": model,
     }, headers=headers)
