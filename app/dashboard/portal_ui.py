@@ -13,6 +13,7 @@ from fastapi.responses import HTMLResponse
 
 from app.accounts.models import ApiKey, Partner
 from app.billing.models import LedgerEntry
+from app.catalog.pricing import EffectivePartnerPrice
 from app.catalog.video_edit_pricing import EDIT_MODE, EDIT_MODEL, edit_markup, retail_rate
 from app.generations.models import Generation
 from app.infrastructure.config import get_settings
@@ -433,9 +434,9 @@ def logs_view(
     )
 
 
-async def catalog_tariffs(db, tariff_rows: list) -> list[dict]:
+async def catalog_tariffs(db, tariff_rows: list, *, minimum_margin: Decimal = Decimal(0)) -> list[dict]:
     """Only public retail display values; shared with classic HTML rendering."""
-    needs_live_fx = any(
+    needs_live_fx = bool(minimum_margin) or any(
         model.slug == EDIT_MODEL and rate.mode == EDIT_MODE
         and snapshot is None and edit_markup(model.slug) is not None
         for model, rate, snapshot in tariff_rows
@@ -460,7 +461,17 @@ async def catalog_tariffs(db, tariff_rows: list) -> list[dict]:
         "million_tokens": "за млн токенов", "image_reference": "за референс",
     }
     for model, rate, snapshot in tariff_rows:
-        if snapshot is not None:
+        if minimum_margin:
+            if snapshot is None or fx <= 0:
+                price = "По запросу"
+            else:
+                effective = EffectivePartnerPrice(
+                    id=rate.id, model_id=rate.model_id, mode=rate.mode, resolution=rate.resolution,
+                    price_rub=snapshot.price_rub, provider_cost_usdt=rate.provider_cost_usdt,
+                    billing_unit=rate.billing_unit, minimum_gross_margin=minimum_margin,
+                )
+                price = _rub(retail_rate(model.slug, effective, fx))
+        elif snapshot is not None:
             price = _rub(snapshot.price_rub)
         elif model.slug == EDIT_MODEL and rate.mode == EDIT_MODE and edit_markup(model.slug) is not None and fx <= 0:
             price = "По запросу"
@@ -484,7 +495,7 @@ async def catalog_tariffs(db, tariff_rows: list) -> list[dict]:
     ]
 
 
-async def models_view(db, tariff_rows: list, search: str) -> str:
+async def models_view(db, tariff_rows: list, search: str, *, minimum_margin: Decimal = Decimal(0)) -> str:
     title = _heading(
         "КАТАЛОГ / MODELS", "Модели и тарифы",
         "Только модели, доступные вашему аккаунту. Все тарифы показаны в рублях.",
@@ -498,7 +509,7 @@ async def models_view(db, tariff_rows: list, search: str) -> str:
         f' placeholder="Найти модель..." maxlength="80" value="{_e(search)}"></label>'
         '<button class="button button-secondary" type="submit">Найти</button></form>'
     )
-    models = await catalog_tariffs(db, tariff_rows)
+    models = await catalog_tariffs(db, tariff_rows, minimum_margin=minimum_margin)
     rows = [
         (
             f'<strong class="model-name">{_e(model["name"])}</strong><small class="model-id">{_e(model["id"])}</small>',

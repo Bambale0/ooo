@@ -200,6 +200,7 @@ async def _activate_application(
             company_name=application.company_name,
             project_name=application.project_name,
             requires_dedicated_argolink_credential=require_dedicated_argolink_credential,
+            minimum_gross_margin=get_settings().new_partner_min_gross_margin,
         )
         db.add(partner)
         await db.flush()

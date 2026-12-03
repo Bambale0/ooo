@@ -59,12 +59,17 @@ async def create_generation(
     ).scalar_one_or_none()
     if model is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="model_or_price_not_available")
+    from app.billing.fx import current_fx
+    from app.billing.fx import snapshot as fx_snapshot
+
+    fx_data = await current_fx(db)
     price = await effective_partner_price(
         db,
         partner_id=partner.id,
         model_id=model.id,
         mode=payload.mode,
         resolution=payload.resolution,
+        fx=fx_data["rate"],
     )
     if price is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="model_or_price_not_available")
@@ -89,10 +94,6 @@ async def create_generation(
     billable_units = payload.duration_seconds if price.billing_unit == "second" else 1
     price_rub = Decimal(price.price_rub) * Decimal(billable_units)
 
-    from app.billing.fx import current_fx
-    from app.billing.fx import snapshot as fx_snapshot
-
-    fx_data = await current_fx(db)
     provider_cost_usdt = Decimal(price.provider_cost_usdt) * Decimal(billable_units)
     rub_per_usdt = fx_data["rate"]
     provider_cost_reserve_usdt = provider_cost_usdt

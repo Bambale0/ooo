@@ -88,10 +88,13 @@ async def _estimate(db, partner, payload) -> str:
     from app.inference.service import quote
 
     model = await _model(db, partner, payload.body["model"])
-    prices = await effective_partner_prices(db, partner_id=partner.id, model_id=model.id)
     fx = await current_fx(db)
+    prices = await effective_partner_prices(db, partner_id=partner.id, model_id=model.id, fx=fx["rate"])
     rates, units, _ = quote(payload.protocol, payload.body, prices, fx=fx["rate"])
-    amount, _ = charges(rates, units, divisor=Decimal(1000000) if payload.protocol in TEXT_PROTOCOLS else Decimal(1))
+    amount, _ = charges(
+        rates, units, divisor=Decimal(1000000) if payload.protocol in TEXT_PROTOCOLS else Decimal(1),
+        round_charge_up=bool(partner.minimum_gross_margin),
+    )
     return str(amount.quantize(Decimal('.01'), rounding=ROUND_HALF_UP))
 
 

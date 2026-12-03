@@ -4,6 +4,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.catalog.margin_policy import minimum_partner_price
 from app.catalog.models import PartnerPrice, PartnerPriceSnapshot
 
 
@@ -16,6 +17,7 @@ class EffectivePartnerPrice:
     price_rub: Decimal
     provider_cost_usdt: Decimal
     billing_unit: str
+    minimum_gross_margin: Decimal = Decimal(0)
 
 
 async def snapshot_partner_prices(db: AsyncSession, partner_id: str) -> int:
@@ -51,7 +53,18 @@ async def effective_partner_prices(
     *,
     partner_id: str,
     model_id: str,
+    fx: Decimal | None = None,
 ) -> list[EffectivePartnerPrice]:
+    from app.accounts.models import Partner
+
+    partner = await db.get(Partner, partner_id)
+    if partner is None:
+        return []
+    margin = partner.minimum_gross_margin
+    if margin and fx is None:
+        from app.billing.fx import current_fx
+
+        fx = (await current_fx(db))["rate"]
     await _snapshot_new_variants_for_partner(db, partner_id=partner_id, model_id=model_id)
     rows = (
         await db.execute(
@@ -72,9 +85,10 @@ async def effective_partner_prices(
             model_id=template.model_id,
             mode=template.mode,
             resolution=template.resolution,
-            price_rub=snapshot.price_rub,
+            price_rub=minimum_partner_price(snapshot.price_rub, template.provider_cost_usdt, fx, margin),
             provider_cost_usdt=template.provider_cost_usdt,
             billing_unit=template.billing_unit,
+            minimum_gross_margin=margin,
         )
         for template, snapshot in rows
     ]
@@ -87,8 +101,9 @@ async def effective_partner_price(
     model_id: str,
     mode: str,
     resolution: str,
+    fx: Decimal | None = None,
 ) -> EffectivePartnerPrice | None:
-    rows = await effective_partner_prices(db, partner_id=partner_id, model_id=model_id)
+    rows = await effective_partner_prices(db, partner_id=partner_id, model_id=model_id, fx=fx)
     return next(
         (row for row in rows if row.mode == mode and row.resolution == resolution),
         None,

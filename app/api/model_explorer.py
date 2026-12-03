@@ -10,7 +10,7 @@ from html import escape
 
 from app.api.seo import model_path
 from app.catalog.models import Model, PartnerPrice
-from app.catalog.video_edit_pricing import EDIT_MODE, EDIT_MODEL, retail_rate
+from app.catalog.video_edit_pricing import EDIT_MODE, EDIT_MODEL, standard_partner_rate
 from app.contracts.registry import MODELS
 from app.infrastructure.urls import docs_href
 
@@ -46,7 +46,7 @@ def _model_directory(rows: list[tuple[Model, PartnerPrice]], fx: Decimal) -> str
         _, label = _modality(model.modality)
         by_unit: dict[str, Decimal] = {}
         for _, price in variants:
-            rate = retail_rate(slug, price, fx)
+            rate = standard_partner_rate(slug, price, fx)
             unit = price.billing_unit
             by_unit[unit] = min(by_unit.get(unit, rate), rate)
         prices = "".join(
@@ -78,7 +78,7 @@ def render_catalog(rows: list[tuple[Model, PartnerPrice]], fx: Decimal, *, direc
         '<a href="/models/video">Видео</a> · <a href="/models/image">Изображения</a> · '
         '<a href="/models/text">Текст и LLM</a></nav>'
         '<p>Выбирайте модель по задаче, сравнивайте режимы и стоимость. '
-        'Розничные тарифы указаны в рублях; индивидуальные тарифы '
+        'Тарифы для новых клиентов указаны в рублях; действующие тарифы '
         'вашего проекта могут отличаться — проверяйте их в личном кабинете.</p>'
         '<div class="catalog-workflow"><span>01 · Выберите модель</span>'
         '<span>02 · Сверьте режим</span><span>03 · Отправьте запрос</span></div>'
@@ -143,7 +143,7 @@ def render_catalog(rows: list[tuple[Model, PartnerPrice]], fx: Decimal, *, direc
         contract = MODELS.get(model.slug)
         endpoint = contract.get("endpoint") if contract else None
         section = {"video": "video", "image": "images", "text": "text"}.get(kind, "models")
-        rate = retail_rate(model.slug, price, fx)
+        rate = standard_partner_rate(model.slug, price, fx)
         mode = (
             "edit · с видеореференсом"
             if model.slug == EDIT_MODEL and price.mode == EDIT_MODE
