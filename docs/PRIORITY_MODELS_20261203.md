@@ -1,0 +1,23 @@
+# Priority ArgoLink model prices — 2026-12-03
+
+Scope: 18 requested models; all four Gemini 4 variants. Upstream revision: e227250750c791d1.
+
+Retail price = actual upstream effective USD procurement × current platform FX × 1.30,
+rounded to RUB kopecks, independently per billing unit. For a video-reference multiplier,
+the effective tier rate is multiplied by the published multiplier, conservatively rounded
+up to the ledger's six-decimal procurement precision. Reference video seconds and
+settlement semantics still require provider-specific integration tests before enablement.
+Gemini Omni does not charge extra for reference assets per upstream documentation.
+A missing cache-write rate is not interpreted as zero; the price is omitted and requires
+review before publication. Claude 1h cache-write is not advertised in this snapshot.
+Grok Imagine Image 2.0 edit procurement was observed at USD 0.08 in observations.json;
+do not enable edits based on the USD 0.015 generation rate.
+
+Preview: python -m app.catalog.priority_20261203
+Draft-only apply (after CI and review): python -m app.catalog.priority_20261203 --apply
+
+The operation is transaction-scoped, uses existing price history and snapshot logic,
+refuses non-draft or smoke-verified models, and never enables a model or grants provider
+capabilities. Existing custom partner rates are preserved by the normal pricing path.
+This is the pricing/draft registration stage; runtime contracts, request validation,
+public docs, provider capabilities, live smoke and release gates are separate work.
