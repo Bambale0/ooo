@@ -282,8 +282,13 @@ async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
 
         from app.api.public_ui import telegram_bot_url
         from app.referrals.models import ReferralCommission
-        from app.referrals.service import API_TOPUP_RATE, DEVELOPMENT_ORDER_RATE, get_or_create_profile
-        from app.referrals.service import rate_percent, referral_stats
+        from app.referrals.service import (
+            API_TOPUP_RATE,
+            DEVELOPMENT_ORDER_RATE,
+            get_or_create_profile,
+            rate_percent,
+            referral_stats,
+        )
 
         profile = await get_or_create_profile(db, partner.id)
         stats = await referral_stats(db, partner.id)
