@@ -211,20 +211,21 @@ async def reserve(
         rates = {key: {**value, "retail": "0"} for key, value in rates.items()}
     from app.generations.service import fallback_cost_ceiling_for_request, has_provider_capability
 
+    token_billing = protocol in TEXT_PROTOCOLS or MODELS[model.slug].get("token_image") is True
     for key in rates:
         if key == "input_reserve":
             continue
-        mode = key if protocol in TEXT_PROTOCOLS else "reference_image" if key == "reference_images" else "default"
+        mode = key if token_billing else "reference_image" if key == "reference_images" else "default"
         tier = (
             "default"
-            if protocol in TEXT_PROTOCOLS or key == "reference_images"
+            if token_billing or key == "reference_images"
             else key
             if protocol.startswith("images/")
             else resolution
         )
         if not await has_provider_capability(db, model.id, mode, tier):
             raise InferenceAdmissionError(409, "capability_mismatch", failure_stage="capability")
-    divisor = MILLION if protocol in TEXT_PROTOCOLS else Decimal(1)
+    divisor = MILLION if token_billing else Decimal(1)
     long_context = MODELS[model.slug].get("long_context") if protocol in TEXT_PROTOCOLS else None
     if long_context is not None:
         # JSON snapshots must retain exact, serialization-safe multiplier values.
@@ -309,6 +310,8 @@ async def reserve(
         "native_usage_reconciliation_seconds": get_settings().native_usage_reconciliation_seconds,
         "api_key_id": auth.api_key.id,
     }
+    if MODELS[model.slug].get("token_image") is True:
+        snapshot["token_image_billing"] = True
     if round_charge_up:
         snapshot["round_partner_charge_up"] = True
         snapshot["minimum_gross_margin"] = str(partner.minimum_gross_margin)
@@ -538,6 +541,19 @@ def quote(protocol, body, prices, *, fx=None, trial=False, video_seconds=None, r
         units = {"input_reserve": input_bound, "output_tokens": maximum}
         return rates, units, "default"
     if protocol.startswith("images/"):
+        if MODELS[body["model"]].get("token_image") is True:
+            from app.contracts.token_image import TOKEN_IMAGE_PRICE_FIELDS, validate_token_image
+
+            validate_token_image(body)
+            for mode in TOKEN_IMAGE_PRICE_FIELDS:
+                add(mode, mode, "default", "million_tokens")
+            # A reserve estimate, not an asserted provider token limit.
+            # Settlement uses actual validated token dimensions.
+            units = {
+                "input_tokens": len(body["prompt"].encode()) + 4096,
+                "image_output_tokens": get_settings().native_token_image_output_reserve_tokens,
+            }
+            return rates, units, "default"
         tiers = tuple(tier["label"] for tier in MODELS[body["model"]]["procurement"]["tiers"])
         for tier in tiers:
             add(tier, "default", tier, "generation")

@@ -95,7 +95,7 @@ def test_every_catalog_model_has_valid_native_request_and_decimal_procurement(mo
             assert validate_request(protocol, body) == original
             assert body == original
     elif entry["category"] == "image":
-        for protocol in ("images/generations", "images/edits"):
+        for protocol in entry.get("allowed_protocols", ("images/generations", "images/edits")):
             body = {
                 "model": model,
                 "prompt": "Edit reference",
@@ -108,6 +108,8 @@ def test_every_catalog_model_has_valid_native_request_and_decimal_procurement(mo
                     body.pop("images")
                 else:
                     body["images"] = [{"image_url": "https://example.com/image.png"}]
+            if entry.get("token_image"):
+                body.update(size="1024x1024", quality="low", n=1, response_format="b64_json")
             assert validate_request(protocol, body) == body
     else:
         body = {

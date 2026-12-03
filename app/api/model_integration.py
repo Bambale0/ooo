@@ -102,6 +102,9 @@ def _details(slug, entry):
     if category == "image":
         profile = entry.get("image", {})
         lines = [f"{label}: {_display(profile[key])}" for key, label in IMAGE_FIELDS.items() if key in profile]
+        if entry.get("token_image"):
+            lines.append("Оплата по фактическим входным и выходным токенам, не за изображение.")
+            lines.append("Начальный режим: 1024x1024, quality=low, n=1, b64_json, без референсов.")
         if not profile:
             # Only public tier labels, never procurement amounts or metadata.
             tiers = ", ".join(tier["label"] for tier in entry["procurement"]["tiers"])
@@ -143,6 +146,8 @@ def _examples(slug, entry):
                        if ex["body"].get("model") == slug and ex["protocol"] == endpoint]
     else:
         minimal = {"model": slug, "prompt": "A ceramic cup on a plain blue background"}
+        if entry.get("token_image"):
+            minimal.update(size="1024x1024", quality="low", n=1, response_format="b64_json")
         if entry["category"] == "video":
             minimal["prompt"] = "A slow camera move around a ceramic cup"
             minimal["duration"] = 5

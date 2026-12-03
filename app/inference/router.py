@@ -612,6 +612,10 @@ async def inference(protocol: str, request: Request, db: DbSession, auth: Partne
                     ),
                 )
                 result_ready = True
+                if (generation.request_payload or {}).get("token_image_billing") is True:
+                    from app.contracts.token_image import token_image_usage
+
+                    units = token_image_usage(data.get("usage"))
         public = JSONResponse(scrub(data, generation.id), headers={"X-Request-Id": generation.id, **warning_headers})
         if not await finish(db, generation, attempt, units, response=public):
             return public_error(generation.public_error_code or "request_failed", generation_id=generation.id)
