@@ -89,7 +89,8 @@ jobs:
           # GPT Image 2.6 source revision verified from the same public API on 2026-11-05.
           # Kling 4 source revision verified from the same public API on 2026-11-08.
           # Seed additions source revision verified from ArgoLink public API on 2026-11-16.
-          detect-secrets scan app ops .github Dockerfile docker-compose.yml .env.example --exclude-secrets '^(5ce662ba88c3d07f|5cf5790b965e2bad|61d65a9a72ed9a1f|8b23c784088bce6f|49f58eaa02e8be8e)$' --exclude-files 'ops/load/README\\.md' > /tmp/secrets.json
+          # Priority models public catalog revision verified from ArgoLink on 2026-12-03.
+          detect-secrets scan app ops .github Dockerfile docker-compose.yml .env.example --exclude-secrets '^(5ce662ba88c3d07f|5cf5790b965e2bad|61d65a9a72ed9a1f|8b23c784088bce6f|49f58eaa02e8be8e|e227250750c791d1)$' --exclude-files 'ops/load/README\\.md' > /tmp/secrets.json
           python - <<'PY'
           import json
           import sys
