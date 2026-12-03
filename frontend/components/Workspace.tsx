@@ -4,8 +4,9 @@ import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowDownToLine, ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
 import RevealText from "./RevealText";
+import PlaygroundView from "./PlaygroundView";
 
-export type WorkspaceSection = "overview" | "activity" | "logs" | "ledger" | "models" | "keys" | "settings" | "credits" | "invoices" | "referrals" | "notifications";
+export type WorkspaceSection = "overview" | "activity" | "logs" | "ledger" | "models" | "keys" | "settings" | "credits" | "invoices" | "referrals" | "notifications" | "playground";
 type Generation = { id: string; model: string; status: string; amount: string | null; createdAt: string };
 type Usage = { days: number; requests: number; completed: number; failed: number; spent: string;
   daily: { date: string; requests: number; spent: string }[];
@@ -33,15 +34,16 @@ type ReferralsData = Shared & Paged & { section:"referrals"; code:string; link:s
 type Notification = {id:string;title:string;parts:{text:string;url?:string}[];publishedAt:string;read:boolean;test:boolean;
   button:{label:string;url:string}|null;attachments:{id:string;name:string;contentType:string}[]};
 type NotificationsData = Shared & Paged & {section:"notifications";csrf:string;rows:Notification[]};
+type PlaygroundData = Shared & {section:"playground";csrf:string;modelId:string;generationId:string;scope:string};
 export type WorkspaceData = Shared & (
   { section: "overview"; usage: Usage; availableBalance: string; activeKeys: number; recent: Generation[]; keys: KeySummary[] }
   | { section: "activity"; usage: Usage }
   | { section: "models"; models: TariffModel[]; search: string }
   | (Paged & { section: "logs"; rows: Generation[]; detail: Detail | null; status: string; model: string })
   | (Paged & { section: "ledger"; rows: Ledger[]; operation: string })
-) | KeysData | SettingsData | CreditsData | InvoicesData | ReferralsData | NotificationsData;
+) | KeysData | SettingsData | CreditsData | InvoicesData | ReferralsData | NotificationsData | PlaygroundData;
 
-export const WORKSPACE_SECTIONS = new Set<string>(["overview", "activity", "logs", "ledger", "models", "keys", "settings", "credits", "invoices", "referrals", "notifications"]);
+export const WORKSPACE_SECTIONS = new Set<string>(["overview", "activity", "logs", "ledger", "models", "keys", "settings", "credits", "invoices", "referrals", "notifications", "playground"]);
 export function workspaceHref(section: WorkspaceSection, params: Record<string, string> = {}) {
   const query = new URLSearchParams({ section, ...params });
   return "/cabinet-ui/?" + query.toString();
@@ -325,6 +327,7 @@ function NotificationsView({data}:{data:NotificationsData}) {
   </div>;
 }
 export default function Workspace({ data }: { data: WorkspaceData }) {
+  if (data.section === "playground") return <PlaygroundView csrf={data.csrf} selectedModel={data.modelId} initialGeneration={data.generationId} scope={data.scope}/>;
   if (data.section === "referrals") return <ReferralsView data={data}/>;
   if (data.section === "notifications") return <NotificationsView data={data}/>;
   if (data.section === "keys") return <KeysView data={data}/>;

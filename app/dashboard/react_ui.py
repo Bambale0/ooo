@@ -13,9 +13,9 @@ router = APIRouter(include_in_schema=False)
 _BUILD_ROOT = Path("/app/cabinet-ui")
 REACT_WORKSPACE_SECTIONS = frozenset({
     "overview", "activity", "logs", "ledger", "models", "keys", "settings", "credits", "invoices",
-    "referrals", "notifications",
+    "referrals", "notifications", "playground",
 })
-_QUERY_FIELDS = ("days", "page", "status", "model", "generation", "type", "q", "notice")
+_QUERY_FIELDS = ("days", "page", "status", "model", "generation", "type", "q", "notice", "generation_id")
 
 
 def available() -> bool:

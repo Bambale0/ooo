@@ -271,6 +271,15 @@ async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
                 "recent": [_workspace_generation(gen) for gen in recent],
                 "keys": [{"name": key.name, "prefix": key.key_prefix, "active": key.is_active} for key in keys],
             })
+    elif section == "playground":
+        from app.dashboard.web import _csrf_for_session
+
+        data.update({
+            "csrf": _csrf_for_session(session_id, get_settings().telegram_bot_token or ""),
+            "modelId": request.query_params.get("model", "")[:80],
+            "generationId": request.query_params.get("generation_id", "")[:40],
+            "scope": partner.id,
+        })
     elif section == "notifications":
         from app.broadcasts.web import inbox_projection
         from app.dashboard.web import _csrf_for_session
@@ -443,7 +452,8 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
 
         params = {"section": section}
         params.update({key: request.query_params[key][:80]
-                       for key in ("days", "page", "status", "model", "generation", "type", "q", "notice")
+                       for key in ("days", "page", "status", "model", "generation", "type", "q",
+                                   "notice", "generation_id")
                        if key in request.query_params})
         return RedirectResponse("/cabinet-ui/?" + urlencode(params), status_code=303, headers=_HEADERS)
     csrf = _csrf_for_session(session_id, get_settings().telegram_bot_token or "")
