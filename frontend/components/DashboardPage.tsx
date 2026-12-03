@@ -26,6 +26,8 @@ type IntegrationData = {
   apiBaseUrl: string;
   docsUrl: string;
   balanceDisplay: string;
+  unreadCount?: number;
+  canManageBroadcasts?: boolean;
   models: ModelSummary[];
   model: Model | null;
 };
@@ -73,7 +75,7 @@ function Brand() {
   </a>;
 }
 
-function Navigation({ model, close, section: activeSection }: { model?: string; close?: () => void; section: string }) {
+function Navigation({ model, close, section: activeSection, unreadCount, canManageBroadcasts }: { model?: string; close?: () => void; section: string; unreadCount?: number; canManageBroadcasts?: boolean }) {
   const reduced = useReducedMotion();
   return <nav aria-label="Разделы личного кабинета" className="space-y-6">
     {GROUPS.map(group => <div key={group.title}>
@@ -91,11 +93,12 @@ function Navigation({ model, close, section: activeSection }: { model?: string; 
               (active ? "border-cult-border bg-white/5 text-acid" : "border-transparent text-cult-muted")}>
             {active && <span aria-hidden="true" className="absolute inset-y-2 left-0 w-0.5 bg-acid" />}
             <Icon size={17} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
-            <span>{label}</span>
+            <span>{label}</span>{section === "notifications" && !!unreadCount && <span className="ml-auto rounded-full border border-cult-border px-2 py-1 text-[10px] text-acid" aria-label={unreadCount+" непрочитанных"}>{unreadCount}</span>}
           </motion.a>;
         })}
       </div>
     </div>)}
+    {canManageBroadcasts && <a className="block border border-cult-border px-3 py-3 text-xs text-acid" href="/cabinet/broadcasts">Рассылки · админ</a>}
   </nav>;
 }
 
@@ -103,7 +106,7 @@ function Sidebar({ data, section }: { data: IntegrationData | WorkspaceData; sec
   return <aside data-lenis-prevent
     className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col overflow-y-auto overscroll-contain border-r border-cult-border bg-cult-black px-5 py-8 lg:flex">
     <div className="mb-10 px-2"><Brand /></div>
-    <Navigation section={section} model={"model" in data && typeof data.model === "object" ? data.model?.id : undefined} />
+    <Navigation section={section} unreadCount={data.unreadCount} canManageBroadcasts={data.canManageBroadcasts} model={"model" in data && typeof data.model === "object" ? data.model?.id : undefined} />
     <div className="mt-auto pt-10 font-mono text-[11px] text-cult-muted">
       <a href={data.docsUrl} className="flex items-center justify-between border-t border-cult-border px-3 pt-5">
         API REFERENCE <ArrowUpRight size={14} aria-hidden="true" />
@@ -139,7 +142,7 @@ function Header({ data, section }: { data: IntegrationData | WorkspaceData; sect
     </div>
     <div id="mobile-navigation" hidden={!open} className="mt-7 border-t border-cult-border pt-7 lg:hidden"
       onKeyDown={e => { if (e.key === "Escape") setOpen(false); }}>
-      <Navigation section={section} model={"model" in data && typeof data.model === "object" ? data.model?.id : undefined} close={() => setOpen(false)} />
+      <Navigation section={section} unreadCount={data.unreadCount} canManageBroadcasts={data.canManageBroadcasts} model={"model" in data && typeof data.model === "object" ? data.model?.id : undefined} close={() => setOpen(false)} />
     </div>
   </header>;
 }

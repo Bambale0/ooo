@@ -29,7 +29,8 @@ def _e(value) -> str:
     return escape(str(value or ""), quote=True)
 
 
-def _linkified(body: str) -> str:
+def _message_parts(body: str) -> list[dict]:
+    """Preserve text and only expose links validated by the existing HTTPS policy."""
     output = []
     end = 0
     for match in _URL.finditer(body):
@@ -38,11 +39,19 @@ def _linkified(body: str) -> str:
             validate_link(raw)
         except ValueError:
             continue
-        output.append(_e(body[end:match.start()]))
-        output.append(f'<a href="{_e(raw)}" target="_blank" rel="noopener noreferrer">{_e(raw)}</a>')
+        output.append({"text": body[end:match.start()]})
+        output.append({"text": raw, "url": raw})
         end = match.start() + len(raw)
-    output.append(_e(body[end:]))
-    return "".join(output)
+    output.append({"text": body[end:]})
+    return output
+
+
+def _linkified(body: str) -> str:
+    return "".join(
+        f'<a href="{_e(part["url"])}" target="_blank" rel="noopener noreferrer">{_e(part["text"])}</a>'
+        if "url" in part else _e(part["text"])
+        for part in _message_parts(body)
+    )
 
 
 def operator(partner: Partner) -> bool:
@@ -121,7 +130,7 @@ def _message(campaign, files):
     )
 
 
-async def render_inbox(db, partner, csrf, page):
+async def _inbox_rows(db, partner, page):
     now = datetime.now(UTC)
     query = (
         select(Broadcast, Recipient)
@@ -138,6 +147,32 @@ async def render_inbox(db, partner, csrf, page):
         ).order_by(Attachment.position, Attachment.id))).scalars().all()
         for item in files:
             grouped[item.broadcast_id].append(item)
+    return rows, grouped, total
+
+
+async def inbox_projection(db, partner, page):
+    rows, grouped, total = await _inbox_rows(db, partner, page)
+    messages = []
+    for campaign, recipient in rows:
+        button = None
+        if campaign.button_url:
+            try:
+                button = {"label": campaign.button_label, "url": validate_link(campaign.button_url)}
+            except ValueError:
+                pass
+        messages.append({
+            "id": recipient.id, "title": campaign.title, "parts": _message_parts(campaign.body),
+            "publishedAt": campaign.published_at.isoformat(), "read": recipient.read_at is not None,
+            "test": bool(campaign.test_of), "button": button,
+            "attachments": [{
+                "id": item.id, "name": item.file_name, "contentType": item.content_type,
+            } for item in grouped[campaign.id]],
+        })
+    return {"rows": messages, "total": total, "page": page, "pageSize": 25}
+
+
+async def render_inbox(db, partner, csrf, page):
+    rows, grouped, total = await _inbox_rows(db, partner, page)
     cards = []
     for campaign, recipient in rows:
         action = ""

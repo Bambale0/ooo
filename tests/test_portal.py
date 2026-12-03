@@ -436,6 +436,8 @@ async def test_broadcast_admin_publish_upload_and_tenant_isolation(
     assert (await portal_browser.get(path)).status_code == 403
     assert (await portal_browser.get(attachment_path)).status_code == 404
     assert "Новости API" not in (await portal_browser.get("/cabinet?section=notifications")).text
+    outsider_inbox = await portal_browser.get("/cabinet/workspace-data", params={"section": "notifications"})
+    assert outsider_inbox.json()["rows"] == [] and not outsider_inbox.json()["canManageBroadcasts"]
     assert (await portal_browser.post(
         f"/cabinet/broadcast-read/{recipient_id}", headers=origin, data={"csrf": outsider_csrf},
     )).status_code == 404
@@ -446,6 +448,12 @@ async def test_broadcast_admin_publish_upload_and_tenant_isolation(
     inbox = await portal_browser.get("/cabinet?section=notifications")
     assert "Новости API" in inbox.text and "Уведомления (1)" in inbox.text
     assert "&lt;script&gt;" in inbox.text and "<script>alert(1)</script>" not in inbox.text
+    projection = await portal_browser.get("/cabinet/workspace-data", params={"section": "notifications"})
+    data = projection.json()
+    assert data["unreadCount"] == 1 and data["rows"][0]["id"] == recipient_id
+    assert data["rows"][0]["attachments"][0]["id"] == attachment.id
+    assert {"text": "https://example.com/", "url": "https://example.com/"} in data["rows"][0]["parts"]
+    assert data["rows"][0]["button"]["url"] == "https://example.com/docs"
     downloaded = await portal_browser.get(attachment_path)
     assert downloaded.status_code == 200 and downloaded.content == b"%PDF-1.7\nbody"
     assert downloaded.headers["content-disposition"].startswith("attachment")
@@ -457,6 +465,8 @@ async def test_broadcast_admin_publish_upload_and_tenant_isolation(
     )).status_code == 303
     inbox = await portal_browser.get("/cabinet?section=notifications")
     assert "Уведомления (1)" not in inbox.text and "Прочитано" in inbox.text
+    projection = await portal_browser.get("/cabinet/workspace-data", params={"section": "notifications"})
+    assert projection.json()["unreadCount"] == 0 and projection.json()["rows"][0]["read"]
 
 
 async def test_web_cabinet_selects_lava_paypal(portal_browser, portal_accounts, monkeypatch):
@@ -584,7 +594,10 @@ async def test_packaged_react_shell_preserves_auth_and_classic_fallback(
     entry = await portal_browser.get("/cabinet?section=integration", follow_redirects=False)
     assert entry.status_code == 303
     assert entry.headers["location"] == "/cabinet-ui/"
-    for section in ("overview", "activity", "logs", "ledger", "models", "keys", "settings", "credits", "invoices"):
+    for section in (
+        "overview", "activity", "logs", "ledger", "models", "keys", "settings", "credits", "invoices",
+        "referrals", "notifications",
+    ):
         entry = await portal_browser.get("/cabinet", params={"section": section}, follow_redirects=False)
         assert entry.status_code == 303
         assert entry.headers["location"] == f"/cabinet-ui/?section={section}"
@@ -828,3 +841,17 @@ async def test_react_account_and_billing_projection_and_one_time_key(portal_brow
     assert created.headers["cache-control"].startswith("private, no-store")
     keys = await portal_browser.get(url, params={"section": "keys"})
     assert "React key" in keys.text and created.json()["apiKey"] not in keys.text
+
+
+async def test_react_referral_projection_is_session_scoped(portal_browser, portal_accounts):
+    own, other, *_ = portal_accounts
+    url = "/cabinet/workspace-data?section=referrals"
+    assert (await portal_browser.get(url)).status_code == 401
+    await _authenticate(portal_browser, own)
+    first = await portal_browser.get(url)
+    assert first.status_code == 200 and first.json()["code"]
+    assert first.json()["rows"] == [] and first.json()["invited"] == 0
+    assert (await portal_browser.get(url)).json()["code"] == first.json()["code"]
+    portal_browser.cookies.clear()
+    await _authenticate(portal_browser, other)
+    assert (await portal_browser.get(url)).json()["code"] != first.json()["code"]

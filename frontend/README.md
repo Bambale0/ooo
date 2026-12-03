@@ -3,7 +3,7 @@
 Next.js static App Router export. All account data is read from the same-origin
 FastAPI session endpoint `GET /cabinet/integration-data`. No machine keys are
 sent to React. The existing server-rendered cabinet owns billing, access checks,
-generation, documents and authentication. The integration list and model profile, overview, analytics, request history, ledger, account-visible model tariffs, keys, settings and billing use native React views. Other workflows retain the existing server-rendered pages until parity is verified. The read-only workspace projection is session-scoped and represents money as exact decimal strings. The classic fallback is available with ui=classic.
+generation, documents and authentication. The integration list and model profile, overview, analytics, request history, ledger, account-visible model tariffs, keys, settings, billing, referrals and notifications use native React views. Other workflows retain the existing server-rendered pages until parity is verified. The read-only workspace projection is session-scoped and represents money as exact decimal strings. The classic fallback is available with ui=classic.
 
 Build with Node 22: `npm ci && npm run build && npm run typecheck`.
 Browser tests: `npx playwright install chromium && npm test`.
@@ -20,7 +20,7 @@ made by browser smoke tests.
 
 `app/api/static/cult.css` is the shared theme for FastAPI's public, authentication
 and cabinet templates, including the contract-driven playground, all transactional
-forms, and the classic integration fallback. React owns integration, workspace, tariff catalog, key management, settings and billing routes;
+forms, and the classic integration fallback. React owns integration, workspace, tariff catalog, key management, settings, billing, referrals and notifications;
 remaining workflows retain their classic implementations. Mutations use existing session-bound POST endpoints. Both use the same Cult palette and typefaces.
 The Docker build packages Latin and Cyrillic OFL-licensed Fontsource fonts.
 The external docs host loads the theme from the API origin; only public font
