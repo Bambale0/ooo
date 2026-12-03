@@ -25,7 +25,10 @@ SEEDANCE = {name for name in MODELS if name.startswith("seedance-")}
 SEEDANCE_25_FAMILY = {"seedance-2.5", "seedance-2.5-self-developed-nsfw", "seedance-2.5-flash"}
 KLING_MODELS = {"kling-4.0"}
 # Reviewed model-specific limit; do not impose it on unrelated text models.
-TEXT_OUTPUT_LIMITS = {"qwen3.8-max": 131_072}
+TEXT_OUTPUT_LIMITS = {
+    "qwen3.8-max": 131_072,
+    **{slug: entry["max_output_tokens"] for slug, entry in MODELS.items() if "max_output_tokens" in entry},
+}
 
 
 def request_warnings(body: dict[str, Any]) -> tuple[str, ...]:

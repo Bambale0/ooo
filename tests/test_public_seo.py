@@ -126,3 +126,27 @@ async def test_external_docs_origin_keeps_api_and_public_reference_separate(clie
     assert docs in agent.text and api in agent.text
     assert docs not in (await client.get("/sitemap.xml")).text
     assert f"<loc>{docs}</loc>" in (await client.get("/docs/sitemap.xml")).text
+
+
+async def test_new_publication_refreshes_price_docs_detail_and_sitemap(client, db_session):
+    slug = "deepseek-v4-pro"
+    model = Model(slug=slug, name="DeepSeek V4 Pro", modality="llm", status="draft")
+    db_session.add(model)
+    await db_session.flush()
+    db_session.add(PartnerPrice(model_id=model.id, mode="input_tokens", resolution="default",
+                                price_rub=Decimal("65.00"), provider_cost_usdt=Decimal(".396"),
+                                billing_unit="million_tokens"))
+    await db_session.commit()
+    assert (await client.get("/models/" + slug)).status_code == 404
+    assert (await client.get("/docs", params={"model": slug})).status_code == 404
+    assert slug not in (await client.get("/price")).text
+    model.status = "production"
+    await db_session.commit()
+    for path in ("/price", "/models", "/models/" + slug, "/docs", "/sitemap.xml"):
+        response = await client.get(path)
+        assert response.status_code == 200 and slug in response.text
+        assert "no-store" in response.headers["Cache-Control"]
+    selected = await client.get("/docs", params={"model": slug, "format": "agent"})
+    assert selected.status_code == 200 and slug in selected.text
+    prices = (await client.get("/api/v1/catalog/pricing")).json()
+    assert any(p["model_slug"] == slug and p["mode"] == "input_tokens" for p in prices)

@@ -126,7 +126,9 @@ async def _public_connection_guide(db: DbSession, lang: str, model: str = "", ou
     body = body.replace(anchor, render_native_video_reference(lang, video_models) + anchor, 1)
     model_anchor = '<h2 id="models">'
     body = body.replace(model_anchor, integration + model_anchor, 1)
-    return page(title, body, lang)
+    response = page(title, body, lang)
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)
@@ -164,8 +166,10 @@ async def guide(
 @router.get("/models", response_class=HTMLResponse, include_in_schema=False)
 async def prices(db: DbSession):
     rows = await _priced_rows(db)
-    return page("Каталог нейросетей API — модели и цены в рублях | Нейроныч",
-                render_catalog(rows, await _catalog_fx(db, rows)), pricing=True)
+    response = page("Каталог нейросетей API — модели и цены в рублях | Нейроныч",
+                    render_catalog(rows, await _catalog_fx(db, rows)), pricing=True)
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 async def _priced_rows(db: DbSession):
@@ -321,7 +325,7 @@ async def sitemap(db: DbSession):
         paths.extend(["/docs", "/docs?lang=en"])
     paths.extend(model_path(slug) for slug, (modality, _) in _CATEGORIES.items() if modality in models.values())
     paths.extend(model_path(slug) for slug in sorted(models))
-    return Response(sitemap_xml(paths), media_type="application/xml")
+    return Response(sitemap_xml(paths), media_type="application/xml", headers={"Cache-Control": "no-store"})
 
 
 @router.get("/docs/sitemap.xml", include_in_schema=False)
