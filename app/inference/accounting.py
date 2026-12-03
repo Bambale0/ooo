@@ -1,5 +1,5 @@
 from datetime import UTC, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
@@ -73,7 +73,7 @@ def token_usage(protocol: str, usage: dict) -> dict[str, int]:
 
 
 def charges(
-    rates: dict, units: dict, *, divisor=Decimal(1), long_context=None, reserve=False,
+    rates: dict, units: dict, *, divisor=Decimal(1), long_context=None, reserve=False, round_charge_up=False,
 ) -> tuple[Decimal, Decimal]:
     # Use the policy frozen at admission, never today's model catalog, for
     # historical/in-flight generations. Reserve the higher tier conservatively.
@@ -95,7 +95,8 @@ def charges(
         quantity = Decimal(count) * multiplier / divisor
         retail += Decimal(rates[key]["retail"]) * quantity
         cost += Decimal(rates[key]["cost"]) * quantity
-    return retail.quantize(Decimal(".01"), rounding=ROUND_HALF_UP), cost.quantize(
+    rounding = ROUND_CEILING if round_charge_up else ROUND_HALF_UP
+    return retail.quantize(Decimal(".01"), rounding=rounding), cost.quantize(
         Decimal(".000000000000000001"), rounding=ROUND_HALF_UP
     )
 
@@ -142,7 +143,10 @@ async def settle_actual(
     if provider_cost is None and generation.actual_provider_cost_usdt is not None:
         provider_cost = generation.actual_provider_cost_usdt
     divisor = MILLION if snapshot.get("protocol") in {"responses", "chat/completions", "messages"} else Decimal(1)
-    charge, cost = charges(snapshot["rates"], units, divisor=divisor, long_context=snapshot.get("long_context"))
+    charge, cost = charges(
+        snapshot["rates"], units, divisor=divisor, long_context=snapshot.get("long_context"),
+        round_charge_up=snapshot.get("round_partner_charge_up", False),
+    )
     if provider_cost is not None:
         if not provider_cost.is_finite() or provider_cost < 0:
             raise ValueError("invalid_provider_cost")

@@ -75,11 +75,23 @@ def video_pricing_mode(body: dict) -> str:
 
 
 def retail_rate(model: str, price: Price, fx: Decimal) -> Decimal:
+    # Newly registered accounts use a fixed, published RUB snapshot even for edit.
+    if getattr(price, "minimum_gross_margin", Decimal(0)):
+        return price.price_rub
     markup = edit_markup(model)
     if markup is None or price.mode != EDIT_MODE or price.billing_unit != "second":
         return price.price_rub
     cost = price.provider_cost_usdt
     if not all(value.is_finite() for value in (cost, fx, markup)) or cost <= 0 or fx <= 0 or markup < 0:
         raise HTTPException(503, "provider_temporarily_unavailable")
-    # Round only the final charge, not a rate multiplied by many billed seconds.
     return cost * fx + markup
+
+
+def published_new_partner_rate(price: Price) -> Decimal:
+    """Published RUB tariff; changes only on explicit publication, never an FX read."""
+    published = getattr(price, "new_partner_price_rub", None)
+    return price.price_rub if published is None else published
+
+
+def standard_partner_rate(model: str, price: Price, fx: Decimal) -> Decimal:
+    return published_new_partner_rate(price)

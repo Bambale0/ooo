@@ -56,7 +56,10 @@ class RegistrationInvite(Base):
 
 class Partner(Base):
     __tablename__ = "partners"
-    __table_args__ = (CheckConstraint("credit_limit_rub >= 0", name="partner_credit_limit_nonnegative"),)
+    __table_args__ = (
+        CheckConstraint("credit_limit_rub >= 0", name="partner_credit_limit_nonnegative"),
+        CheckConstraint("minimum_gross_margin >= 0 AND minimum_gross_margin < 1", name="partner_margin_range"),
+    )
 
     id: Mapped[str] = uuid_pk()
     application_id: Mapped[str | None] = mapped_column(ForeignKey("partner_applications.id"))
@@ -73,6 +76,9 @@ class Partner(Base):
         Numeric(18, 2), nullable=False, default=Decimal("0.00"), server_default="0.00"
     )
     cost_coverage_rub: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False, default=Decimal("0.00"))
+    minimum_gross_margin: Mapped[Decimal] = mapped_column(
+        Numeric(5, 4), nullable=False, default=Decimal("0"), server_default="0"
+    )
     is_admin: Mapped[bool] = mapped_column(default=False, nullable=False)
     requires_dedicated_argolink_credential: Mapped[bool] = mapped_column(
         default=False, nullable=False, server_default="false"

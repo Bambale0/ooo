@@ -4,8 +4,9 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 
 from app.accounts.models import Partner
-from app.api.dependencies import DbSession, require_admin
+from app.api.dependencies import DbSession, PartnerAuth, get_partner_auth, require_admin
 from app.catalog.access import grant_model_access, revoke_model_access
+from app.catalog.margin_policy import minimum_partner_price
 from app.catalog.models import (
     Model,
     PartnerModelGrant,
@@ -27,8 +28,9 @@ from app.catalog.schemas import (
     PartnerPriceUpsert,
     PricingRead,
 )
-from app.catalog.video_edit_pricing import EDIT_MODE, EDIT_MODEL, edit_markup, retail_rate
+from app.catalog.video_edit_pricing import EDIT_MODE, EDIT_MODEL, edit_markup, retail_rate, standard_partner_rate
 from app.contracts.registry import MODELS
+from app.infrastructure.config import get_settings
 
 router = APIRouter()
 
@@ -249,6 +251,10 @@ async def upsert_partner_price_override(
     fx_rate = Decimal((await current_fx(db))["rate"])
     if payload.price_rub < template.provider_cost_usdt * fx_rate:
         raise HTTPException(status_code=409, detail="partner_price_below_provider_cost")
+    if minimum_partner_price(
+        payload.price_rub, template.provider_cost_usdt, fx_rate, partner.minimum_gross_margin,
+    ) > payload.price_rub:
+        raise HTTPException(status_code=409, detail="partner_price_below_minimum_margin")
 
     if snapshot.price_rub != payload.price_rub or not snapshot.is_custom:
         db.add(
@@ -333,6 +339,10 @@ async def upsert_price(payload: PartnerPriceUpsert, db: DbSession) -> None:
             mode=payload.mode,
             resolution=payload.resolution,
             price_rub=payload.price_rub,
+            new_partner_price_rub=minimum_partner_price(
+                payload.price_rub, payload.provider_cost_usdt, rub_per_usdt,
+                get_settings().new_partner_min_gross_margin,
+            ),
             provider_cost_usdt=payload.provider_cost_usdt,
             billing_unit=payload.billing_unit,
         )
@@ -356,7 +366,12 @@ async def upsert_price(payload: PartnerPriceUpsert, db: DbSession) -> None:
     else:
         old_price_rub = price.price_rub
         old_provider_cost_usdt = price.provider_cost_usdt
-        await publish_global_partner_price(db, price, payload.price_rub)
+        if old_price_rub != payload.price_rub:
+            price.new_partner_price_rub = minimum_partner_price(
+                payload.price_rub, payload.provider_cost_usdt, rub_per_usdt,
+                get_settings().new_partner_min_gross_margin,
+            )
+            await publish_global_partner_price(db, price, payload.price_rub)
         price.provider_cost_usdt = payload.provider_cost_usdt
         price.billing_unit = payload.billing_unit
         db.add(
@@ -388,11 +403,6 @@ async def list_pricing(db: DbSession) -> list[PricingRead]:
         for model, price in result.all()
         if not (model.slug == EDIT_MODEL and price.mode == EDIT_MODE and edit_markup(model.slug) is None)
     ]
-    fx = Decimal(1)
-    if any(model.slug == EDIT_MODEL and price.mode == EDIT_MODE for model, price in rows):
-        from app.billing.fx import current_fx
-
-        fx = (await current_fx(db))["rate"]
     return [
         PricingRead(
             model_slug=model.slug,
@@ -400,11 +410,33 @@ async def list_pricing(db: DbSession) -> list[PricingRead]:
             modality=model.modality,
             mode=price.mode,
             resolution=price.resolution,
-            price_rub=retail_rate(model.slug, price, fx),
+            price_rub=standard_partner_rate(model.slug, price, Decimal(1)),
             billing_unit=price.billing_unit,
         )
         for model, price in rows
     ]
+
+
+@router.get("/pricing/me", response_model=list[PricingRead])
+async def list_my_pricing(db: DbSession, auth: PartnerAuth = Depends(get_partner_auth)) -> list[PricingRead]:
+    """Authenticated prices for the caller's own cohort and negotiated rates."""
+    from app.billing.fx import current_fx
+    from app.catalog.pricing import effective_partner_prices
+
+    fx = (await current_fx(db))["rate"]
+    models = list((await db.scalars(select(Model).where(Model.status == "production").order_by(Model.slug))).all())
+    result = []
+    for model in models:
+        rates = await effective_partner_prices(db, partner_id=auth.partner.id, model_id=model.id, fx=fx)
+        for rate in rates:
+            if model.slug == EDIT_MODEL and rate.mode == EDIT_MODE and edit_markup(model.slug) is None:
+                continue
+            result.append(PricingRead(
+                model_slug=model.slug, model_name=model.name, modality=model.modality,
+                mode=rate.mode, resolution=rate.resolution, price_rub=retail_rate(model.slug, rate, fx),
+                billing_unit=rate.billing_unit,
+            ))
+    return result
 
 
 async def ensure_model_can_be_enabled(db: DbSession, model: Model | ModelCreate) -> None:

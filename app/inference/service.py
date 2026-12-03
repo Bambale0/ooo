@@ -172,7 +172,6 @@ async def reserve(
         credential = await get_active_provider_credential(db, partner.id, "argolink")
     if credential is None and not await has_provider_runtime_credential(db, partner.id, "argolink"):
         raise InferenceAdmissionError(503, "provider_temporarily_unavailable", failure_stage="provider_credential")
-    prices = await effective_partner_prices(db, partner_id=partner.id, model_id=model.id)
     from app.billing.fx import current_fx
     from app.billing.fx import snapshot as fx_snapshot
 
@@ -180,6 +179,7 @@ async def reserve(
         fx_data = await current_fx(db)
     except HTTPException as exc:
         raise _admission_error(exc, "fx_rate") from exc
+    prices = await effective_partner_prices(db, partner_id=partner.id, model_id=model.id, fx=fx_data["rate"])
     if trial_telegram_id is not None:
         from app.telegram.trials import claim_trial
 
@@ -229,7 +229,10 @@ async def reserve(
     if long_context is not None:
         # JSON snapshots must retain exact, serialization-safe multiplier values.
         long_context = {key: int(value) if key == "threshold" else str(value) for key, value in long_context.items()}
-    charge, cost = charges(rates, units, divisor=divisor, long_context=long_context, reserve=True)
+    round_charge_up = bool(partner.minimum_gross_margin) and trial_telegram_id is None
+    charge, cost = charges(
+        rates, units, divisor=divisor, long_context=long_context, reserve=True, round_charge_up=round_charge_up,
+    )
     fx = fx_data["rate"]
     provider_cost_reserve_usdt = cost
     if protocol == "videos/generations":
@@ -306,6 +309,9 @@ async def reserve(
         "native_usage_reconciliation_seconds": get_settings().native_usage_reconciliation_seconds,
         "api_key_id": auth.api_key.id,
     }
+    if round_charge_up:
+        snapshot["round_partner_charge_up"] = True
+        snapshot["minimum_gross_margin"] = str(partner.minimum_gross_margin)
     if long_context is not None:
         snapshot["long_context"] = long_context
     if client_request_id is not None:
@@ -469,8 +475,8 @@ def quote(protocol, body, prices, *, fx=None, trial=False, video_seconds=None, r
         )
         if price is None:
             raise HTTPException(503, "provider_temporarily_unavailable")
-        retail = retail_rate(body["model"], price, fx)
         procurement = price.provider_cost_usdt if cost_override is None else cost_override
+        retail = retail_rate(body["model"], price, fx)
         # Check every rate individually; expensive cached/written tokens cannot
         # silently be sold below procurement just because the whole quote is positive.
         free_rate = supports_free_rate(body["model"], mode, resolution, unit)

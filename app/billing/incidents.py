@@ -117,7 +117,7 @@ async def financial_tick(db) -> None:
             and price.provider_cost_usdt == 0
             and supports_free_rate(model.slug, price.mode, price.resolution, price.billing_unit)
         )
-        limit = threshold(thresholds, model.id, price.id)
+        limit = max(threshold(thresholds, model.id, price.id), partner.minimum_gross_margin * 100)
         detail_prefix = (
             f"Партнёр {partner.project_name} ({partner.id}), "
             f"{model.slug} / {price.mode} / {price.resolution}"

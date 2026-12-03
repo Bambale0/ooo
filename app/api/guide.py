@@ -187,12 +187,8 @@ async def _priced_rows(db: DbSession):
 
 
 async def _catalog_fx(db: DbSession, rows):
-    fx = Decimal(1)
-    if any(model.slug == EDIT_MODEL and price.mode == EDIT_MODE for model, price in rows):
-        from app.billing.fx import current_fx
-
-        fx = (await current_fx(db))["rate"]
-    return fx
+    # Published RUB prices do not depend on live FX.
+    return Decimal(1)
 
 
 _CATEGORIES = {
