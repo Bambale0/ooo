@@ -163,7 +163,7 @@ const notices: Record<string,string> = {
   payment_email_rejected:"Платёжный сервис не принял email. Укажите другой адрес.",
 };
 function Notice({ value }: {value:string}) {
-  const message = notices[value];
+  const message = Object.prototype.hasOwnProperty.call(notices,value) ? notices[value] : undefined;
   return message ? <p role={value==="updated"?"status":"alert"} className={"rounded-xl border border-cult-border p-4 text-sm "+(value==="updated"?"text-acid":"text-red-300")}>{message}</p> : null;
 }
 function KeysView({data}:{data:KeysData}) {
@@ -338,7 +338,7 @@ export default function Workspace({ data }: { data: WorkspaceData }) {
     <Panel title="История">
       <form method="get" action="/cabinet-ui/" className="mb-5 flex flex-wrap items-end gap-3"><input type="hidden" name="section" value="logs"/>
         <label className="min-w-0 flex-1 basis-44 text-xs text-cult-muted">Model ID<input className={field+" mt-2"} name="model" type="search" defaultValue={data.model} maxLength={80}/></label>
-        <label className="min-w-0 flex-1 basis-36 text-xs text-cult-muted">Статус<select className={field+" mt-2"} name="status" defaultValue={data.status}><option value="">Любой статус</option>{Object.entries(statuses).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
+        <label className="min-w-0 flex-1 basis-36 text-xs text-cult-muted">Статус<select className={field+" mt-2"} name="status" defaultValue={data.status}><option value="">Любой статус</option>{["queued","submitting","processing","completed","failed","cancelled"].map(v=><option key={v} value={v}>{statuses[v]}</option>)}</select></label>
         <button className={button} type="submit">Применить</button><Link href={workspaceHref("logs")}>Сбросить</Link></form>
       <Requests rows={data.rows}/><Pagination data={data} section="logs" params={{status:data.status,model:data.model}}/></Panel></div>;
   return <div className="space-y-5"><Heading title="Операции по балансу" description="История списаний, пополнений, возвратов и корректировок."><Link href="/cabinet/export/ledger"><ArrowDownToLine size={15}/>Экспорт CSV</Link></Heading>
