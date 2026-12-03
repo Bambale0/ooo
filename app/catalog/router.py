@@ -403,9 +403,6 @@ async def list_pricing(db: DbSession) -> list[PricingRead]:
         for model, price in result.all()
         if not (model.slug == EDIT_MODEL and price.mode == EDIT_MODE and edit_markup(model.slug) is None)
     ]
-    from app.billing.fx import current_fx
-
-    fx = (await current_fx(db))["rate"]
     return [
         PricingRead(
             model_slug=model.slug,
@@ -413,7 +410,7 @@ async def list_pricing(db: DbSession) -> list[PricingRead]:
             modality=model.modality,
             mode=price.mode,
             resolution=price.resolution,
-            price_rub=standard_partner_rate(model.slug, price, fx),
+            price_rub=standard_partner_rate(model.slug, price, Decimal(1)),
             billing_unit=price.billing_unit,
         )
         for model, price in rows

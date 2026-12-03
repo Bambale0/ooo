@@ -120,3 +120,25 @@ def test_native_quote_uses_margin_floor_on_input_and_cached_output():
 
     later, _, _ = quote("responses", {"model": "gpt-6.2-sol", "input": "Hi"}, rates, fx=Decimal("120"))
     assert later == accepted
+
+
+async def test_procurement_only_update_does_not_republish_cohort_tariff(client, db_session, admin_headers, monkeypatch):
+    monkeypatch.setattr(get_settings(), "rub_per_usdt", Decimal("100"))
+    model = Model(slug="nano-banana-2.1", name="Nano Banana 2.1", modality="image", status="production")
+    new = Partner(telegram_id="fixed-new", company_name="New", project_name="New",
+                  minimum_gross_margin=Decimal(".30"))
+    db_session.add_all([model, new])
+    await db_session.commit()
+    payload = {"model_slug": model.slug, "mode": "default", "resolution": "1K",
+               "price_rub": "2.50", "provider_cost_usdt": ".02", "billing_unit": "generation"}
+    assert (await client.put("/api/v1/catalog/pricing", headers=admin_headers, json=payload)).status_code == 204
+    rates = await effective_partner_prices(db_session, partner_id=new.id, model_id=model.id)
+    assert rates[0].price_rub == Decimal("2.86")
+    monkeypatch.setattr(get_settings(), "rub_per_usdt", Decimal("110"))
+    payload["provider_cost_usdt"] = ".021"
+    assert (await client.put("/api/v1/catalog/pricing", headers=admin_headers, json=payload)).status_code == 204
+    rates = await effective_partner_prices(db_session, partner_id=new.id, model_id=model.id)
+    assert rates[0].price_rub == Decimal("2.86")
+    assert rates[0].provider_cost_usdt == Decimal(".021")
+    public = await client.get("/api/v1/catalog/pricing")
+    assert Decimal(public.json()[0]["price_rub"]) == Decimal("2.86")

@@ -158,3 +158,8 @@ would make a custom rate loss-making are rejected (HTTP 409). Rollback to old
 application code is unsafe during subsequent global price edits; a schema
 downgrade is blocked while custom rows exist. Check the live revision and
 schema before applying a global pricing update.
+
+
+## Fixed new-customer RUB cohort (2026-12-03)
+
+Existing accounts remain in their legacy cohort; new registrations persist the configured minimum gross margin. The initial standard RUB tariff is published once at the prevailing valuation FX and rounded up to kopecks, stored in `partner_prices.new_partner_price_rub`. New accounts snapshot this tariff. Currency changes and procurement-only updates do not republish customer prices. The public catalog advertises the fixed standard rate; authenticated `GET /api/v1/catalog/pricing/me` and the cabinet show the partner's actual rate. Negative economics continue to be blocked at admission, while lower positive margin emits a monitoring incident. Only explicit retail publication changes prices for future requests. No historical or in-flight generation prices change. The existing legacy Seedance edit policy is retained for existing accounts; new accounts use the fixed published edit rate.

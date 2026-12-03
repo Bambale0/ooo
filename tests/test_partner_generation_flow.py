@@ -285,7 +285,10 @@ async def test_partner_can_create_idempotent_generation_after_manual_credit(
     assert first_body["status"] == "queued"
     assert first_body["duration_seconds"] == 5
     assert first_body["aspect_ratio"] == "9:16"
-    assert Decimal(first_body["partner_price_rub"]) == Decimal("100.00")
+    # New registration: .17 USDT × 100 RUB / .70, rounded up to 24.29 RUB/sec.
+    assert Decimal(first_body["partner_price_rub"]) == Decimal("121.45")
+    partner = await db_session.get(Partner, partner_id)
+    assert partner.minimum_gross_margin == Decimal(".30")
     assert "provider_task_id" not in first_body
 
     dispatch_response = await client.post(
@@ -343,7 +346,7 @@ async def test_partner_can_create_idempotent_generation_after_manual_credit(
         headers=admin_headers,
     )
     assert balance_response.status_code == 200
-    assert Decimal(balance_response.json()["balance_rub"]) == Decimal("900.00")
+    assert Decimal(balance_response.json()["balance_rub"]) == Decimal("878.55")
 
     coverage_balance_response = await client.get(
         f"/api/v1/billing/partners/{partner_id}/coverage",

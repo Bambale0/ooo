@@ -127,6 +127,10 @@ def test_other_seedance_family_stays_default(edit_rule):
 async def test_public_price_explains_video_input_rule_and_matches_catalog(client, db_session, monkeypatch):
     monkeypatch.setattr(get_settings(), "seedance_25_edit_markup_rub_per_second", Decimal("2.50"))
     monkeypatch.setattr(get_settings(), "rub_per_usdt", Decimal("100"))
+    from sqlalchemy import select
+
+    from app.catalog.models import Model, PartnerPrice
+
     _, _, upstream = await setup(
         db_session,
         monkeypatch,
@@ -138,12 +142,22 @@ async def test_public_price_explains_video_input_rule_and_matches_catalog(client
             ("edit", "720p", "second", Decimal("18.83"), Decimal(".196")),
         ],
     )
+    published = await db_session.scalar(
+        select(PartnerPrice).join(Model, Model.id == PartnerPrice.model_id)
+        .where(Model.slug == "seedance-2.5", PartnerPrice.mode == "edit")
+    )
+    published.new_partner_price_rub = Decimal("28.00")  # .196 × 100 / .70 at publication
+    await db_session.commit()
     try:
         catalog = (await client.get("/api/v1/catalog/pricing")).json()
         edit = next(r for r in catalog if r["mode"] == "edit")
         website = (await client.get("/price")).text
-        assert Decimal(edit["price_rub"]) == Decimal("22.10")
-        assert "22.10" in website
+        assert Decimal(edit["price_rub"]) == Decimal("28.00")
+        assert "28.00" in website
+        monkeypatch.setattr(get_settings(), "rub_per_usdt", Decimal("120"))
+        later = (await client.get("/api/v1/catalog/pricing")).json()
+        assert next(r for r in later if r["mode"] == "edit")["price_rub"] == edit["price_rub"]
+        assert "28.00" in (await client.get("/price")).text
         assert "с видеореференсом" in website
         assert "reference" in website
         assert "оплачиваем" in website.lower()
