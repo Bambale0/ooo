@@ -11,7 +11,7 @@ def minimum_partner_price(
     """Keep the base tariff or round the minimum viable RUB price up to a cent.
 
     A zero margin denotes the legacy cohort: its existing pricing policy is
-    untouched. Paid rates in the new cohort follow the current persisted FX.
+    untouched. Call only when publishing a tariff, never when quoting usage.
     """
     if margin == 0:
         return base

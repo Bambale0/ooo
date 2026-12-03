@@ -187,9 +187,8 @@ async def _priced_rows(db: DbSession):
 
 
 async def _catalog_fx(db: DbSession, rows):
-    from app.billing.fx import current_fx
-
-    return (await current_fx(db))["rate"]
+    # Published RUB prices do not depend on live FX.
+    return Decimal(1)
 
 
 _CATEGORIES = {

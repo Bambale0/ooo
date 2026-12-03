@@ -4,8 +4,8 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.catalog.margin_policy import minimum_partner_price
 from app.catalog.models import PartnerPrice, PartnerPriceSnapshot
+from app.catalog.video_edit_pricing import published_new_partner_rate
 
 
 @dataclass(frozen=True)
@@ -21,6 +21,11 @@ class EffectivePartnerPrice:
 
 
 async def snapshot_partner_prices(db: AsyncSession, partner_id: str) -> int:
+    from app.accounts.models import Partner
+
+    partner = await db.get(Partner, partner_id)
+    if partner is None:
+        return 0
     existing = set(
         (
             await db.execute(
@@ -39,7 +44,9 @@ async def snapshot_partner_prices(db: AsyncSession, partner_id: str) -> int:
             PartnerPriceSnapshot(
                 partner_id=partner_id,
                 partner_price_id=template.id,
-                price_rub=template.price_rub,
+                price_rub=(
+                    published_new_partner_rate(template) if partner.minimum_gross_margin else template.price_rub
+                ),
             )
         )
         created += 1
@@ -61,10 +68,6 @@ async def effective_partner_prices(
     if partner is None:
         return []
     margin = partner.minimum_gross_margin
-    if margin and fx is None:
-        from app.billing.fx import current_fx
-
-        fx = (await current_fx(db))["rate"]
     await _snapshot_new_variants_for_partner(db, partner_id=partner_id, model_id=model_id)
     rows = (
         await db.execute(
@@ -85,7 +88,7 @@ async def effective_partner_prices(
             model_id=template.model_id,
             mode=template.mode,
             resolution=template.resolution,
-            price_rub=minimum_partner_price(snapshot.price_rub, template.provider_cost_usdt, fx, margin),
+            price_rub=snapshot.price_rub,
             provider_cost_usdt=template.provider_cost_usdt,
             billing_unit=template.billing_unit,
             minimum_gross_margin=margin,
@@ -116,10 +119,10 @@ async def snapshot_price_for_existing_partners(
 ) -> int:
     from app.accounts.models import Partner
 
-    partner_ids = list(
+    partners = list(
         (
             await db.execute(
-                select(Partner.id).where(Partner.status != "deleted")
+                select(Partner).where(Partner.status != "deleted")
             )
         ).scalars()
     )
@@ -133,14 +136,17 @@ async def snapshot_price_for_existing_partners(
         ).scalars()
     )
     created = 0
-    for partner_id in partner_ids:
+    for partner in partners:
+        partner_id = partner.id
         if partner_id in existing:
             continue
         db.add(
             PartnerPriceSnapshot(
                 partner_id=partner_id,
                 partner_price_id=template.id,
-                price_rub=template.price_rub,
+                price_rub=(
+                    published_new_partner_rate(template) if partner.minimum_gross_margin else template.price_rub
+                ),
             )
         )
         created += 1
@@ -159,21 +165,24 @@ async def publish_global_partner_price(
     Partner-specific rates are immutable with respect to later global price
     publications. Accepted and in-flight generation prices never change.
     """
+    from app.accounts.models import Partner
+
     snapshots = list(
         (
             await db.execute(
-                select(PartnerPriceSnapshot)
+                select(PartnerPriceSnapshot, Partner.minimum_gross_margin)
+                .join(Partner, Partner.id == PartnerPriceSnapshot.partner_id)
                 .where(
                     PartnerPriceSnapshot.partner_price_id == template.id,
                     PartnerPriceSnapshot.is_custom.is_(False),
                 )
                 .with_for_update()
             )
-        ).scalars()
+        ).all()
     )
     template.price_rub = Decimal(price_rub)
-    for snapshot in snapshots:
-        snapshot.price_rub = Decimal(price_rub)
+    for snapshot, margin in snapshots:
+        snapshot.price_rub = published_new_partner_rate(template) if margin else Decimal(price_rub)
     await db.flush()
     return len(snapshots)
 
@@ -218,7 +227,9 @@ async def _snapshot_new_variants_for_partner(
             PartnerPriceSnapshot(
                 partner_id=partner_id,
                 partner_price_id=template.id,
-                price_rub=template.price_rub,
+                price_rub=(
+                    published_new_partner_rate(template) if partner.minimum_gross_margin else template.price_rub
+                ),
             )
         )
         created += 1

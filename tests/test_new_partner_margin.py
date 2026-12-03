@@ -6,7 +6,8 @@ import pytest
 from app.accounts.models import ApiKey, Partner
 from app.catalog.models import Model, PartnerPrice, PartnerPriceSnapshot
 from app.catalog.pricing import effective_partner_prices, snapshot_partner_prices
-from app.catalog.video_edit_pricing import retail_rate
+from app.catalog.margin_policy import minimum_partner_price
+from app.catalog.video_edit_pricing import retail_rate, standard_partner_rate
 from app.inference.accounting import MILLION, charges
 from app.inference.service import quote
 from app.infrastructure.config import get_settings
@@ -18,7 +19,10 @@ def test_new_cohort_rate_is_rounded_up_without_repricing_legacy():
         price_rub=Decimal("2.00"), provider_cost_usdt=Decimal(".02"),
         mode="default", billing_unit="generation", minimum_gross_margin=Decimal(".30"),
     )
+    price.price_rub = minimum_partner_price(price.price_rub, price.provider_cost_usdt, Decimal("84.50"), Decimal(".30"))
     assert retail_rate("nano-banana-2.1", price, Decimal("84.50")) == Decimal("2.42")
+    assert retail_rate("nano-banana-2.1", price, Decimal("120")) == Decimal("2.42")
+    price.price_rub = Decimal("2.00")
     price.minimum_gross_margin = Decimal(0)
     assert retail_rate("nano-banana-2.1", price, Decimal("84.50")) == Decimal("2.00")
 
@@ -30,7 +34,7 @@ def test_floor_applies_to_each_usage_dimension_and_not_to_free_rates(fx):
             price_rub=Decimal(".01"), provider_cost_usdt=cost, mode="default",
             billing_unit="million_tokens", minimum_gross_margin=Decimal(".30"),
         )
-        rate = retail_rate("claude-opus-5-5", price, fx)
+        rate = minimum_partner_price(price.price_rub, cost, fx, Decimal(".30"))
         assert rate >= cost * fx / Decimal(".70")
         assert rate - Decimal(".01") < cost * fx / Decimal(".70") or rate == Decimal(".01")
     free = SimpleNamespace(price_rub=Decimal(0), provider_cost_usdt=Decimal(0),
@@ -43,9 +47,8 @@ def test_new_cohort_seedance_actual_procurement_override_and_legacy_edit(monkeyp
     monkeypatch.setattr(get_settings(), "seedance_25_edit_markup_rub_per_second", Decimal("5"))
     price = SimpleNamespace(price_rub=Decimal("18.83"), provider_cost_usdt=Decimal(".117"),
                            mode="edit", billing_unit="second", minimum_gross_margin=Decimal(".30"))
-    rate = retail_rate("seedance-2.5", price, Decimal("84.50"), procurement_cost=Decimal(".1379"))
-    assert rate >= Decimal(".1379") * Decimal("84.50") / Decimal(".70")
-    assert rate >= price.price_rub
+    assert retail_rate("seedance-2.5", price, Decimal("84.50")) == Decimal("18.83")
+    assert retail_rate("seedance-2.5", price, Decimal("120")) == Decimal("18.83")
     price.minimum_gross_margin = Decimal(0)
     assert retail_rate("seedance-2.5", price, Decimal("84.50")) == Decimal(".117") * Decimal("84.50") + 5
 
@@ -71,7 +74,8 @@ async def test_cohort_prices_and_api_preserve_legacy_snapshots(client, db_sessio
     db_session.add_all([model, legacy, new])
     await db_session.flush()
     price = PartnerPrice(model_id=model.id, mode="default", resolution="1K",
-                         price_rub=Decimal("2.00"), provider_cost_usdt=Decimal(".02"))
+                         price_rub=Decimal("2.00"), provider_cost_usdt=Decimal(".02"),
+                         new_partner_price_rub=Decimal("2.86"))
     db_session.add(price)
     await db_session.flush()
     for partner, key in ((legacy, "legacy-test-key"), (new, "new-test-key")):
@@ -92,18 +96,25 @@ async def test_cohort_prices_and_api_preserve_legacy_snapshots(client, db_sessio
         assert Decimal(response.json()[0]["price_rub"]) == Decimal(amount)
     assert (await client.get("/api/v1/catalog/pricing/me")).status_code == 401
     assert (await db_session.get(PartnerPriceSnapshot, (legacy.id, price.id))).price_rub == Decimal("2.00")
-    assert (await db_session.get(PartnerPriceSnapshot, (new.id, price.id))).price_rub == Decimal("2.00")
+    assert (await db_session.get(PartnerPriceSnapshot, (new.id, price.id))).price_rub == Decimal("2.86")
     new_rates = await effective_partner_prices(db_session, partner_id=new.id, model_id=model.id, fx=Decimal("120"))
-    assert new_rates[0].price_rub == Decimal("3.43")
+    assert new_rates[0].price_rub == Decimal("2.86")
+    monkeypatch.setattr(get_settings(), "rub_per_usdt", Decimal("120"))
+    assert Decimal((await client.get("/api/v1/catalog/pricing")).json()[0]["price_rub"]) == Decimal("2.86")
+    assert standard_partner_rate(model.slug, price, Decimal("140")) == Decimal("2.86")
 
 
 def test_native_quote_uses_margin_floor_on_input_and_cached_output():
     rates = [
         SimpleNamespace(mode=mode, resolution="default", billing_unit="million_tokens",
-                        price_rub=Decimal("1"), provider_cost_usdt=cost, minimum_gross_margin=Decimal(".30"))
+                        price_rub=minimum_partner_price(Decimal("1"), cost, Decimal("100"), Decimal(".30")),
+                        provider_cost_usdt=cost, minimum_gross_margin=Decimal(".30"))
         for mode, cost in (("input_tokens", Decimal("1")), ("cached_input_tokens", Decimal(".1")),
                            ("cache_write_tokens", Decimal("1.25")), ("output_tokens", Decimal("5")))
     ]
     accepted, _, _ = quote("responses", {"model": "gpt-6.2-sol", "input": "Hi"}, rates, fx=Decimal("100"))
     for mode, rate in accepted.items():
         assert Decimal(rate["retail"]) >= Decimal(rate["cost"]) * 100 / Decimal(".70")
+
+    later, _, _ = quote("responses", {"model": "gpt-6.2-sol", "input": "Hi"}, rates, fx=Decimal("120"))
+    assert later == accepted

@@ -13,7 +13,6 @@ from fastapi.responses import HTMLResponse
 
 from app.accounts.models import ApiKey, Partner
 from app.billing.models import LedgerEntry
-from app.catalog.pricing import EffectivePartnerPrice
 from app.catalog.video_edit_pricing import EDIT_MODE, EDIT_MODEL, edit_markup, retail_rate
 from app.generations.models import Generation
 from app.infrastructure.config import get_settings
@@ -436,7 +435,7 @@ def logs_view(
 
 async def catalog_tariffs(db, tariff_rows: list, *, minimum_margin: Decimal = Decimal(0)) -> list[dict]:
     """Only public retail display values; shared with classic HTML rendering."""
-    needs_live_fx = bool(minimum_margin) or any(
+    needs_live_fx = not minimum_margin and any(
         model.slug == EDIT_MODEL and rate.mode == EDIT_MODE
         and snapshot is None and edit_markup(model.slug) is not None
         for model, rate, snapshot in tariff_rows
@@ -462,15 +461,7 @@ async def catalog_tariffs(db, tariff_rows: list, *, minimum_margin: Decimal = De
     }
     for model, rate, snapshot in tariff_rows:
         if minimum_margin:
-            if snapshot is None or fx <= 0:
-                price = "По запросу"
-            else:
-                effective = EffectivePartnerPrice(
-                    id=rate.id, model_id=rate.model_id, mode=rate.mode, resolution=rate.resolution,
-                    price_rub=snapshot.price_rub, provider_cost_usdt=rate.provider_cost_usdt,
-                    billing_unit=rate.billing_unit, minimum_gross_margin=minimum_margin,
-                )
-                price = _rub(retail_rate(model.slug, effective, fx))
+            price = _rub(snapshot.price_rub) if snapshot is not None else "По запросу"
         elif snapshot is not None:
             price = _rub(snapshot.price_rub)
         elif model.slug == EDIT_MODEL and rate.mode == EDIT_MODE and edit_markup(model.slug) is not None and fx <= 0:

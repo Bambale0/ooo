@@ -9,7 +9,6 @@ from typing import Protocol
 
 from fastapi import HTTPException
 
-from app.catalog.margin_policy import minimum_partner_price
 from app.contracts.registry import MODELS
 from app.infrastructure.config import get_settings
 
@@ -75,24 +74,24 @@ def video_pricing_mode(body: dict) -> str:
     return "default"
 
 
-def retail_rate(
-    model: str, price: Price, fx: Decimal, *,
-    minimum_margin: Decimal | None = None, procurement_cost: Decimal | None = None,
-) -> Decimal:
-    margin = getattr(price, "minimum_gross_margin", Decimal(0)) if minimum_margin is None else minimum_margin
+def retail_rate(model: str, price: Price, fx: Decimal) -> Decimal:
+    # Newly registered accounts use a fixed, published RUB snapshot even for edit.
+    if getattr(price, "minimum_gross_margin", Decimal(0)):
+        return price.price_rub
     markup = edit_markup(model)
-    base = price.price_rub
-    if markup is not None and price.mode == EDIT_MODE and price.billing_unit == "second":
-        cost = price.provider_cost_usdt
-        if not all(value.is_finite() for value in (cost, fx, markup)) or cost <= 0 or fx <= 0 or markup < 0:
-            raise HTTPException(503, "provider_temporarily_unavailable")
-        base = cost * fx + markup
-        if margin:
-            base = max(base, price.price_rub)
-    cost = price.provider_cost_usdt if procurement_cost is None else procurement_cost
-    return minimum_partner_price(base, cost, fx, margin)
+    if markup is None or price.mode != EDIT_MODE or price.billing_unit != "second":
+        return price.price_rub
+    cost = price.provider_cost_usdt
+    if not all(value.is_finite() for value in (cost, fx, markup)) or cost <= 0 or fx <= 0 or markup < 0:
+        raise HTTPException(503, "provider_temporarily_unavailable")
+    return cost * fx + markup
+
+
+def published_new_partner_rate(price: Price) -> Decimal:
+    """Published RUB tariff; changes only on explicit publication, never an FX read."""
+    published = getattr(price, "new_partner_price_rub", None)
+    return price.price_rub if published is None else published
 
 
 def standard_partner_rate(model: str, price: Price, fx: Decimal) -> Decimal:
-    """Advertised tariff for new registrations; not the historical partner price."""
-    return retail_rate(model, price, fx, minimum_margin=get_settings().new_partner_min_gross_margin)
+    return published_new_partner_rate(price)

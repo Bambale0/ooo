@@ -30,6 +30,7 @@ from app.catalog.schemas import (
 )
 from app.catalog.video_edit_pricing import EDIT_MODE, EDIT_MODEL, edit_markup, retail_rate, standard_partner_rate
 from app.contracts.registry import MODELS
+from app.infrastructure.config import get_settings
 
 router = APIRouter()
 
@@ -338,6 +339,10 @@ async def upsert_price(payload: PartnerPriceUpsert, db: DbSession) -> None:
             mode=payload.mode,
             resolution=payload.resolution,
             price_rub=payload.price_rub,
+            new_partner_price_rub=minimum_partner_price(
+                payload.price_rub, payload.provider_cost_usdt, rub_per_usdt,
+                get_settings().new_partner_min_gross_margin,
+            ),
             provider_cost_usdt=payload.provider_cost_usdt,
             billing_unit=payload.billing_unit,
         )
@@ -361,7 +366,12 @@ async def upsert_price(payload: PartnerPriceUpsert, db: DbSession) -> None:
     else:
         old_price_rub = price.price_rub
         old_provider_cost_usdt = price.provider_cost_usdt
-        await publish_global_partner_price(db, price, payload.price_rub)
+        if old_price_rub != payload.price_rub:
+            price.new_partner_price_rub = minimum_partner_price(
+                payload.price_rub, payload.provider_cost_usdt, rub_per_usdt,
+                get_settings().new_partner_min_gross_margin,
+            )
+            await publish_global_partner_price(db, price, payload.price_rub)
         price.provider_cost_usdt = payload.provider_cost_usdt
         price.billing_unit = payload.billing_unit
         db.add(

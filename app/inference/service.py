@@ -476,7 +476,7 @@ def quote(protocol, body, prices, *, fx=None, trial=False, video_seconds=None, r
         if price is None:
             raise HTTPException(503, "provider_temporarily_unavailable")
         procurement = price.provider_cost_usdt if cost_override is None else cost_override
-        retail = retail_rate(body["model"], price, fx, procurement_cost=procurement)
+        retail = retail_rate(body["model"], price, fx)
         # Check every rate individually; expensive cached/written tokens cannot
         # silently be sold below procurement just because the whole quote is positive.
         free_rate = supports_free_rate(body["model"], mode, resolution, unit)

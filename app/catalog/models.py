@@ -51,6 +51,7 @@ class PartnerPrice(Base):
     mode: Mapped[str] = mapped_column(String(80), nullable=False, default="default")
     resolution: Mapped[str] = mapped_column(String(80), nullable=False, default="default")
     price_rub: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    new_partner_price_rub: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
     provider_cost_usdt: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False, default=Decimal("0"))
     billing_unit: Mapped[str] = mapped_column(String(32), nullable=False, default="generation")
     created_at: Mapped[object] = utc_created_at()
