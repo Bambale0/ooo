@@ -132,7 +132,7 @@ function Header({ data, section }: { data: IntegrationData | WorkspaceData; sect
         <div className="sm:text-right"><p className="mb-1 font-mono text-[10px] uppercase tracking-widest text-cult-muted">Баланс / RUB</p>
           <p data-testid="balance" className="font-serif text-3xl leading-none tabular-nums">{data.balanceDisplay}</p></div>
         <MagneticButton className="rounded-full bg-acid px-6 py-3 text-sm font-bold text-cult-black"
-          onClick={() => window.location.assign(cabinet("credits"))}>
+          onClick={() => window.location.assign(workspaceHref("credits"))}>
           Пополнить <ArrowUpRight size={17} aria-hidden="true" />
         </MagneticButton>
       </div>
@@ -321,7 +321,7 @@ export default function DashboardPage() {
     const section = search.get("section") || "integration";
     const isWorkspace = WORKSPACE_SECTIONS.has(section);
     const params = new URLSearchParams();
-    for (const key of isWorkspace ? ["section", "days", "page", "status", "model", "generation", "type", "q"] : ["model"]) {
+    for (const key of isWorkspace ? ["section", "days", "page", "status", "model", "generation", "type", "q", "notice"] : ["model"]) {
       const value = search.get(key);
       if (value) params.set(key, value);
     }

@@ -211,6 +211,23 @@ async def _catalog_rows(request: Request, db: DbSession, partner: Partner) -> tu
     return tariff_rows, search
 
 
+def _workspace_invoice(invoice: PaymentInvoice) -> dict:
+    from app.payments.methods import LABELS, checkout_label, invoice_method
+
+    try:
+        checkout = checkout_label(invoice)
+    except ValueError:
+        # Never substitute RUB for an invalid persisted USD checkout amount.
+        checkout = None
+    return {
+        "id": invoice.id, "createdAt": invoice.created_at.isoformat(),
+        "method": LABELS.get(invoice_method(invoice), invoice.provider),
+        "amount": _workspace_money(invoice.requested_rub), "checkout": checkout,
+        "status": invoice.status, "url": _checkout_redirect_url(invoice) if checkout is not None else None,
+        "canCancel": invoice.status == "active" and invoice.provider == "crypto_pay",
+    }
+
+
 @router.get("/cabinet/workspace-data", include_in_schema=False)
 async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
     """A read-only, session-bound projection; no provider credentials or internal costs."""
@@ -248,6 +265,66 @@ async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
                 "availableBalance": _money(partner.available_balance_rub), "activeKeys": active,
                 "recent": [_workspace_generation(gen) for gen in recent],
                 "keys": [{"name": key.name, "prefix": key.key_prefix, "active": key.is_active} for key in keys],
+            })
+    elif section in {"keys", "settings", "credits", "invoices"}:
+        from app.dashboard.web import _csrf_for_session
+
+        data["csrf"] = _csrf_for_session(session_id, get_settings().telegram_bot_token or "")
+        data["notice"] = request.query_params.get("notice", "")[:40]
+        if section == "keys":
+            keys = (await db.execute(
+                select(ApiKey).where(ApiKey.partner_id == partner.id)
+                .order_by(ApiKey.created_at.desc()).limit(200)
+            )).scalars().all()
+            data["keys"] = [{
+                "id": key.id, "name": key.name, "prefix": key.key_prefix,
+                "active": key.is_active, "createdAt": key.created_at.isoformat(),
+                "webhookUrl": key.webhook_url or "",
+            } for key in keys]
+        elif section == "settings":
+            from app.accounts.models import PartnerIdentity
+            from app.dashboard.yandex import configuration_errors, configured
+
+            linked = (await db.execute(select(PartnerIdentity.id).where(
+                PartnerIdentity.partner_id == partner.id, PartnerIdentity.provider == "yandex",
+            ))).scalar_one_or_none() is not None if configured() else False
+            data.update({
+                "company": partner.company_name, "project": partner.project_name,
+                "partnerId": partner.id, "telegramId": partner.telegram_id,
+                "paymentEmail": partner.payment_email or "", "yandexLinked": linked,
+                "yandexAvailable": bool(configured() and not configuration_errors()),
+            })
+        elif section == "credits":
+            from app.payments.methods import LABELS, available_methods
+
+            methods = available_methods()
+            default = get_settings().payment_provider
+            latest = (await db.execute(
+                select(PaymentInvoice).where(PaymentInvoice.partner_id == partner.id)
+                .order_by(PaymentInvoice.created_at.desc(), PaymentInvoice.id.desc()).limit(5)
+            )).scalars().all()
+            data.update({
+                "creditLimit": _money(partner.credit_limit_rub),
+                "availableBalance": _money(partner.available_balance_rub),
+                "paymentEmail": partner.payment_email or "",
+                "methods": [{"id": method, "label": LABELS[method]} for method in methods],
+                "defaultMethod": default if default in methods else next(iter(methods), ""),
+                "idempotencyKey": secrets.token_urlsafe(24),
+                "rows": [_workspace_invoice(invoice) for invoice in latest],
+            })
+        else:
+            status = request.query_params.get("status", "")
+            query = select(PaymentInvoice).where(PaymentInvoice.partner_id == partner.id)
+            if status in {"creating", "active", "paid", "credited", "expired", "refunded", "cancelled"}:
+                query = query.where(PaymentInvoice.status == status)
+            else:
+                status = ""
+            invoices, total = await _page_items(
+                db, query.order_by(PaymentInvoice.created_at.desc(), PaymentInvoice.id.desc()), page,
+            )
+            data.update({
+                "status": status, "total": total, "page": page, "pageSize": _PAGE_SIZE,
+                "rows": [_workspace_invoice(invoice) for invoice in invoices],
             })
     elif section == "models":
         from app.dashboard.portal_ui import catalog_tariffs
@@ -318,7 +395,7 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
 
         params = {"section": section}
         params.update({key: request.query_params[key][:80]
-                       for key in ("days", "page", "status", "model", "generation", "type", "q")
+                       for key in ("days", "page", "status", "model", "generation", "type", "q", "notice")
                        if key in request.query_params})
         return RedirectResponse("/cabinet-ui/?" + urlencode(params), status_code=303, headers=_HEADERS)
     csrf = _csrf_for_session(session_id, get_settings().telegram_bot_token or "")
@@ -492,6 +569,8 @@ async def portal_action(
         except ValidationError as exc:
             raise HTTPException(422, "invalid_api_key_name") from exc
         result = await create_new_api_key(payload, db, partner)
+        if request.headers.get("accept") == "application/json":
+            return JSONResponse({"apiKey": result.api_key}, headers={**_HEADERS, "Vary": "Cookie, Accept"})
         return secret_page(partner, csrf, result.api_key)
     if action == "revoke_key":
         from app.dashboard.router import deactivate_api_key

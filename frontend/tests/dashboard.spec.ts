@@ -125,3 +125,50 @@ test("native React tariff catalog keeps search, retail prices and mobile navigat
   await page.setViewportSize({width:390,height:844});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+
+test("React account and billing use native secure forms and one-time key response", async ({ page }) => {
+  const csrf = "test-csrf";
+  const invoice = {id:"invoice-id",createdAt:"2026-12-01T10:00:00Z",method:"PayPal",amount:"1000.00",checkout:"$12.50 USD",status:"active",url:"https://app.lava.top/checkout",canCancel:false};
+  const common = {docsUrl:"/docs",balanceDisplay:"420.75 ₽",csrf,notice:""};
+  await page.route("**/cabinet/workspace-data*", route => {
+    const section = new URL(route.request().url()).searchParams.get("section");
+    const shared = {...common,section};
+    if(section==="keys")return route.fulfill({json:{...shared,keys:[{id:"own-key",name:"Backend",prefix:"nrn_demo",active:true,createdAt:invoice.createdAt,webhookUrl:""}]}});
+    if(section==="settings")return route.fulfill({json:{...shared,company:"Example",project:"API",partnerId:"partner",telegramId:"123",paymentEmail:"owner@example.org",yandexLinked:false,yandexAvailable:true}});
+    if(section==="credits")return route.fulfill({json:{...shared,creditLimit:"0 ₽",availableBalance:"420.75 ₽",paymentEmail:"owner@example.org",methods:[{id:"lava_paypal",label:"PayPal (USD)"},{id:"lava_card",label:"Карты РФ"}],defaultMethod:"lava_card",idempotencyKey:"test-idempotency",rows:[invoice]}});
+    return route.fulfill({json:{...shared,total:1,page:1,pageSize:25,status:"",rows:[invoice]}});
+  });
+  await page.route("**/cabinet/action", async route=>{
+    const params=new URLSearchParams(route.request().postData()||"");
+    expect(params.get("csrf")).toBe(csrf);
+    if(params.get("action")==="create_key"){
+      expect(params.get("name")).toBe("New backend");
+      expect(route.request().headers()["accept"]).toBe("application/json");
+      return route.fulfill({json:{apiKey:"nrn_one_time_test"}});
+    }
+    expect(params.get("action")).toBe("create_invoice");
+    expect(params.get("payment_method")).toBe("lava_paypal");
+    expect(params.get("requested_rub")).toBe("1000");
+    expect(params.get("idempotency_key")).toBe("test-idempotency");
+    return route.fulfill({status:303,headers:{location:"/cabinet-ui/?section=invoices"}});
+  });
+  await page.goto("/cabinet-ui/?section=keys");
+  await page.getByLabel("Название ключа").fill("New backend");
+  await page.getByRole("button",{name:"Создать ключ",exact:true}).click();
+  await expect(page.getByTestId("new-api-key")).toHaveText("nrn_one_time_test");
+  await page.getByRole("button",{name:"Готово",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"API-ключи",exact:true})).toBeVisible();
+  await expect(page.getByTestId("new-api-key")).toHaveCount(0);
+  await page.goto("/cabinet-ui/?section=settings");
+  await expect(page.getByLabel("Email для чеков")).toHaveValue("owner@example.org");
+  await expect(page.getByRole("button",{name:"Подключить Яндекс ID"})).toBeVisible();
+  await page.goto("/cabinet-ui/?section=credits");
+  await page.getByLabel("Способ оплаты").selectOption("lava_paypal");
+  await expect(page.getByText("К оплате: $12.50 USD")).toBeVisible();
+  await page.getByRole("button",{name:"Создать счёт",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Счета",exact:true})).toBeVisible();
+  await expect(page.getByRole("link",{name:"Оплатить"})).toHaveAttribute("href",invoice.url);
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
