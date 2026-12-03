@@ -321,7 +321,7 @@ export default function DashboardPage() {
     const section = search.get("section") || "integration";
     const isWorkspace = WORKSPACE_SECTIONS.has(section);
     const params = new URLSearchParams();
-    for (const key of isWorkspace ? ["section", "days", "page", "status", "model", "generation", "type"] : ["model"]) {
+    for (const key of isWorkspace ? ["section", "days", "page", "status", "model", "generation", "type", "q"] : ["model"]) {
       const value = search.get(key);
       if (value) params.set(key, value);
     }

@@ -5,7 +5,7 @@ import { ArrowDownToLine, ArrowUpRight, ChevronLeft, ChevronRight } from "lucide
 import { motion, useReducedMotion } from "framer-motion";
 import RevealText from "./RevealText";
 
-export type WorkspaceSection = "overview" | "activity" | "logs" | "ledger";
+export type WorkspaceSection = "overview" | "activity" | "logs" | "ledger" | "models";
 type Generation = { id: string; model: string; status: string; amount: string | null; createdAt: string };
 type Usage = { days: number; requests: number; completed: number; failed: number; spent: string;
   daily: { date: string; requests: number; spent: string }[];
@@ -14,16 +14,18 @@ type KeySummary = { name: string; prefix: string; active: boolean };
 type Detail = Generation & { mode: string; resolution: string | null; duration: number | null;
   prompt: string; finalizedAt: string | null };
 type Ledger = { id: string; createdAt: string; type: string; amount: string; balance: string };
+type TariffModel = { id: string; name: string; category: string; tariffs: { label: string; price: string; unit: string }[] };
 type Shared = { docsUrl: string; balanceDisplay: string };
 type Paged = { total: number; page: number; pageSize: number };
 export type WorkspaceData = Shared & (
   { section: "overview"; usage: Usage; availableBalance: string; activeKeys: number; recent: Generation[]; keys: KeySummary[] }
   | { section: "activity"; usage: Usage }
+  | { section: "models"; models: TariffModel[]; search: string }
   | (Paged & { section: "logs"; rows: Generation[]; detail: Detail | null; status: string; model: string })
   | (Paged & { section: "ledger"; rows: Ledger[]; operation: string })
 );
 
-export const WORKSPACE_SECTIONS = new Set<string>(["overview", "activity", "logs", "ledger"]);
+export const WORKSPACE_SECTIONS = new Set<string>(["overview", "activity", "logs", "ledger", "models"]);
 export function workspaceHref(section: WorkspaceSection, params: Record<string, string> = {}) {
   const query = new URLSearchParams({ section, ...params });
   return "/cabinet-ui/?" + query.toString();
@@ -154,6 +156,27 @@ export default function Workspace({ data }: { data: WorkspaceData }) {
     <div className="grid gap-5 xl:grid-cols-2"><Panel title="Объём запросов"><UsageChart usage={data.usage} metric="requests"/></Panel><Panel title="Расходы"><UsageChart usage={data.usage} metric="spent"/></Panel></div>
     <Panel title="Использование по моделям" action={<Link href="/cabinet/export/logs"><ArrowDownToLine size={15}/>CSV</Link>}>
       {data.usage.models.length ? <Table headers={["Модель","Запросов","Расход"]}>{data.usage.models.map(row=><tr key={row.model}><td className={cell}>{row.model}</td><td className={cell}>{number(row.requests)}</td><td className={cell}>{rub(row.spent)}</td></tr>)}</Table>:<Empty>Данных за этот период пока нет.</Empty>}</Panel></div>;
+  if (data.section === "models") return <div className="space-y-5">
+    <Heading title="Модели и тарифы" description="Модели, доступные вашему аккаунту. Все тарифы показаны в рублях."><Link href="/cabinet-ui/">Документация API <ArrowUpRight size={14}/></Link></Heading>
+    <Panel title="Каталог моделей" subtitle="Фактические списания отображаются в журнале запросов.">
+      <form method="get" action="/cabinet-ui/" className="mb-6 flex flex-wrap items-end gap-3"><input type="hidden" name="section" value="models"/>
+        <label className="min-w-0 flex-1 basis-44 text-xs text-cult-muted">Поиск по модели<input className={field+" mt-2"} name="q" type="search" defaultValue={data.search} maxLength={80} placeholder="Найти модель…"/></label>
+        <button className={button} type="submit">Найти</button><Link href={workspaceHref("models")}>Сбросить</Link>
+      </form>
+      {data.models.length ? <div className="grid gap-3 xl:grid-cols-2">{data.models.map(model =>
+        <article key={model.id} className="min-w-0 rounded-xl border border-cult-border p-4 sm:p-5">
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-2"><div className="min-w-0">
+            <h3 className="break-words text-lg font-medium">{model.name}</h3>
+            <p className="mt-1 break-all font-mono text-xs text-cult-muted">{model.id}</p></div>
+            <span className="rounded-full border border-cult-border px-3 py-1 text-xs text-cult-muted">{model.category}</span>
+          </div>
+          <ul className="divide-y divide-cult-border">{model.tariffs.map((tariff,index)=>
+            <li key={index} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3 text-sm">
+              <span className="min-w-0 break-words text-cult-muted">{tariff.label}</span>
+              <span className="min-w-0 break-words"><strong className="font-medium tabular-nums text-acid">{tariff.price}</strong> <span className="text-xs text-cult-muted">{tariff.unit}</span></span>
+            </li>)}</ul>
+        </article>)}</div> : <Empty>Доступных моделей по запросу не найдено.</Empty>}
+    </Panel></div>;
   if (data.section === "logs") return <div className="space-y-5">
     <Heading title="Журнал запросов" description="История генераций, статусы задач и фактические списания."><Link href="/cabinet/export/logs"><ArrowDownToLine size={15}/>Экспорт CSV</Link></Heading>
     {data.detail && <Panel title={"Запрос "+data.detail.id.slice(0,8)+"…"} subtitle={data.detail.model+" · "+data.detail.mode} action={<Link href={workspaceHref("logs")}>Закрыть</Link>}>

@@ -268,6 +268,19 @@ async def test_catalog_shows_production_but_never_draft(portal_browser, db_sessi
     assert "Public Example Model" in response.text
     assert "12.50" in response.text
     assert "Draft Supplier Secret" not in response.text
+    projection = await portal_browser.get(
+        "/cabinet/workspace-data", params={"section": "models", "q": "public-portal-model"},
+    )
+    assert projection.status_code == 200
+    assert projection.headers["cache-control"].startswith("private, no-store")
+    assert projection.json()["models"] == [{
+        "id": "public-portal-model", "name": "Public Example Model", "category": "Изображение",
+        "tariffs": [{"label": "Базовый тариф", "price": "12.50 ₽", "unit": "за результат"}],
+    }]
+    hidden = await portal_browser.get(
+        "/cabinet/workspace-data", params={"section": "models", "q": "private-incomplete-draft"},
+    )
+    assert hidden.status_code == 200 and hidden.json()["models"] == []
 
 
 async def test_payment_email_update_and_invalid_amount_do_not_create_invoice(
@@ -571,7 +584,7 @@ async def test_packaged_react_shell_preserves_auth_and_classic_fallback(
     entry = await portal_browser.get("/cabinet?section=integration", follow_redirects=False)
     assert entry.status_code == 303
     assert entry.headers["location"] == "/cabinet-ui/"
-    for section in ("overview", "activity", "logs", "ledger"):
+    for section in ("overview", "activity", "logs", "ledger", "models"):
         entry = await portal_browser.get("/cabinet", params={"section": section}, follow_redirects=False)
         assert entry.status_code == 303
         assert entry.headers["location"] == f"/cabinet-ui/?section={section}"
@@ -579,6 +592,8 @@ async def test_packaged_react_shell_preserves_auth_and_classic_fallback(
         assert fallback.status_code == 200 and "React shell" not in fallback.text
     filtered = await portal_browser.get("/cabinet?section=activity&days=7", follow_redirects=False)
     assert filtered.headers["location"] == "/cabinet-ui/?section=activity&days=7"
+    filtered_catalog = await portal_browser.get("/cabinet?section=models&q=example", follow_redirects=False)
+    assert filtered_catalog.headers["location"] == "/cabinet-ui/?section=models&q=example"
     shell = await portal_browser.get("/cabinet-ui/")
     assert shell.status_code == 200 and "React shell" in shell.text
     assert raw_secret not in shell.text
