@@ -3,6 +3,218 @@
   "revision": "5ce662ba88c3d07f",
   "checked_at": "2026-09-23",
   "models": {
+    "gpt-image-2.5-flare-azure": {
+      "category": "image",
+      "endpoint": "/v1/images/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 3.25,
+        "cached_input_per_million": 0.8125,
+        "image_input_per_million": 5.2,
+        "image_output_per_million": 19.5
+      },
+      "allowed_protocols": [
+        "images/generations"
+      ],
+      "token_image": true,
+      "image": {
+        "frame": "size",
+        "resolutions": [
+          "1k"
+        ],
+        "sizes": [
+          {
+            "aspect_ratio": "1:1",
+            "pixels": {
+              "1k": "1024x1024"
+            }
+          }
+        ],
+        "quality": [
+          "low"
+        ],
+        "default_quality": "low",
+        "max_outputs": 1,
+        "max_references": 0,
+        "response_formats": [
+          "b64_json"
+        ],
+        "max_size_edge": 1024,
+        "request_fields": [
+          "model",
+          "prompt",
+          "size",
+          "quality",
+          "n",
+          "response_format"
+        ]
+      },
+      "publication_blocker": "provider_generation_smoke_failed",
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/gpt-image-2.5-flare-azure",
+      "source_revision": "e227250750c791d1"
+    },
+    "gpt-image-2.5-sunburst-azure": {
+      "category": "image",
+      "endpoint": "/v1/images/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 3.25,
+        "cached_input_per_million": 0.8125,
+        "image_input_per_million": 5.2,
+        "image_output_per_million": 19.5
+      },
+      "allowed_protocols": [
+        "images/generations"
+      ],
+      "token_image": true,
+      "image": {
+        "frame": "size",
+        "resolutions": [
+          "1k"
+        ],
+        "sizes": [
+          {
+            "aspect_ratio": "1:1",
+            "pixels": {
+              "1k": "1024x1024"
+            }
+          }
+        ],
+        "quality": [
+          "low"
+        ],
+        "default_quality": "low",
+        "max_outputs": 1,
+        "max_references": 0,
+        "response_formats": [
+          "b64_json"
+        ],
+        "max_size_edge": 1024,
+        "request_fields": [
+          "model",
+          "prompt",
+          "size",
+          "quality",
+          "n",
+          "response_format"
+        ]
+      },
+      "publication_blocker": "provider_generation_smoke_failed",
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/gpt-image-2.5-sunburst-azure",
+      "source_revision": "e227250750c791d1"
+    },
+    "gpt-image-2.6-flare-token": {
+      "category": "image",
+      "endpoint": "/v1/images/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 3.5,
+        "cached_input_per_million": 0.875,
+        "image_input_per_million": 5.6,
+        "image_output_per_million": 21
+      },
+      "allowed_protocols": [
+        "images/generations"
+      ],
+      "token_image": true,
+      "image": {
+        "frame": "size",
+        "resolutions": [
+          "1k"
+        ],
+        "sizes": [
+          {
+            "aspect_ratio": "1:1",
+            "pixels": {
+              "1k": "1024x1024"
+            }
+          }
+        ],
+        "quality": [
+          "low"
+        ],
+        "default_quality": "low",
+        "max_outputs": 1,
+        "max_references": 0,
+        "response_formats": [
+          "b64_json"
+        ],
+        "max_size_edge": 1024,
+        "request_fields": [
+          "model",
+          "prompt",
+          "size",
+          "quality",
+          "n",
+          "response_format"
+        ]
+      },
+      "publication_blocker": "provider_generation_smoke_invalid_image",
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/gpt-image-2.6-flare-token",
+      "source_revision": "e227250750c791d1"
+    },
+    "gpt-image-2.6-sunburst-token": {
+      "category": "image",
+      "endpoint": "/v1/images/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 3.5,
+        "cached_input_per_million": 0.875,
+        "image_input_per_million": 5.6,
+        "image_output_per_million": 21
+      },
+      "allowed_protocols": [
+        "images/generations"
+      ],
+      "token_image": true,
+      "image": {
+        "frame": "size",
+        "resolutions": [
+          "1k"
+        ],
+        "sizes": [
+          {
+            "aspect_ratio": "1:1",
+            "pixels": {
+              "1k": "1024x1024"
+            }
+          }
+        ],
+        "quality": [
+          "low"
+        ],
+        "default_quality": "low",
+        "max_outputs": 1,
+        "max_references": 0,
+        "response_formats": [
+          "b64_json"
+        ],
+        "max_size_edge": 1024,
+        "request_fields": [
+          "model",
+          "prompt",
+          "size",
+          "quality",
+          "n",
+          "response_format"
+        ]
+      },
+      "publication_blocker": "provider_cache_hit_accounting_unverified",
+      "checked_at": "2026-12-03",
+      "source": "https://argolink.io/en/models/gpt-image-2.6-sunburst-token",
+      "source_revision": "e227250750c791d1"
+    },
     "claude-fable-5-2": {
       "category": "chat",
       "endpoint": "/v1/messages",

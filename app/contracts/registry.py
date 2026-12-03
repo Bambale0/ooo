@@ -132,6 +132,11 @@ def validate_request(protocol: str, original: dict[str, Any], *, multipart: bool
     if not isinstance(body.get("prompt", ""), str):
         raise ValueError("invalid_prompt")
     if protocol in IMAGE_PROTOCOLS:
+        if MODELS[model].get("token_image"):
+            from app.contracts.token_image import validate_token_image
+
+            validate_token_image(body, multipart=multipart)
+            return body
         profile = MODELS[model].get("image")
         integer(body.get("n", 1), "n", 1, image_output_limit(model))
         if not body.get("prompt", "").strip():

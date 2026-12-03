@@ -18,7 +18,7 @@ def playground_controls(model):
     category = entry["category"]
     if category == "chat":
         return {"max_tokens": TEXT_OUTPUT_LIMITS.get(model, 10_000_000)}
-    tiers = [tier["label"] for tier in entry["procurement"]["tiers"]]
+    tiers = [tier["label"] for tier in entry["procurement"].get("tiers", [])]
     if category == "image":
         profile = entry.get("image", {})
         controls = {

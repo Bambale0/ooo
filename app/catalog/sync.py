@@ -67,6 +67,12 @@ async def check_catalog_drift():
 
 def variants(entry):
     price = entry["procurement"]
+    if entry.get("token_image"):
+        from app.contracts.token_image import TOKEN_IMAGE_PRICE_FIELDS
+
+        for mode, source in TOKEN_IMAGE_PRICE_FIELDS.items():
+            yield mode, "default", "million_tokens", Decimal(str(price[source]))
+        return
     if entry["category"] == "chat":
         for mode, source in [
             ("input_tokens", "input_per_million"),

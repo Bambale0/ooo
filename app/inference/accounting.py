@@ -142,7 +142,12 @@ async def settle_actual(
     # confirmed procurement amount with a second estimate from accepted rates.
     if provider_cost is None and generation.actual_provider_cost_usdt is not None:
         provider_cost = generation.actual_provider_cost_usdt
-    divisor = MILLION if snapshot.get("protocol") in {"responses", "chat/completions", "messages"} else Decimal(1)
+    divisor = (
+        MILLION
+        if snapshot.get("token_image_billing") is True
+        or snapshot.get("protocol") in {"responses", "chat/completions", "messages"}
+        else Decimal(1)
+    )
     charge, cost = charges(
         snapshot["rates"], units, divisor=divisor, long_context=snapshot.get("long_context"),
         round_charge_up=snapshot.get("round_partner_charge_up", False),
