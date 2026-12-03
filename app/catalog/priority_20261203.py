@@ -81,6 +81,8 @@ def review_blockers():
     result = {}
     for slug, entry in SNAPSHOT["models"].items():
         notes = ["provider_contract_and_paid_smoke_required"]
+        if entry.get("publication_blocker"):
+            notes.append(entry["publication_blocker"])
         if entry["category"] == "chat" and "cache_write_per_million" not in entry["procurement"]:
             notes.append("cache_write_rate_not_advertised")
         if (

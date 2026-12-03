@@ -406,6 +406,8 @@ async def list_pricing(db: DbSession) -> list[PricingRead]:
 
 
 async def ensure_model_can_be_enabled(db: DbSession, model: Model | ModelCreate) -> None:
+    if MODELS.get(model.slug, {}).get("publication_blocker"):
+        raise HTTPException(409, "provider_accounting_review_required")
     if not model.has_provider_integration:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="provider_integration_gate_missing")
     if not model.has_public_docs:

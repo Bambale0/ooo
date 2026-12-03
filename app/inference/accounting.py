@@ -90,7 +90,8 @@ def charges(
             raise ValueError("unpriced_usage_dimension")
         multiplier = Decimal(1)
         if is_long:
-            multiplier = Decimal(str(long_context["output_multiplier" if key == "output_tokens" else "input_multiplier"]))
+            factor = "output_multiplier" if key == "output_tokens" else "input_multiplier"
+            multiplier = Decimal(str(long_context[factor]))
         quantity = Decimal(count) * multiplier / divisor
         retail += Decimal(rates[key]["retail"]) * quantity
         cost += Decimal(rates[key]["cost"]) * quantity

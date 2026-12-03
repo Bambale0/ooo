@@ -171,7 +171,8 @@
       "explicit_token_rates": true,
       "allowed_protocols": [
         "chat/completions"
-      ]
+      ],
+      "publication_blocker": "provider_cache_hit_accounting_unverified"
     },
     "gemini-4-carbon": {
       "name": "Gemini 4 Carbon",
@@ -188,7 +189,8 @@
       "explicit_token_rates": true,
       "allowed_protocols": [
         "chat/completions"
-      ]
+      ],
+      "publication_blocker": "provider_omits_billable_cached_tokens"
     },
     "gemini-4-hydrogen": {
       "name": "Gemini 4 Hydrogen",
@@ -205,7 +207,8 @@
       "explicit_token_rates": true,
       "allowed_protocols": [
         "chat/completions"
-      ]
+      ],
+      "publication_blocker": "provider_cache_hit_accounting_unverified"
     },
     "gemini-4-neon": {
       "name": "Gemini 4 Neon",
@@ -222,7 +225,8 @@
       "explicit_token_rates": true,
       "allowed_protocols": [
         "chat/completions"
-      ]
+      ],
+      "publication_blocker": "provider_omits_billable_cached_tokens"
     },
     "minimax-h3": {
       "name": "MiniMax H3",
