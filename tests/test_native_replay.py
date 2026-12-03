@@ -93,7 +93,7 @@ async def test_off_contract_but_verified_image_reaches_partner_and_idempotent_re
         db_session, monkeypatch, provider, model=model, category="image",
         rates=[
             ("default", tier, "generation", Decimal("3.85"), Decimal(".03"))
-            for tier in ("1K", "2K")
+            for tier in (("1K", "2K", "4K") if model.startswith("gpt-image-2.6") else ("1K", "2K"))
         ],
     )
     body = {"model": model, "prompt": "Original", "n": 1, "response_format": "b64_json"}
