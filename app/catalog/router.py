@@ -119,6 +119,8 @@ async def enable_restricted_model(model_slug: str, db: DbSession) -> Model:
         or model.modality != {"chat": "llm", "image": "image", "video": "video"}[MODELS[model.slug]["category"]]
     ):
         raise HTTPException(status_code=409, detail="model_contract_not_supported")
+    if MODELS[model.slug].get("publication_blocker"):
+        raise HTTPException(409, "provider_accounting_review_required")
     from app.billing.fx import current_fx
 
     fx = (await current_fx(db))["rate"]
@@ -406,6 +408,8 @@ async def list_pricing(db: DbSession) -> list[PricingRead]:
 
 
 async def ensure_model_can_be_enabled(db: DbSession, model: Model | ModelCreate) -> None:
+    if MODELS.get(model.slug, {}).get("publication_blocker"):
+        raise HTTPException(409, "provider_accounting_review_required")
     if not model.has_provider_integration:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="provider_integration_gate_missing")
     if not model.has_public_docs:

@@ -49,6 +49,8 @@ def contract(model: str, protocol: str) -> dict[str, Any]:
     expected = "chat" if protocol in TEXT_PROTOCOLS else "image" if protocol in IMAGE_PROTOCOLS else "video"
     if protocol not in PROTOCOLS or entry["category"] != expected:
         raise ValueError("model_protocol_mismatch")
+    if entry.get("allowed_protocols") and protocol not in entry["allowed_protocols"]:
+        raise ValueError("model_protocol_mismatch")
     return entry
 
 

@@ -83,7 +83,7 @@ def test_seedance_20_nsfw_rejects_provider_rejected_480p_before_charge():
 def test_every_catalog_model_has_valid_native_request_and_decimal_procurement(model):
     entry = MODELS[model]
     if entry["category"] == "chat":
-        for protocol in TEXT_PROTOCOLS:
+        for protocol in entry.get("allowed_protocols", TEXT_PROTOCOLS):
             body = (
                 {"model": model, "max_tokens": 128, "input": "hello"}
                 if protocol == "responses"

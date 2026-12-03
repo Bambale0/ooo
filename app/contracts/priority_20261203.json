@@ -1,0 +1,380 @@
+{
+  "source": "https://argolink.io/api/catalog/v1/models?page_size=100",
+  "revision": "e227250750c791d1",
+  "checked_at": "2026-12-03",
+  "retail_markup_percent": 30,
+  "models": {
+    "gpt-6.2-sol": {
+      "name": "GPT-6.2 Sol",
+      "category": "chat",
+      "endpoint": "/v1/responses",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 0.5,
+        "output_per_million": 2.5,
+        "cached_input_per_million": 0.025,
+        "cache_write_per_million": 0.625
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "responses"
+      ],
+      "fast_multiplier": 2,
+      "long_context": {
+        "threshold": 272000,
+        "input_multiplier": 2,
+        "output_multiplier": 1.5
+      }
+    },
+    "gpt-6.2-astra": {
+      "name": "GPT-6.2 Astra",
+      "category": "chat",
+      "endpoint": "/v1/responses",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 2,
+        "output_per_million": 10,
+        "cached_input_per_million": 0.1,
+        "cache_write_per_million": 2.5
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "responses"
+      ],
+      "fast_multiplier": 2,
+      "long_context": {
+        "threshold": 272000,
+        "input_multiplier": 2,
+        "output_multiplier": 1.5
+      }
+    },
+    "gpt-image-2.6-sunburst": {
+      "name": "GPT Image 2.6 Sunburst",
+      "category": "image",
+      "endpoint": "/v1/images/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "image",
+        "unit": "generation",
+        "tiers": [
+          {
+            "label": "1K",
+            "price": 0.015
+          },
+          {
+            "label": "2K",
+            "price": 0.015
+          },
+          {
+            "label": "4K",
+            "price": 0.015
+          }
+        ]
+      }
+    },
+    "gpt-image-2.6-flare": {
+      "name": "GPT Image 2.6 Flare",
+      "category": "image",
+      "endpoint": "/v1/images/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "image",
+        "unit": "generation",
+        "tiers": [
+          {
+            "label": "1K",
+            "price": 0.015
+          },
+          {
+            "label": "2K",
+            "price": 0.015
+          },
+          {
+            "label": "4K",
+            "price": 0.015
+          }
+        ]
+      }
+    },
+    "claude-opus-5-5": {
+      "name": "Claude Opus 5.5",
+      "category": "chat",
+      "endpoint": "/v1/messages",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 1.4,
+        "output_per_million": 7,
+        "cached_input_per_million": 0.07,
+        "cache_write_per_million": 1.75
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "messages"
+      ],
+      "cache_write_1h_multiplier": 2
+    },
+    "claude-sonnet-5-5": {
+      "name": "Claude Sonnet 5.5",
+      "category": "chat",
+      "endpoint": "/v1/messages",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 0.7,
+        "output_per_million": 3.5,
+        "cached_input_per_million": 0.035,
+        "cache_write_per_million": 0.875
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "messages"
+      ],
+      "cache_write_1h_multiplier": 2
+    },
+    "kling-4.0-flash": {
+      "name": "Kling 4.0 Flash",
+      "category": "video",
+      "endpoint": "/v1/videos/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "video",
+        "unit": "second",
+        "generation_per_unit": 0.07536,
+        "tiers": [
+          {
+            "label": "720p",
+            "price": 0.07536
+          }
+        ],
+        "reference_video_multiplier": 0.666667
+      }
+    },
+    "gemini-4-argon": {
+      "name": "Gemini 4 Argon",
+      "category": "chat",
+      "endpoint": "/v1/chat/completions",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 1.2,
+        "output_per_million": 6,
+        "cached_input_per_million": 0.06
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "chat/completions"
+      ],
+      "publication_blocker": "provider_cache_hit_accounting_unverified"
+    },
+    "gemini-4-carbon": {
+      "name": "Gemini 4 Carbon",
+      "category": "chat",
+      "endpoint": "/v1/chat/completions",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 1.2,
+        "output_per_million": 6,
+        "cached_input_per_million": 0.06
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "chat/completions"
+      ],
+      "publication_blocker": "provider_omits_billable_cached_tokens"
+    },
+    "gemini-4-hydrogen": {
+      "name": "Gemini 4 Hydrogen",
+      "category": "chat",
+      "endpoint": "/v1/chat/completions",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 0.45,
+        "output_per_million": 2.25,
+        "cached_input_per_million": 0.0225
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "chat/completions"
+      ],
+      "publication_blocker": "provider_cache_hit_accounting_unverified"
+    },
+    "gemini-4-neon": {
+      "name": "Gemini 4 Neon",
+      "category": "chat",
+      "endpoint": "/v1/chat/completions",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 0.9,
+        "output_per_million": 4.5,
+        "cached_input_per_million": 0.045
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "chat/completions"
+      ],
+      "publication_blocker": "provider_omits_billable_cached_tokens"
+    },
+    "minimax-h3": {
+      "name": "MiniMax H3",
+      "category": "video",
+      "endpoint": "/v1/videos/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "video",
+        "unit": "second",
+        "generation_per_unit": 0.039,
+        "tiers": [
+          {
+            "label": "768p",
+            "price": 0.039
+          },
+          {
+            "label": "2k",
+            "price": 0.064
+          }
+        ]
+      }
+    },
+    "gemini-omni-1.2-flash": {
+      "name": "Gemini Omni 1.2 Flash",
+      "category": "video",
+      "endpoint": "/v1/videos/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "video",
+        "unit": "second",
+        "generation_per_unit": 0.0215,
+        "tiers": [
+          {
+            "label": "720p",
+            "price": 0.0215
+          },
+          {
+            "label": "1080p",
+            "price": 0.0215
+          },
+          {
+            "label": "4k",
+            "price": 0.05
+          }
+        ]
+      }
+    },
+    "seedance-2.0-fast": {
+      "name": "Seedance 2.0 Fast",
+      "category": "video",
+      "endpoint": "/v1/videos/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "video",
+        "unit": "second",
+        "generation_per_unit": 0.0478,
+        "tiers": [
+          {
+            "label": "480p",
+            "price": 0.0478
+          },
+          {
+            "label": "720p",
+            "price": 0.103
+          }
+        ],
+        "reference_video_multiplier": 0.589
+      }
+    },
+    "seedance-2.0-mini": {
+      "name": "Seedance 2.0 Mini",
+      "category": "video",
+      "endpoint": "/v1/videos/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "video",
+        "unit": "second",
+        "generation_per_unit": 0.0299,
+        "tiers": [
+          {
+            "label": "480p",
+            "price": 0.0299
+          },
+          {
+            "label": "720p",
+            "price": 0.0643
+          }
+        ],
+        "reference_video_multiplier": 0.6
+      }
+    },
+    "seedream-5.0-flash": {
+      "name": "Seedream 5.0 Flash",
+      "category": "image",
+      "endpoint": "/v1/images/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "image",
+        "unit": "generation",
+        "tiers": [
+          {
+            "label": "1K",
+            "price": 0.009
+          },
+          {
+            "label": "2K",
+            "price": 0.009
+          }
+        ]
+      }
+    },
+    "grok-4.7": {
+      "name": "Grok 4.7",
+      "category": "chat",
+      "endpoint": "/v1/responses",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "token",
+        "unit": "million_tokens",
+        "input_per_million": 0.6,
+        "output_per_million": 1.8,
+        "cached_input_per_million": 0.15
+      },
+      "explicit_token_rates": true,
+      "allowed_protocols": [
+        "responses"
+      ]
+    },
+    "grok-imagine-image-2.0": {
+      "name": "Grok Imagine Image 2.0",
+      "category": "image",
+      "endpoint": "/v1/images/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "image",
+        "unit": "generation",
+        "generation_per_unit": 0.015,
+        "tiers": [
+          {
+            "label": "1K",
+            "price": 0.015
+          },
+          {
+            "label": "2K",
+            "price": 0.015
+          }
+        ]
+      }
+    }
+  }
+}

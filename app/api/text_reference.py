@@ -5,10 +5,77 @@ import shlex
 from html import escape
 from typing import Any
 
-PUBLIC_TEXT_MODELS_REVIEWED = "2026-09-28"
+PUBLIC_TEXT_MODELS_REVIEWED = "2026-12-03"
 
 # Deliberately whitelisted public capabilities; absent fields mean unconfirmed.
 PUBLIC_TEXT_MODELS: dict[str, dict[str, Any]] = {
+    "gpt-6.2-sol": {
+        "context_tokens": 1050000,
+        "max_input_tokens": 922000,
+        "max_output_tokens": 128000,
+        "images": True,
+        "efforts": ["low","medium","high","xhigh","max"],
+    },
+    "gpt-6.2-astra": {
+        "context_tokens": 1050000,
+        "max_input_tokens": 922000,
+        "max_output_tokens": 128000,
+        "images": True,
+        "efforts": ["low","medium","high","xhigh","max"],
+    },
+    "claude-opus-5-5": {
+        "context_tokens": 1000000,
+        "max_output_tokens": 128000,
+        "images": True,
+        "efforts": ["low","medium","high","xhigh","max"],
+        "default_effort": "medium",
+        "thinking": "always",
+    },
+    "claude-sonnet-5-5": {
+        "context_tokens": 1000000,
+        "max_output_tokens": 128000,
+        "images": True,
+        "efforts": ["low","medium","high","xhigh","max"],
+        "default_effort": "high",
+        "thinking": "always",
+    },
+    "gemini-4-argon": {
+        "context_tokens": 1048576,
+        "max_output_tokens": 65536,
+        "images": True,
+        "efforts": ["low","medium","high"],
+        "default_effort": "medium",
+        "thinking": "always",
+    },
+    "gemini-4-carbon": {
+        "context_tokens": 1048576,
+        "max_output_tokens": 65536,
+        "images": True,
+        "efforts": ["low","medium","high"],
+        "thinking": "always",
+    },
+    "gemini-4-hydrogen": {
+        "context_tokens": 1048576,
+        "max_output_tokens": 65536,
+        "images": True,
+        "efforts": ["low","medium","high","xhigh"],
+        "thinking": "always",
+    },
+    "gemini-4-neon": {
+        "context_tokens": 1048576,
+        "max_output_tokens": 65536,
+        "images": True,
+        "efforts": ["low","medium","high","xhigh"],
+        "thinking": "always",
+    },
+    "grok-4.7": {
+        "context_tokens": 500000,
+        "images": True,
+        "efforts": ["low","medium","high","xhigh"],
+        "effort_aliases": {"max":"high"},
+        "default_effort": "high",
+        "thinking": "always",
+    },
     "gpt-6-astra": {
         "context_tokens": 1050000,
         "max_input_tokens": 922000,
