@@ -22,7 +22,7 @@ def live_entry(slug):
 
 def test_unreviewed_model_and_live_contract_drift_are_blocked():
     with pytest.raises(ReleaseBlocked, match="no_reviewed_smoke"):
-        checked_contract("gemini-4-neon", live_entry("gemini-4-neon"))
+        checked_contract("gemini-3.8-flash", live_entry("gemini-3.8-flash"))
     with pytest.raises(ReleaseBlocked, match="provider_contract_drift"):
         checked_contract(MODEL, {**live_entry(MODEL), "endpoint": "/v1/responses"})
     assert checked_contract(MODEL, live_entry(MODEL)) is MODELS[MODEL]

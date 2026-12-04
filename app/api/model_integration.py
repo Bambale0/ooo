@@ -17,7 +17,7 @@ from app.api.partner_reference import VIDEO_LIMITS
 from app.api.text_reference import EXAMPLES as TEXT_EXAMPLES
 from app.api.text_reference import PUBLIC_TEXT_MODELS
 from app.catalog.models import Model, PartnerModelGrant
-from app.contracts.registry import MODELS, image_reference_limit, validate_request
+from app.contracts.registry import GEMINI_PROTOCOL, MODELS, image_reference_limit, validate_request
 from app.infrastructure.urls import docs_url
 
 CATEGORY_LABELS = {"chat": "Текст", "image": "Изображения", "video": "Видео"}
@@ -141,12 +141,15 @@ def _details(slug, entry):
 
 
 def _examples(slug, entry):
-    endpoint = entry["endpoint"].removeprefix("/v1/")
+    endpoint = entry.get("public_endpoint", entry["endpoint"]).removeprefix("/v1/")
     if entry["category"] == "chat":
         prompt = "Explain a database transaction in two sentences."
         minimal = {"model": slug, "input": prompt} if endpoint == "responses" else {
             "model": slug, "messages": [{"role": "user", "content": prompt}],
         }
+        if endpoint == GEMINI_PROTOCOL:
+            minimal = {"model": slug, "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                       "generationConfig": {"maxOutputTokens": 512}}
         if endpoint == "messages":
             minimal["max_tokens"] = 512
         candidates = [(endpoint, minimal)]
@@ -181,7 +184,7 @@ def _examples(slug, entry):
 def model_document(slug: str, name: str, base_url: str) -> ModelDocument:
     entry = MODELS[slug]
     return ModelDocument(
-        slug, name, base_url.rstrip("/"), entry["category"], entry["endpoint"],
+        slug, name, base_url.rstrip("/"), entry["category"], entry.get("public_endpoint", entry["endpoint"]),
         _details(slug, entry), _examples(slug, entry),
     )
 
@@ -199,6 +202,10 @@ def _result_instructions(doc):
             "Ссылки временные. Не передавайте API-ключ на внешние адреса. "
             "Сохраните X-Request-Id для восстановления ответа."
         )
+    if doc.endpoint.endswith("/gemini/generateContent"):
+        return ("HTTP 200: обработайте candidates[].content.parts[] и usageMetadata. "
+                "Кешированные токены включены в promptTokenCount, thoughtsTokenCount оплачивается как выход. "
+                "Текущий маршрут — синхронный JSON без SSE.")
     if doc.endpoint.endswith("/responses"):
         return "HTTP 200: извлеките output_text из блоков output[].content[]. Проверьте status и usage."
     if doc.endpoint.endswith("/messages"):

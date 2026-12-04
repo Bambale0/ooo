@@ -12,7 +12,8 @@ from app.infrastructure.config import get_settings
 from app.infrastructure.retry import utc_now
 from app.providers.models import ProviderAttempt
 
-SYNC_PROTOCOLS = ("responses", "messages", "chat/completions", "images/generations", "images/edits")
+SYNC_PROTOCOLS = ("responses", "messages", "chat/completions", "gemini/generateContent",
+                  "images/generations", "images/edits")
 
 
 def aware(value):

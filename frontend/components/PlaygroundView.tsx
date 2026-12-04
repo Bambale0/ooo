@@ -60,7 +60,7 @@ function parameters(model:Model,protocol:string):Field[]{
   const c=model.controls, fields:Field[]=[];
   if(model.category==="chat"){
     const max=c.max_tokens??1024;
-    return [{id:protocol==="responses"?"max_output_tokens":"max_tokens",label:"Максимум токенов ответа",value:String(Math.min(1024,max)),bounds:{min:1,max}}];
+    return [{id:protocol==="responses"?"max_output_tokens":protocol==="gemini/generateContent"?"maxOutputTokens":"max_tokens",label:"Максимум токенов ответа",value:String(Math.min(1024,max)),bounds:{min:1,max}}];
   }
   if(c.resolutions?.length)fields.push({id:"resolution",label:"Разрешение",options:c.resolutions,value:c.default_resolution&&c.resolutions.includes(c.default_resolution)?c.default_resolution:c.resolutions[0]});
   if(c.duration)fields.push({id:"duration",label:"Длительность, сек.",value:String(Math.max(c.duration.min,Math.min(5,c.duration.max))),bounds:c.duration});
@@ -85,6 +85,11 @@ function payload(protocol:string,model:string,key:string,prompt:string,fields:Fi
     if(name==="images")body.images=entries.map(({url})=>({image_url:url}));
     else if(name==="start_image"||name==="end_image")body[name]={url:entries[0].url};
     else body[name]=entries.map(({url})=>({url}));
+  }
+  if(protocol==="gemini/generateContent"){
+    body.contents=[{role:"user",parts:[{text:prompt}]}];
+    body.generationConfig={maxOutputTokens:body.maxOutputTokens||1024};
+    delete body.prompt;delete body.maxOutputTokens;
   }
   body.model=model;
   if(textProtocols.includes(protocol))body.stream=false;

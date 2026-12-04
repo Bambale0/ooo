@@ -46,6 +46,7 @@ REVIEWED_SMOKES = frozenset({
     "deepseek-v4-pro", "deepseek-v4.1-flash",
     "gpt-image-2.5-flare", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst",
     "seedream-5.0-flash", "gemini-omni-1.2-flash", "kling-4.0-flash", "magi-2",
+    "gemini-4-argon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon",
 })
 
 
@@ -148,7 +149,7 @@ async def release_model(db, slug, live):
             raise ReleaseBlocked("missing_partner_price_snapshot")
 
     doc = model_document(slug, model.name, get_settings().public_api_base_url)
-    native = entry["endpoint"].removeprefix("/v1/")
+    native = entry.get("public_endpoint", entry["endpoint"]).removeprefix("/v1/")
     if not doc.examples or not any(protocol == native for protocol, _ in doc.examples):
         raise ReleaseBlocked("missing_native_documentation")
     for protocol, body in doc.examples:

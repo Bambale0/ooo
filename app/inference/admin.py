@@ -219,6 +219,7 @@ async def reconcile(generation_id: str, payload: Reconciliation, db: DbSession):
         if not payload.provider_task_id or snapshot.get("protocol") in {
             "responses",
             "chat/completions",
+            "gemini/generateContent",
             "messages",
             "images/edits",
             "images/generations",

@@ -14,9 +14,11 @@ from typing import Any
 CATALOG = json.loads(files("app.contracts").joinpath("catalog.json").read_text(), parse_float=Decimal)
 OBSERVATIONS = json.loads(files("app.contracts").joinpath("observations.json").read_text())
 TEXT_PROTOCOLS = {"responses", "chat/completions", "messages"}
+GEMINI_PROTOCOL = "gemini/generateContent"
+TEXT_BILLING_PROTOCOLS = TEXT_PROTOCOLS | {GEMINI_PROTOCOL}
 IMAGE_PROTOCOLS = {"images/generations", "images/edits"}
 VIDEO_PROTOCOL = "videos/generations"
-PROTOCOLS = TEXT_PROTOCOLS | IMAGE_PROTOCOLS | {VIDEO_PROTOCOL}
+PROTOCOLS = TEXT_BILLING_PROTOCOLS | IMAGE_PROTOCOLS | {VIDEO_PROTOCOL}
 MODELS = CATALOG["models"]
 OPERATOR_BLOCKLIST = frozenset(CATALOG.get("operator_blocklist", ()))
 SEEDANCE = {name for name in MODELS if name.startswith("seedance-")}
@@ -50,8 +52,10 @@ def contract(model: str, protocol: str) -> dict[str, Any]:
     entry = MODELS.get(model)
     if entry is None:
         raise ValueError("unknown_model_contract")
-    expected = "chat" if protocol in TEXT_PROTOCOLS else "image" if protocol in IMAGE_PROTOCOLS else "video"
+    expected = "chat" if protocol in TEXT_BILLING_PROTOCOLS else "image" if protocol in IMAGE_PROTOCOLS else "video"
     if protocol not in PROTOCOLS or entry["category"] != expected:
+        raise ValueError("model_protocol_mismatch")
+    if protocol == GEMINI_PROTOCOL and protocol not in entry.get("allowed_protocols", ()):
         raise ValueError("model_protocol_mismatch")
     if entry.get("allowed_protocols") and protocol not in entry["allowed_protocols"]:
         raise ValueError("model_protocol_mismatch")
@@ -111,6 +115,11 @@ def validate_request(protocol: str, original: dict[str, Any], *, multipart: bool
     if not isinstance(model, str):
         raise ValueError("model_required")
     contract(model, protocol)
+    if protocol == GEMINI_PROTOCOL:
+        from app.contracts.gemini import validate_gemini_request
+
+        validate_gemini_request(body, TEXT_OUTPUT_LIMITS[model])
+        return body
     if protocol in TEXT_PROTOCOLS:
         required = "input" if protocol == "responses" else "messages"
         if required not in body:

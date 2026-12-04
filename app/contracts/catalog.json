@@ -2400,13 +2400,14 @@
       },
       "explicit_token_rates": true,
       "allowed_protocols": [
-        "chat/completions"
+        "gemini/generateContent"
       ],
-      "checked_at": "2026-12-03",
+      "checked_at": "2026-12-04",
       "source": "https://argolink.io/en/models/gemini-4-argon",
       "source_revision": "e227250750c791d1",
       "retail_markup_percent": 30,
-      "publication_blocker": "provider_cache_hit_accounting_unverified"
+      "public_endpoint": "/v1/gemini/generateContent",
+      "max_output_tokens": 65536
     },
     "gemini-4-carbon": {
       "category": "chat",
@@ -2421,13 +2422,14 @@
       },
       "explicit_token_rates": true,
       "allowed_protocols": [
-        "chat/completions"
+        "gemini/generateContent"
       ],
-      "checked_at": "2026-12-03",
+      "checked_at": "2026-12-04",
       "source": "https://argolink.io/en/models/gemini-4-carbon",
       "source_revision": "e227250750c791d1",
       "retail_markup_percent": 30,
-      "publication_blocker": "provider_omits_billable_cached_tokens"
+      "public_endpoint": "/v1/gemini/generateContent",
+      "max_output_tokens": 65536
     },
     "gemini-4-hydrogen": {
       "category": "chat",
@@ -2442,13 +2444,14 @@
       },
       "explicit_token_rates": true,
       "allowed_protocols": [
-        "chat/completions"
+        "gemini/generateContent"
       ],
-      "checked_at": "2026-12-03",
+      "checked_at": "2026-12-04",
       "source": "https://argolink.io/en/models/gemini-4-hydrogen",
       "source_revision": "e227250750c791d1",
       "retail_markup_percent": 30,
-      "publication_blocker": "provider_cache_hit_accounting_unverified"
+      "public_endpoint": "/v1/gemini/generateContent",
+      "max_output_tokens": 65536
     },
     "gemini-4-neon": {
       "category": "chat",
@@ -2463,13 +2466,14 @@
       },
       "explicit_token_rates": true,
       "allowed_protocols": [
-        "chat/completions"
+        "gemini/generateContent"
       ],
-      "checked_at": "2026-12-03",
+      "checked_at": "2026-12-04",
       "source": "https://argolink.io/en/models/gemini-4-neon",
       "source_revision": "e227250750c791d1",
       "retail_markup_percent": 30,
-      "publication_blocker": "provider_omits_billable_cached_tokens"
+      "public_endpoint": "/v1/gemini/generateContent",
+      "max_output_tokens": 65536
     },
     "grok-4.7": {
       "category": "chat",
