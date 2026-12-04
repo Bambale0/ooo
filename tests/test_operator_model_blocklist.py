@@ -6,7 +6,6 @@ from app.catalog.router import create_model, enable_model, enable_restricted_mod
 from app.catalog.schemas import ModelCreate
 from app.contracts.registry import MODELS, OPERATOR_BLOCKLIST
 
-
 EXPECTED = {
     "gemini-3.8-flash",
     "gpt-5.5",
