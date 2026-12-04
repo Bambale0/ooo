@@ -151,7 +151,6 @@
         "generate_audio": "switch",
         "max_prompt_chars": 15000
       },
-      "publication_blocker": "provider_generation_smoke_pending",
       "checked_at": "2026-12-03",
       "source": "https://argolink.io/en/models/magi-2",
       "source_revision": "e227250750c791d1"

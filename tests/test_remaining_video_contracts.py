@@ -48,4 +48,20 @@ def test_text_video_contract_and_exact_second_accounting(model, resolution, dura
 
 def test_unverified_video_models_remain_blocked():
     assert MODELS["kling-3.0"]["publication_blocker"] == "provider_generation_smoke_failed"
-    assert MODELS["magi-2"]["publication_blocker"] == "provider_generation_smoke_pending"
+    assert not MODELS["magi-2"].get("publication_blocker")
+
+
+
+def test_magi_verified_four_second_provider_settlement():
+    """The isolated ArgoLink request completed with a valid media result."""
+    entry = MODELS["magi-2"]
+    prices = [
+        SimpleNamespace(mode=mode, resolution=tier, billing_unit=unit, provider_cost_usdt=cost,
+                        price_rub=Decimal("100"))
+        for mode, tier, unit, cost in variants(entry)
+    ]
+    body = {"model": "magi-2", "prompt": "A cup", "duration": 4,
+            "resolution": "1080p", "aspect_ratio": "16:9"}
+    rates, units, _ = quote("videos/generations", body, prices, fx=Decimal("100"))
+    assert units == {"seconds": 4}
+    assert charges(rates, units)[1] == Decimal("0.288")
