@@ -22,6 +22,7 @@ from app.catalog.video_edit_pricing import edit_markup, retail_rate, video_input
 from app.contracts.registry import (
     MODELS,
     OBSERVATIONS,
+    OPERATOR_BLOCKLIST,
     TEXT_PROTOCOLS,
     image_tier,
     normalized_video,
@@ -121,6 +122,7 @@ async def reserve(
         if (
             auth.partner.status == "active"
             and available is not None
+            and available.slug not in OPERATOR_BLOCKLIST
             and (available.status != RESTRICTED_STATUS or await has_model_grant(db, available.id, auth.partner.id))
             and await has_provider_runtime_credential(db, auth.partner.id, "argolink", for_update=False)
         ):
@@ -143,7 +145,7 @@ async def reserve(
             )
         )
     ).scalar_one_or_none()
-    if model is None:
+    if model is None or model.slug in OPERATOR_BLOCKLIST:
         raise InferenceAdmissionError(404, "model_not_available", failure_stage="model_access")
     if model.status == RESTRICTED_STATUS and not await has_model_grant(db, model.id, partner.id):
         raise HTTPException(404, "model_not_available")
