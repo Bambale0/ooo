@@ -1,8 +1,8 @@
 # Scoped publication of live-reviewed models
 
 Catalog revision: e227250750c791d1. The release manifest is intentionally
-limited to 25 previously reconciled native provider smokes: 21 text models,
-one image model, three video models. All seven Claude cache schedules have
+limited to 28 previously reconciled native provider smokes: 21 text models,
+four image models, three video models. All seven Claude cache schedules have
 separate cache-creation/read regression fixtures. Magi requires the completed
 smoke review PR; publication blockers always take precedence.
 
@@ -35,9 +35,18 @@ not dispatch a deployment, apply migrations, or submit paid requests.
 ## Follow-up provider revision
 
 Live catalog revision `935ba1be1da55345` still contains 70 models and all
-release-manifest contracts except Magi 2 match the reviewed endpoint, category
+original release-manifest contracts except Magi 2 match the reviewed endpoint, category
 and complete procurement exactly. Magi 2 now advertises USD 0.068/second;
 the confirmed previous smoke used USD 0.072/second. It remains blocked by
 the per-model comparison until the new rate is reconciled. The explicit
 live-revision allowlist does not bypass any individual price, docs, routing,
 smoke or cohort checks. Other changed models remain outside this release.
+
+## Additional image smoke evidence
+
+Against catalog 935ba1be1da55345: GPT Image 2.6 Flare and Sunburst both
+returned valid 2160x2160 image bytes for a single 4K low-quality request,
+with exactly one provider request and USD 0.015 cost each. Seedream 5.0 Flash
+returned a valid 1088x1088 1K image, one request, USD 0.009. Their full
+procurement schedules match the reviewed contracts. All three join the
+explicit manifest, subject to complete production price and route checks.

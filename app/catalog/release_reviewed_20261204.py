@@ -44,7 +44,8 @@ REVIEWED_SMOKES = frozenset({
     "glm-5.1", "glm-5.2", "glm-5.3", "glm-5.3-flashx",
     "kimi-k2.6", "kimi-k2.7-code", "kimi-k3", "kimi-k3.1-pro", "kimi-k3.1-pro-highspeed",
     "deepseek-v4-pro", "deepseek-v4.1-flash",
-    "gpt-image-2.5-flare", "gemini-omni-1.2-flash", "kling-4.0-flash", "magi-2",
+    "gpt-image-2.5-flare", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst",
+    "seedream-5.0-flash", "gemini-omni-1.2-flash", "kling-4.0-flash", "magi-2",
 })
 
 
