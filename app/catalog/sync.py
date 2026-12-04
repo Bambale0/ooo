@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.catalog.models import Model, PartnerPrice, PartnerPriceHistory
-from app.contracts.registry import CATALOG, MODELS, OBSERVATIONS
+from app.contracts.registry import CATALOG, MODELS, OBSERVATIONS, OPERATOR_BLOCKLIST
 from app.providers.http_client import get_provider_http_client
 from app.providers.models import ProviderModelCapability
 
@@ -118,6 +118,8 @@ async def import_reviewed_catalog(db):
     fx_data = await current_fx(db)
     created, updated_costs = [], []
     for slug, entry in MODELS.items():
+        if slug in OPERATOR_BLOCKLIST:
+            continue
         model = (await db.execute(select(Model).where(Model.slug == slug).with_for_update())).scalar_one_or_none()
         if model is None:
             model = Model(

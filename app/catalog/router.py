@@ -29,7 +29,7 @@ from app.catalog.schemas import (
     PricingRead,
 )
 from app.catalog.video_edit_pricing import EDIT_MODE, EDIT_MODEL, edit_markup, retail_rate, standard_partner_rate
-from app.contracts.registry import MODELS
+from app.contracts.registry import MODELS, OPERATOR_BLOCKLIST
 from app.infrastructure.config import get_settings
 
 router = APIRouter()
@@ -42,6 +42,8 @@ router = APIRouter()
     dependencies=[Depends(require_admin)],
 )
 async def create_model(payload: ModelCreate, db: DbSession) -> Model:
+    if payload.slug in OPERATOR_BLOCKLIST and payload.status != "disabled":
+        raise HTTPException(409, "operator_model_blocked")
     if payload.status == "production":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="use_enable_endpoint_for_production")
     model = Model(**payload.model_dump())
@@ -121,6 +123,8 @@ async def enable_restricted_model(model_slug: str, db: DbSession) -> Model:
         or model.modality != {"chat": "llm", "image": "image", "video": "video"}[MODELS[model.slug]["category"]]
     ):
         raise HTTPException(status_code=409, detail="model_contract_not_supported")
+    if model.slug in OPERATOR_BLOCKLIST:
+        raise HTTPException(409, "operator_model_blocked")
     if MODELS[model.slug].get("publication_blocker"):
         raise HTTPException(409, "provider_accounting_review_required")
     from app.billing.fx import current_fx
@@ -440,6 +444,8 @@ async def list_my_pricing(db: DbSession, auth: PartnerAuth = Depends(get_partner
 
 
 async def ensure_model_can_be_enabled(db: DbSession, model: Model | ModelCreate) -> None:
+    if model.slug in OPERATOR_BLOCKLIST:
+        raise HTTPException(409, "operator_model_blocked")
     if MODELS.get(model.slug, {}).get("publication_blocker"):
         raise HTTPException(409, "provider_accounting_review_required")
     if not model.has_provider_integration:
@@ -489,6 +495,7 @@ async def reviewed_contracts():
     return {
         "revision": CATALOG["revision"],
         "manual_procurement_review": OBSERVATIONS["manual_procurement_review"],
+        "operator_blocklist": sorted(OPERATOR_BLOCKLIST),
         "models": [
             {
                 "model": slug,

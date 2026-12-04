@@ -18,6 +18,7 @@ IMAGE_PROTOCOLS = {"images/generations", "images/edits"}
 VIDEO_PROTOCOL = "videos/generations"
 PROTOCOLS = TEXT_PROTOCOLS | IMAGE_PROTOCOLS | {VIDEO_PROTOCOL}
 MODELS = CATALOG["models"]
+OPERATOR_BLOCKLIST = frozenset(CATALOG.get("operator_blocklist", ()))
 SEEDANCE = {name for name in MODELS if name.startswith("seedance-")}
 # Limit profile shared by Seedance 2.5 and its self-developed variants. Compared by
 # family membership so a newly contracted variant cannot silently inherit the 2.0
