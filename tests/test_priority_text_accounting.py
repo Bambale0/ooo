@@ -75,14 +75,16 @@ def test_claude_separate_5m_and_1h_cache_creation_is_not_double_counted():
 
 def test_unadvertised_cache_write_fails_closed_and_zero_bucket_is_safe():
     model = "gemini-4-neon"
-    body = {"model": model, "messages": [{"role": "user", "content": "Hi"}]}
-    assert validate_request("chat/completions", body) == body
-    with pytest.raises(ValueError, match="model_protocol_mismatch"):
-        validate_request("messages", {**body, "max_tokens": 100})
-    rates, _, _ = quote("chat/completions", body, prices(model), fx=Decimal("100"))
+    body = {"model": model, "contents": [{"role": "user", "parts": [{"text": "Hi"}]}]}
+    protocol = "gemini/generateContent"
+    assert validate_request(protocol, body) == body
+    for legacy in ("chat/completions", "messages", "responses"):
+        with pytest.raises(ValueError, match="model_protocol_mismatch"):
+            validate_request(legacy, {"model": model, "messages": [], "input": "Hi", "max_tokens": 100})
+    rates, _, _ = quote(protocol, body, prices(model), fx=Decimal("100"))
     assert "cache_write_tokens" not in rates
-    units = token_usage("chat/completions", {"prompt_tokens": 10000, "completion_tokens": 1000,
-                        "prompt_tokens_details": {"cached_tokens": 5000}})
+    units = token_usage(protocol, {"promptTokenCount": 10000, "candidatesTokenCount": 1000,
+                                   "cachedContentTokenCount": 5000, "totalTokenCount": 11000})
     assert charges(rates, units, divisor=MILLION)[1] == Decimal(".009225")
     with pytest.raises(ValueError, match="unpriced_usage_dimension"):
         charges(rates, {**units, "cache_write_tokens": 1}, divisor=MILLION)

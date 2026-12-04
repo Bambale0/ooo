@@ -17,7 +17,7 @@ from app.billing.service import require_sufficient_balance
 from app.catalog.access import RESTRICTED_STATUS, has_model_grant
 from app.catalog.models import Model
 from app.catalog.pricing import effective_partner_prices
-from app.contracts.registry import MODELS, TEXT_PROTOCOLS, VIDEO_PROTOCOL, validate_request
+from app.contracts.registry import MODELS, TEXT_BILLING_PROTOCOLS, TEXT_PROTOCOLS, VIDEO_PROTOCOL, validate_request
 from app.dashboard.playground_controls import playground_controls
 from app.dashboard.portal import _check_write, _signed_in
 from app.generations.models import Generation
@@ -91,7 +91,7 @@ async def _estimate(db, partner, payload) -> str:
     fx = await current_fx(db)
     prices = await effective_partner_prices(db, partner_id=partner.id, model_id=model.id, fx=fx["rate"])
     rates, units, _ = quote(payload.protocol, payload.body, prices, fx=fx["rate"])
-    token_billing = payload.protocol in TEXT_PROTOCOLS or MODELS[model.slug].get("token_image") is True
+    token_billing = payload.protocol in TEXT_BILLING_PROTOCOLS or MODELS[model.slug].get("token_image") is True
     amount, _ = charges(
         rates, units, divisor=Decimal(1000000) if token_billing else Decimal(1),
         round_charge_up=bool(partner.minimum_gross_margin),
@@ -129,11 +129,12 @@ async def catalog(request: Request, db: DbSession):
             ['images/generations', 'images/edits'] if entry['category'] == 'image' else ['videos/generations']
         )
         if entry.get('allowed_protocols'):
-            protocols = [protocol for protocol in protocols if protocol in entry['allowed_protocols']]
+            protocols = [protocol for protocol in entry['allowed_protocols'] if protocol in TEXT_BILLING_PROTOCOLS
+                         or protocol in protocols]
         models.append({
             'id': model.slug, 'name': model.name, 'category': entry['category'],
             'protocols': protocols,
-            'default_protocol': entry['endpoint'].removeprefix('/v1/'),
+            'default_protocol': entry.get('public_endpoint', entry['endpoint']).removeprefix('/v1/'),
             'controls': playground_controls(model.slug),
         })
     keys = (await db.scalars(select(ApiKey).where(

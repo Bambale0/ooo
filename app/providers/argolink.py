@@ -37,17 +37,24 @@ class ArgoLinkAdapter:
         self._client = client or get_provider_http_client(self.provider_name)
 
     async def native_request(self, protocol, body, *, files=None, headers=None):
-        from app.contracts.registry import PROTOCOLS
+        from app.contracts.registry import GEMINI_PROTOCOL, PROTOCOLS, contract
         from app.providers.rate_limit import get_provider_rate_limiter
 
         if protocol not in PROTOCOLS | {"media/uploads"}:
             raise ValueError("unknown_native_protocol")
         await get_provider_rate_limiter(self.provider_name, "submit").acquire()
         request_headers = {**(headers or {}), **self._auth_headers()}
+        path = "/v1/" + protocol
+        if protocol == GEMINI_PROTOCOL:
+            if files is not None:
+                raise ValueError("multipart_not_supported_for_protocol")
+            contract(body["model"], protocol)
+            path = "/v1beta/models/" + body["model"] + ":generateContent"
+            body = {key: value for key, value in body.items() if key != "model"}
         kwargs = {"json": body} if files is None else {"data": body, "files": files}
         request = self._client.build_request(
             "POST",
-            "/v1/" + protocol,
+            path,
             headers=request_headers,
             timeout=httpx.Timeout(get_settings().native_request_timeout_seconds, connect=5, pool=5),
             **kwargs,

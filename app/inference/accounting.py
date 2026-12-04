@@ -34,6 +34,11 @@ def token_usage(protocol: str, usage: dict) -> dict[str, int]:
             raise ValueError("invalid_usage")
         return value
 
+    if protocol == "gemini/generateContent":
+        from app.contracts.gemini import gemini_usage
+
+        return gemini_usage(usage)
+
     if protocol == "chat/completions":
         total = count("prompt_tokens")
         cached = count("cached_tokens", usage.get("prompt_tokens_details"), 0)
@@ -145,7 +150,7 @@ async def settle_actual(
     divisor = (
         MILLION
         if snapshot.get("token_image_billing") is True
-        or snapshot.get("protocol") in {"responses", "chat/completions", "messages"}
+        or snapshot.get("protocol") in {"responses", "chat/completions", "messages", "gemini/generateContent"}
         else Decimal(1)
     )
     charge, cost = charges(

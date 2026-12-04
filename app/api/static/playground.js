@@ -161,7 +161,7 @@
     const controls = model.controls;
     const protocol = el('protocol').value;
     if (model.category === 'chat') {
-      const name = protocol === 'responses' ? 'max_output_tokens' : 'max_tokens';
+      const name = protocol === 'responses' ? 'max_output_tokens' : protocol === 'gemini/generateContent' ? 'maxOutputTokens' : 'max_tokens';
       field(name, 'Максимум токенов ответа', null, Math.min(1024, controls.max_tokens), {max: controls.max_tokens});
     } else {
       if (controls.resolutions) field('resolution', 'Разрешение', controls.resolutions, controls.default_resolution);
@@ -200,6 +200,10 @@
       if (key === 'images') body.images = entries.map(({url}) => ({image_url: url}));
       else if (key === 'start_image' || key === 'end_image') body[key] = {url: entries[0].url};
       else body[key] = entries.map(({url}) => ({url}));
+    }
+    if (protocol === 'gemini/generateContent') {
+      body = {contents: [{role: 'user', parts: [{text: prompt}]}],
+        generationConfig: {maxOutputTokens: body.maxOutputTokens || 1024}};
     }
     body.model = el('model').value;
     body.stream = false;

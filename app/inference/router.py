@@ -13,9 +13,10 @@ from starlette.datastructures import UploadFile
 from app.api.dependencies import DbSession, PartnerAuth, get_partner_auth
 from app.catalog.models import Model
 from app.contracts.registry import (
+    GEMINI_PROTOCOL,
     MODELS,
     PROTOCOLS,
-    TEXT_PROTOCOLS,
+    TEXT_BILLING_PROTOCOLS,
     image_reference_limit,
     request_warnings,
     validate_request,
@@ -129,6 +130,12 @@ def scrub(data, generation_id):
         result.pop(field, None)
     if "id" in result:
         result["id"] = generation_id
+    if isinstance(result.get("usageMetadata"), dict):
+        from app.contracts.gemini import public_gemini_usage
+
+        result["usageMetadata"] = public_gemini_usage(result["usageMetadata"])
+    if "responseId" in result:
+        result["responseId"] = generation_id
     if isinstance(result.get("usage"), dict):
         result["usage"] = {k: v for k, v in result["usage"].items() if "cost" not in k and "price" not in k}
         usage = result["usage"]
@@ -580,16 +587,20 @@ async def inference(protocol: str, request: Request, db: DbSession, auth: Partne
                 return await fail(
                     db, generation, attempt, "content_policy_violation", definitive=False, public_status=422
                 )
-            if protocol in TEXT_PROTOCOLS:
+            if protocol in TEXT_BILLING_PROTOCOLS:
                 # A parsed error envelope or missing result is not a successful delivery.
                 result_ready = not data.get("error") and bool(
-                    data.get("output") or data.get("choices") or data.get("content")
+                    data.get("output") or data.get("choices") or data.get("content") or (
+                        data.get("candidates") if protocol == GEMINI_PROTOCOL else None
+                    )
                 )
                 if not result_ready:
                     raise ValueError("provider_response_invalid")
                 if isinstance(data.get("id"), str):
                     attempt.provider_task_id = data["id"][:255]
-                units = token_usage(protocol, data.get("usage"))
+                units = token_usage(
+                    protocol, data.get("usageMetadata" if protocol == GEMINI_PROTOCOL else "usage"),
+                )
             else:
                 urls = [
                     item["url"]

@@ -20,10 +20,11 @@ from app.catalog.pricing import effective_partner_prices
 from app.catalog.procurement import supports_free_rate
 from app.catalog.video_edit_pricing import edit_markup, retail_rate, video_input_cost, video_pricing_mode
 from app.contracts.registry import (
+    GEMINI_PROTOCOL,
     MODELS,
     OBSERVATIONS,
     OPERATOR_BLOCKLIST,
-    TEXT_PROTOCOLS,
+    TEXT_BILLING_PROTOCOLS,
     image_tier,
     normalized_video,
     video_default_resolution,
@@ -68,7 +69,8 @@ def has_opaque_input(value) -> bool:
         return False
     if any(
         key in value
-        for key in ("image_url", "input_image", "input_audio", "file_id", "previous_response_id", "container")
+        for key in ("image_url", "input_image", "input_audio", "file_id", "previous_response_id", "container",
+                    "inlineData", "inline_data", "fileData", "file_data")
     ):
         return True
     kind = value.get("type", "")
@@ -214,7 +216,7 @@ async def reserve(
         rates = {key: {**value, "retail": "0"} for key, value in rates.items()}
     from app.generations.service import fallback_cost_ceiling_for_request, has_provider_capability
 
-    token_billing = protocol in TEXT_PROTOCOLS or MODELS[model.slug].get("token_image") is True
+    token_billing = protocol in TEXT_BILLING_PROTOCOLS or MODELS[model.slug].get("token_image") is True
     for key in rates:
         if key == "input_reserve":
             continue
@@ -229,7 +231,7 @@ async def reserve(
         if not await has_provider_capability(db, model.id, mode, tier):
             raise InferenceAdmissionError(409, "capability_mismatch", failure_stage="capability")
     divisor = MILLION if token_billing else Decimal(1)
-    long_context = MODELS[model.slug].get("long_context") if protocol in TEXT_PROTOCOLS else None
+    long_context = MODELS[model.slug].get("long_context") if protocol in TEXT_BILLING_PROTOCOLS else None
     if long_context is not None:
         # JSON snapshots must retain exact, serialization-safe multiplier values.
         long_context = {key: int(value) if key == "threshold" else str(value) for key, value in long_context.items()}
@@ -502,7 +504,7 @@ def quote(protocol, body, prices, *, fx=None, trial=False, video_seconds=None, r
             raise HTTPException(503, "provider_temporarily_unavailable")
         rates[key] = {"retail": str(retail), "cost": str(procurement)}
 
-    if protocol in TEXT_PROTOCOLS:
+    if protocol in TEXT_BILLING_PROTOCOLS:
 
         def uses_hour_cache(value):
             if isinstance(value, dict):
@@ -534,6 +536,10 @@ def quote(protocol, body, prices, *, fx=None, trial=False, video_seconds=None, r
             (body[k] for k in ("max_tokens", "max_completion_tokens", "max_output_tokens") if k in body),
             default=8192,
         )
+        if protocol == GEMINI_PROTOCOL:
+            from app.contracts.gemini import gemini_output_reserve
+
+            maximum = gemini_output_reserve(body)
         serialized = json.dumps(body)
         opaque = has_opaque_input(body)
         input_bound = max(2_097_152, len(serialized.encode())) if opaque else len(serialized.encode()) + 4096
