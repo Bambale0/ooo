@@ -99,3 +99,47 @@ async def test_release_creates_explicitly_free_cache_dimension(db_session, slug)
         PartnerPrice.model_id == model.id, PartnerPrice.mode == "cache_write_tokens",
     ))
     assert free.price_rub == free.provider_cost_usdt == 0
+
+
+
+def test_revised_catalog_still_requires_exact_per_model_procurement():
+    from app.catalog.release_reviewed_20261204 import REVIEWED_LIVE_REVISIONS
+
+    assert "935ba1be1da55345" in REVIEWED_LIVE_REVISIONS
+    assert "unknown" not in REVIEWED_LIVE_REVISIONS
+    live = live_entry("magi-2")
+    live["pricing"] = {"effective": {
+        **MODELS["magi-2"]["procurement"],
+        "generation_per_unit": Decimal("0.068"),
+        "tiers": [{"label": "1080p", "price": Decimal("0.068")}],
+    }}
+    with pytest.raises(ReleaseBlocked, match="provider_contract_drift"):
+        checked_contract("magi-2", live)
+
+
+
+@pytest.mark.parametrize(
+    "slug,body,observed_cost",
+    [
+        ("gpt-image-2.6-flare", {"size": "2160x2160", "quality": "low"}, "0.015"),
+        ("gpt-image-2.6-sunburst", {"size": "2160x2160", "quality": "low"}, "0.015"),
+        ("seedream-5.0-flash", {"resolution": "1k", "aspect_ratio": "1:1"}, "0.009"),
+    ],
+)
+def test_live_reviewed_image_contract_and_procurement(slug, body, observed_cost):
+    from types import SimpleNamespace
+
+    from app.contracts.registry import validate_request
+    from app.inference.accounting import charges
+    from app.inference.service import quote
+
+    entry = checked_contract(slug, live_entry(slug))
+    body = {"model": slug, "prompt": "A cup", "n": 1, "response_format": "b64_json", **body}
+    assert validate_request("images/generations", body) == body
+    prices = [
+        SimpleNamespace(mode=mode, resolution=tier, billing_unit=unit, provider_cost_usdt=cost,
+                        price_rub=Decimal("100"))
+        for mode, tier, unit, cost in variants(entry)
+    ]
+    rates, units, _ = quote("images/generations", body, prices, fx=Decimal("100"))
+    assert charges(rates, units)[1] == Decimal(observed_cost)

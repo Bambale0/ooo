@@ -32,6 +32,9 @@ from app.providers.router import upsert_provider_capability
 from app.providers.schemas import ProviderCapabilityUpsert
 
 REVIEWED_REVISION = "e227250750c791d1"
+# Reviewed catalog revisions. A live revision change never waives the
+# per-model endpoint, category and complete procurement equality checks.
+REVIEWED_LIVE_REVISIONS = frozenset({REVIEWED_REVISION, "935ba1be1da55345"})
 # Live native response and isolated model-level procurement reconciliation,
 # 2026-12-03 UTC. Claude additionally exercised 5m/1h creation and cache reads.
 REVIEWED_SMOKES = frozenset({
@@ -41,7 +44,8 @@ REVIEWED_SMOKES = frozenset({
     "glm-5.1", "glm-5.2", "glm-5.3", "glm-5.3-flashx",
     "kimi-k2.6", "kimi-k2.7-code", "kimi-k3", "kimi-k3.1-pro", "kimi-k3.1-pro-highspeed",
     "deepseek-v4-pro", "deepseek-v4.1-flash",
-    "gpt-image-2.5-flare", "gemini-omni-1.2-flash", "kling-4.0-flash", "magi-2",
+    "gpt-image-2.5-flare", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst",
+    "seedream-5.0-flash", "gemini-omni-1.2-flash", "kling-4.0-flash", "magi-2",
 })
 
 
@@ -186,7 +190,7 @@ async def run(models, *, apply, revision):
         response = await get_provider_http_client("argolink").get("/api/catalog/v1/models?page_size=100")
         response.raise_for_status()
         data = json.loads(response.text, parse_float=Decimal)
-        if data["revision"] != REVIEWED_REVISION:
+        if data["revision"] not in REVIEWED_LIVE_REVISIONS:
             raise SystemExit("provider catalog revision changed; review required")
         live = {row["id"]: row for row in data["items"]}
         if len(live) != len(data["items"]):
@@ -212,7 +216,7 @@ async def run(models, *, apply, revision):
                     await db.rollback()
                     row = {"model": slug, "status": "error", "reason": type(exc).__name__}
                 rows.append(row)
-        print(json.dumps({"applied": apply, "provider_revision": REVIEWED_REVISION, "models": rows}, indent=2))
+        print(json.dumps({"applied": apply, "provider_revision": data["revision"], "models": rows}, indent=2))
     finally:
         await close_provider_http_clients()
         await engine.dispose()
