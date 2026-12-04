@@ -32,6 +32,9 @@ from app.providers.router import upsert_provider_capability
 from app.providers.schemas import ProviderCapabilityUpsert
 
 REVIEWED_REVISION = "e227250750c791d1"
+# Reviewed catalog revisions. A live revision change never waives the
+# per-model endpoint, category and complete procurement equality checks.
+REVIEWED_LIVE_REVISIONS = frozenset({REVIEWED_REVISION, "935ba1be1da55345"})
 # Live native response and isolated model-level procurement reconciliation,
 # 2026-12-03 UTC. Claude additionally exercised 5m/1h creation and cache reads.
 REVIEWED_SMOKES = frozenset({
@@ -186,7 +189,7 @@ async def run(models, *, apply, revision):
         response = await get_provider_http_client("argolink").get("/api/catalog/v1/models?page_size=100")
         response.raise_for_status()
         data = json.loads(response.text, parse_float=Decimal)
-        if data["revision"] != REVIEWED_REVISION:
+        if data["revision"] not in REVIEWED_LIVE_REVISIONS:
             raise SystemExit("provider catalog revision changed; review required")
         live = {row["id"]: row for row in data["items"]}
         if len(live) != len(data["items"]):
@@ -212,7 +215,7 @@ async def run(models, *, apply, revision):
                     await db.rollback()
                     row = {"model": slug, "status": "error", "reason": type(exc).__name__}
                 rows.append(row)
-        print(json.dumps({"applied": apply, "provider_revision": REVIEWED_REVISION, "models": rows}, indent=2))
+        print(json.dumps({"applied": apply, "provider_revision": data["revision"], "models": rows}, indent=2))
     finally:
         await close_provider_http_clients()
         await engine.dispose()

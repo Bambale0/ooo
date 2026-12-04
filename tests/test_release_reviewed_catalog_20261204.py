@@ -99,3 +99,19 @@ async def test_release_creates_explicitly_free_cache_dimension(db_session, slug)
         PartnerPrice.model_id == model.id, PartnerPrice.mode == "cache_write_tokens",
     ))
     assert free.price_rub == free.provider_cost_usdt == 0
+
+
+
+def test_revised_catalog_still_requires_exact_per_model_procurement():
+    from app.catalog.release_reviewed_20261204 import REVIEWED_LIVE_REVISIONS
+
+    assert "935ba1be1da55345" in REVIEWED_LIVE_REVISIONS
+    assert "unknown" not in REVIEWED_LIVE_REVISIONS
+    live = live_entry("magi-2")
+    live["pricing"] = {"effective": {
+        **MODELS["magi-2"]["procurement"],
+        "generation_per_unit": Decimal("0.068"),
+        "tiers": [{"label": "1080p", "price": Decimal("0.068")}],
+    }}
+    with pytest.raises(ReleaseBlocked, match="provider_contract_drift"):
+        checked_contract("magi-2", live)

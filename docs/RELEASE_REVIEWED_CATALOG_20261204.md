@@ -31,3 +31,13 @@ The provider smoke evidence does not substitute for a client-authenticated
 production end-to-end generation. Verify the public catalog, account catalog,
 playground controls and gateway settlement after publication. This command does
 not dispatch a deployment, apply migrations, or submit paid requests.
+
+## Follow-up provider revision
+
+Live catalog revision `935ba1be1da55345` still contains 70 models and all
+release-manifest contracts except Magi 2 match the reviewed endpoint, category
+and complete procurement exactly. Magi 2 now advertises USD 0.068/second;
+the confirmed previous smoke used USD 0.072/second. It remains blocked by
+the per-model comparison until the new rate is reconciled. The explicit
+live-revision allowlist does not bypass any individual price, docs, routing,
+smoke or cohort checks. Other changed models remain outside this release.
