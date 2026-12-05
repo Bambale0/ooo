@@ -50,23 +50,23 @@ def home_keyboard(*, admin: bool = False) -> InlineKeyboardMarkup:
     """Mobile-first hub: two primary paths, compact grouped secondary actions."""
     builder = InlineKeyboardBuilder()
     actions = [
-        ("🤖 Заказать разработку бота", "dev:start"),
-        ("🌐 Веб-кабинет", get_settings().public_api_base_url.rstrip("/") + "/cabinet"),
-        ("💳 Баланс", "balance"),
-        ("🔑 API-ключи", "api_keys:0"),
-        ("🧾 История", "history:0"),
-        ("🤝 Партнёрская программа", "referrals"),
-        ("📚 Документация", "docs"),
-        ("💬 Поддержка", "support"),
-        ("⚙️ Ещё", "more_menu"),
+        ("Заказать разработку бота", "5372981976804366741", "dev:start"),
+        ("Веб-кабинет", "5399898266265475100", get_settings().public_api_base_url.rstrip("/") + "/cabinet"),
+        ("Баланс", "5375296873982604963", "balance"),
+        ("API-ключи", "5330115548900501467", "api_keys:0"),
+        ("История", "5431736674147114227", "history:0"),
+        ("Партнёрская программа", "5357080225463149588", "referrals"),
+        ("Документация", "5373098009640836781", "docs"),
+        ("Поддержка", "5465300082628763143", "support"),
+        ("Ещё", "5449428597922079323", "more_menu"),
     ]
     if admin:
-        actions.append(("🛡 Администратор", "admin_menu"))
-    for label, callback in actions:
+        actions.append(("Администратор", "5330115548900501467", "admin_menu"))
+    for label, icon_id, callback in actions:
         if callback.startswith("https://"):
-            builder.button(text=label, url=callback, style="primary")
+            builder.button(text=label, icon_custom_emoji_id=icon_id, url=callback, style="primary")
         else:
-            builder.button(text=label, callback_data=callback, style="primary")
+            builder.button(text=label, icon_custom_emoji_id=icon_id, callback_data=callback, style="primary")
     builder.adjust(1, 1, 2, 2, 2, *([1] if admin else []))
     return builder.as_markup()
 
@@ -97,15 +97,21 @@ async def highlight_pressed(event: CallbackQuery) -> None:
         logger.warning("cabinet_feedback_failed", extra={"error_type": type(exc).__name__})
 
 
-async def show(event: Message | CallbackQuery, text: str, markup: InlineKeyboardMarkup | None = None) -> None:
+async def show(
+    event: Message | CallbackQuery,
+    text: str,
+    markup: InlineKeyboardMarkup | None = None,
+    *,
+    parse_mode: str | None = None,
+) -> None:
     if isinstance(event, CallbackQuery):
         try:
-            await event.message.edit_text(text, reply_markup=markup or keyboard(), parse_mode=None)
+            await event.message.edit_text(text, reply_markup=markup or keyboard(), parse_mode=parse_mode)
         except TelegramBadRequest as exc:
             if "message is not modified" not in exc.message:
                 raise
     else:
-        await event.answer(text, reply_markup=markup or keyboard(), parse_mode=None)
+        await event.answer(text, reply_markup=markup or keyboard(), parse_mode=parse_mode)
 
 
 STATUS = {
