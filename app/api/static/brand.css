@@ -475,3 +475,23 @@ input::placeholder { color: var(--muted); }
     to { opacity:1; transform:none; }
   }
 }
+#site-analytics[data-analytics-prompt] {
+    position: fixed;
+    z-index: 20;
+    right: 1rem;
+    bottom: 1rem;
+    width: min(25rem, calc(100vw - 2rem));
+    padding: 1rem;
+    color: #f5f2fa;
+    background: #19161f;
+    border: 1px solid #736587;
+    border-radius: 0.75rem;
+}
+
+#site-analytics[open] p {
+    margin: 0.5rem 0;
+}
+
+#site-analytics[open] .button {
+    margin-block: 0.25rem;
+}

@@ -2,6 +2,7 @@
 
 import re
 from html import escape
+from urllib.parse import urlsplit
 
 from fastapi.responses import HTMLResponse
 
@@ -25,10 +26,33 @@ def _telegram_icon() -> str:
     )
 
 
+def _analytics_controls(api_origin: str, policy_url: str | None, ru: bool) -> str:
+    if urlsplit(api_origin).hostname != "api.xn--e1aikcel5c5a.online" or not policy_url:
+        return ""
+    policy = escape(policy_url, quote=True)
+    if ru:
+        settings, explanation, privacy, allow, decline = (
+            "Настройки аналитики", "Яндекс Метрика помогает понять, откуда приходят посетители.",
+            "Политика конфиденциальности", "Разрешить аналитику", "Отключить аналитику",
+        )
+    else:
+        settings, explanation, privacy, allow, decline = (
+            "Analytics settings", "Yandex Metrica helps us understand where visitors come from.",
+            "Privacy policy", "Allow analytics", "Disable analytics",
+        )
+    return (
+        f'<details id="site-analytics" data-counter="114887214" hidden><summary>{settings}</summary>'
+        f'<p>{explanation} <a href="{policy}">{privacy}</a></p>'
+        f'<button type="button" class="button" data-analytics-choice="allow">{allow}</button> '
+        f'<button type="button" class="button" data-analytics-choice="decline">{decline}</button></details>'
+        '<script src="/ui/metrika.js" defer></script>'
+    )
+
+
 def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, landing: bool = False,
          seo_path: str | None = None, seo_description: str | None = None,
          seo_headline: str | None = None, partners: bool = False, model_page: bool = False,
-         motion_art: str | None = None) -> HTMLResponse:
+         motion_art: str | None = None, public_analytics: bool = True) -> HTMLResponse:
     ru = lang == "ru"
     bot_url = telegram_bot_url()
     bot_action = (
@@ -173,6 +197,9 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
     catalog_href = models_url if site_navigation else price_url
     footer_docs_link = f'<a href="{docs_url}">{t("Документация", "Documentation")}</a>' if site_navigation else ""
     path = seo_path or ("/partners" if partners else "/" if landing else "/models" if pricing else "/docs")
+    analytics = (
+        _analytics_controls(api_origin, get_settings().privacy_policy_url, ru) if public_analytics else ""
+    )
     description = seo_description or description
     headline = escape(seo_headline) if seo_headline else headline
     body_class = (
@@ -210,7 +237,7 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         f'<meta name="description" content="{escape(description, quote=True)}"><title>{escape(title)}</title>'
         f'{seo_head(title, description, path, lang)}'
         '<link rel="icon" href="/ui/logo-mark.svg" type="image/svg+xml">'
-        '<link rel="stylesheet" href="/ui/brand.css?v=8">'
+        '<link rel="stylesheet" href="/ui/brand.css?v=9">'
         f'<link rel="stylesheet" href="{theme_url}"><link rel="stylesheet" href="{motion_css}">'
         f'<script src="/ui/brand.js?v=3" defer></script>{motion_script}'
         f'</head><body class="{body_class}">'
@@ -242,6 +269,7 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         f'<a href="{catalog_href}">{t("Каталог", "Catalog")}</a>'
         f'{footer_docs_link}'
         f'{partner_nav_link}{cabinet_nav_link}</nav>'
+        f'{analytics}'
         f'<a href="#main">{t("Наверх", "Back to top")} ↑</a></footer>'
         '<p class="toast" role="status" aria-live="polite" aria-atomic="true"></p></body></html>'
     )
