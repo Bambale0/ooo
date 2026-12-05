@@ -42,6 +42,7 @@ _ASSETS = {
     "jetbrains-mono-latin-wght-normal.woff2": "font/woff2",
     "jetbrains-mono-cyrillic-wght-normal.woff2": "font/woff2",
     "brand.js": "text/javascript",
+    "metrika.js": "text/javascript",
     "portal.css": "text/css",
     "portal.js": "text/javascript",
     "playground.css": "text/css",
@@ -204,6 +205,7 @@ _CATEGORIES = {
 
 @router.get("/models/{slug}", response_class=HTMLResponse, include_in_schema=False)
 async def model_detail(slug: str, db: DbSession, request: Request):
+    public_analytics = True
     rows = [(model, price) for model, price in await _priced_rows(db) if model.slug in MODELS]
     if slug in _CATEGORIES:
         modality, heading = _CATEGORIES[slug]
@@ -264,6 +266,7 @@ async def model_detail(slug: str, db: DbSession, request: Request):
         )
         cabinet = escape(base_url + "/cabinet?" + urlencode({"section": "playground", "model": slug}), quote=True)
         partner, session_id = await _partner_from_cookie(request, db)
+        public_analytics = partner is None
         if partner is not None and session_id is not None and available():
             sandbox = (
                 '<h2>Песочница</h2><p>Настройте параметры модели, добавьте референсы и рассчитайте '
@@ -302,6 +305,7 @@ async def model_detail(slug: str, db: DbSession, request: Request):
     response = page(f"{heading} — цены в рублях | Нейроныч", content, pricing=True,
                     seo_path=model_path(slug), seo_headline=heading, seo_description=description,
                     model_page=slug not in _CATEGORIES,
+                    public_analytics=public_analytics,
                     motion_art=CATEGORY_ART.get(rows[0][0].modality))
     if slug not in _CATEGORIES:
         # The authenticated variant may contain a session-bound CSRF token; never cache it.

@@ -6,6 +6,19 @@ from app.catalog.models import Model, PartnerPrice
 from app.infrastructure.config import get_settings
 
 
+async def test_metrika_controls_are_only_rendered_for_configured_api_site(client, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "privacy_policy_url", "https://example.org/privacy")
+    assert 'id="site-analytics"' not in (await client.get("/models")).text
+
+    monkeypatch.setattr(settings, "public_api_base_url", "https://api.xn--e1aikcel5c5a.online")
+    public = await client.get("/models")
+    assert 'id="site-analytics" data-counter="114887214" hidden' in public.text
+    assert 'src="/ui/metrika.js"' in public.text
+    assert "mc.yandex.ru" not in public.text
+    assert 'id="site-analytics"' not in (await client.get("/cabinet")).text
+
+
 async def test_root_is_a_working_public_entry(client):
     root = await client.get("/")
     docs = await client.get("/docs")
@@ -45,6 +58,7 @@ async def test_public_entry_links_ctas_to_the_configured_telegram_bot(client, mo
         ("brand.js", "text/javascript"),
         ("motion.css", "text/css"),
         ("motion.js", "text/javascript"),
+        ("metrika.js", "text/javascript"),
         ("logo-mark.svg", "image/svg+xml"),
         ("neuronych.webp", "image/webp"),
     ],
