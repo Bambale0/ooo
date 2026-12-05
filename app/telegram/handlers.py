@@ -179,13 +179,14 @@ async def home(event, db, dialog) -> None:
     if partner:
         await show(
             event,
-            f"Рады видеть вас в Нейроныче! 👋\n"
+            'Рады видеть вас в Нейроныче! <tg-emoji emoji-id="5472055112702629499">👋</tg-emoji>\n'
             f"Баланс: {partner.balance_rub:.2f} ₽\n\n"
             "Что хотите сделать?\n"
-            "🎬 Попробовать генерацию видео бесплатно.\n"
-            "🤖 Заказать бота для автоматизации или работы с AI.\n\n"
+            '<tg-emoji emoji-id="5375464961822695044">🎬</tg-emoji> Попробовать генерацию видео бесплатно.\n'
+            '<tg-emoji emoji-id="5372981976804366741">🤖</tg-emoji> Заказать бота для автоматизации или работы с AI.\n\n'
             "Все остальные разделы — на кнопках ниже. /start — главное меню.",
             home_keyboard(admin=is_admin(actor(event))),
+            parse_mode="HTML",
         )
     else:
         pending = (
