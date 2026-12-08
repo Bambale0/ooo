@@ -314,7 +314,7 @@ function ModelProfile({ model, base }: { model: Model; base: string }) {
   </>;
 }
 
-export default function DashboardPage({ onSettled }: { onSettled: () => void }) {
+export default function DashboardPage({ onSettled }: { onSettled?: () => void } = {}) {
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [classic, setClassic] = useState(CLASSIC);
@@ -355,6 +355,10 @@ export default function DashboardPage({ onSettled }: { onSettled: () => void }) 
         if (!controller.signal.aborted) setLoad({ status: "error", message: "Не удалось загрузить данные. Повторите попытку." });
       }
     }
+    if (!onSettled) {
+      void getData();
+      return () => controller.abort();
+    }
     const timeout = window.setTimeout(() => {
       if (!controller.signal.aborted) {
         controller.abort();
@@ -363,9 +367,9 @@ export default function DashboardPage({ onSettled }: { onSettled: () => void }) 
     }, 25000);
     void getData().finally(() => window.clearTimeout(timeout));
     return () => { window.clearTimeout(timeout); controller.abort(); };
-  }, [attempt]);
+  }, [attempt, onSettled]);
 
-  useEffect(() => { if (load.status !== "loading") onSettled(); }, [load.status, onSettled]);
+  useEffect(() => { if (load.status !== "loading") onSettled?.(); }, [load.status, onSettled]);
 
   if (load.status !== "ready") return <main className="mx-auto max-w-xl px-6 py-24">
     <Brand />
@@ -374,7 +378,9 @@ export default function DashboardPage({ onSettled }: { onSettled: () => void }) 
       {load.status === "loading" ? "Загрузка данных кабинета…" : load.message}
     </p>
     <div className="mt-8 flex flex-wrap gap-5">
-      <a href={classic} className="inline-flex min-h-11 items-center text-acid underline underline-offset-4">
+      <a href={onSettled && load.status === "error" && load.login ? "/cabinet-ui/telegram/" : classic}
+        data-document-navigation={onSettled && load.status === "error" && load.login ? true : undefined}
+        className="inline-flex min-h-11 items-center text-acid underline underline-offset-4">
         {load.status === "error" && load.login ? "Войти" : "Открыть обычный кабинет"}
       </a>
       {load.status === "error" && !load.login && <>
@@ -386,7 +392,7 @@ export default function DashboardPage({ onSettled }: { onSettled: () => void }) 
 
   const { data } = load;
   const section = "section" in data ? data.section : "integration";
-  return <div className="studio-dashboard min-h-screen bg-cult-black font-sans text-cult-text">
+  return <div className={(onSettled ? "studio-dashboard " : "") + "min-h-screen bg-cult-black font-sans text-cult-text"}>
     <a href="#main-content" className="fixed left-4 top-4 z-[110] -translate-y-32 bg-acid px-4 py-3 text-cult-black focus:translate-y-0">К содержимому</a>
     <Sidebar data={data} section={section} />
     <main id="main-content" tabIndex={-1} className="min-w-0 px-5 py-6 sm:px-8 sm:py-8 lg:ml-64 lg:px-12 xl:px-16">

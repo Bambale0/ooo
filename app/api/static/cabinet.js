@@ -15,6 +15,10 @@ window.NeironychTelegramAuth = async function (user) {
       body: JSON.stringify({ ...user, csrf })
     });
     if (!response.ok) throw new Error("login_rejected");
+    if (location.pathname === "/cabinet-ui/telegram/" && document.querySelector('meta[name="tg-studio-login"]')) {
+      window.location.reload();
+      return;
+    }
     const params = new URLSearchParams(location.search);
     const model = params.get("model");
     const target = params.get("section") === "playground" && model && /^[a-zA-Z0-9._-]{1,80}$/.test(model)

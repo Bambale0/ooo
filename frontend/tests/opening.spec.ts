@@ -19,7 +19,7 @@ test.beforeEach(async ({ page }) => {
 
 test("fast data does not dismiss the opening before ended", async ({ page }) => {
   const response = page.waitForResponse("**/cabinet/integration-data*");
-  await page.goto("/cabinet-ui/", { waitUntil: "domcontentloaded" });
+  await page.goto("/cabinet-ui/telegram/", { waitUntil: "domcontentloaded" });
   await response;
   const video = page.getByTestId("studio-opening-video");
   await expect(video).toBeVisible();
@@ -37,7 +37,7 @@ test("ended retains opening until slow initial data settles", async ({ page }) =
     await held;
     await route.fulfill({ json: data });
   });
-  await page.goto("/cabinet-ui/", { waitUntil: "domcontentloaded" });
+  await page.goto("/cabinet-ui/telegram/", { waitUntil: "domcontentloaded" });
   await page.getByTestId("studio-opening-video").dispatchEvent("ended");
   await expect(page.getByTestId("studio-opening")).toHaveAttribute("data-phase", "ended");
   release();
@@ -46,7 +46,7 @@ test("ended retains opening until slow initial data settles", async ({ page }) =
 });
 
 test("media error falls back; reduced motion avoids video", async ({ page }) => {
-  await page.goto("/cabinet-ui/", { waitUntil: "domcontentloaded" });
+  await page.goto("/cabinet-ui/telegram/", { waitUntil: "domcontentloaded" });
   await page.getByTestId("studio-opening-video").dispatchEvent("error");
   await expect(page.getByTestId("balance")).toBeVisible();
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -60,13 +60,27 @@ test("internal navigation does not replay; reload plays again", async ({ page })
     section: "activity", docsUrl: "/docs", balanceDisplay: "420.75 ₽",
     usage: {days:30, requests:0, completed:0, failed:0, spent:"0.00", daily:[], models:[]}
   }}));
-  await page.goto("/cabinet-ui/", { waitUntil: "domcontentloaded" });
+  await page.goto("/cabinet-ui/telegram/", { waitUntil: "domcontentloaded" });
   await page.getByTestId("studio-opening-video").dispatchEvent("ended");
   await page.getByRole("navigation", {name:"Разделы личного кабинета"}).getByRole("link",{name:"Аналитика",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Аналитика"})).toBeVisible();
+  await expect(page).toHaveURL(/cabinet-ui\/telegram\/\?section=activity/);
   await expect(page.getByTestId("studio-opening")).toHaveCount(0);
   await page.reload({waitUntil:"domcontentloaded"});
   await expect(page.getByTestId("studio-opening-video")).toBeVisible();
   await page.getByTestId("studio-opening-video").dispatchEvent("ended");
   await expect(page.getByRole("heading",{name:"Аналитика"})).toBeVisible();
+});
+
+
+test("ordinary browser cabinet never requests the Telegram opening", async ({ page }) => {
+  const studioMedia: string[] = [];
+  page.on("request", request => {
+    if (request.url().endsWith("/ui/studio-opening.mp4")) studioMedia.push(request.url());
+  });
+  await page.goto("/cabinet-ui/", { waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("balance")).toBeVisible();
+  await expect(page.getByTestId("studio-opening")).toHaveCount(0);
+  await expect(page.locator(".studio-dashboard")).toHaveCount(0);
+  expect(studioMedia).toEqual([]);
 });

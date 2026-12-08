@@ -17,7 +17,7 @@ def test_home_menus_do_not_offer_trials(monkeypatch):
     for admin in (False, True):
         buttons = [b for row in home_keyboard(admin=admin).inline_keyboard for b in row]
         assert all(b.callback_data != "trials" and "Бесплатные видеотесты" not in b.text for b in buttons)
-        assert any(b.url and b.url.endswith('/cabinet') for b in buttons)
+        assert all(b.url is None and b.web_app is None for b in buttons)
 
 
 async def signed_browser(browser, monkeypatch, partner):

@@ -646,6 +646,47 @@ async def test_packaged_react_shell_preserves_auth_and_classic_fallback(
     assert unavailable.status_code == 303
 
 
+async def test_telegram_studio_keeps_existing_signed_session_and_web_routes(
+    portal_browser, portal_accounts, monkeypatch, tmp_path,
+):
+    from app.dashboard import react_ui
+
+    own, _, _, _, raw_secret = portal_accounts
+    monkeypatch.setattr(react_ui, "_BUILD_ROOT", tmp_path)
+    (tmp_path / "index.html").write_text("<html>Ordinary React cabinet</html>", encoding="utf-8")
+    (tmp_path / "_next" / "static").mkdir(parents=True)
+    (tmp_path / "telegram").mkdir()
+    (tmp_path / "telegram" / "index.html").write_text("<html>Telegram Studio shell</html>", encoding="utf-8")
+
+    path = react_ui.TELEGRAM_STUDIO_PATH
+    anon = await portal_browser.get(path + "?return_to=https://example.net/")
+    assert anon.status_code == 200 and 'name="tg-studio-login"' in anon.text
+    assert "Telegram Studio shell" not in anon.text and "https://example.net/" not in anon.text
+    assert "no-store" in anon.headers["cache-control"] and anon.headers["vary"] == "Cookie"
+    csrf = re.search(r'<meta name="tg-login-csrf" content="([^"]+)"', anon.text).group(1)
+    payload = {**_telegram_data(own.telegram_id), "csrf": csrf}
+    rejected = await portal_browser.post("/cabinet/telegram", json=payload, headers={"Origin": "https://example.net"})
+    assert rejected.status_code == 403
+    assert (await portal_browser.get("/cabinet/integration-data")).status_code == 401
+    login = await portal_browser.post(
+        "/cabinet/telegram", json=payload,
+        headers={"Origin": get_settings().public_api_base_url.rstrip("/")},
+    )
+    assert login.status_code == 200 and login.json() == {"redirect": "/cabinet"}
+    assert portal_browser.cookies.get(cabinet._SESSION_COOKIE)
+
+    authenticated = await portal_browser.get(path)
+    assert authenticated.status_code == 200 and "Telegram Studio shell" in authenticated.text
+    assert authenticated.headers["vary"] == "Cookie"
+    integration_data = await portal_browser.get("/cabinet/integration-data")
+    assert integration_data.status_code == 200
+    assert "Foreign Tenant Secret" not in integration_data.text and raw_secret not in integration_data.text
+    regular = await portal_browser.get("/cabinet-ui/")
+    assert "Ordinary React cabinet" in regular.text and "Telegram Studio shell" not in regular.text
+    regular_redirect = await portal_browser.get("/cabinet?section=activity", follow_redirects=False)
+    assert regular_redirect.headers["location"] == "/cabinet-ui/?section=activity"
+
+
 async def test_cult_theme_covers_all_html_surfaces(portal_browser, db_session, portal_accounts, monkeypatch):
     from app.contracts.registry import MODELS
     from app.dashboard.yandex import _failure
