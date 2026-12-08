@@ -4,8 +4,10 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.catalog.models import PartnerPrice, PartnerPriceSnapshot
+from app.catalog.happywan_pricing import MODEL, happywan_rate
+from app.catalog.models import Model, PartnerPrice, PartnerPriceSnapshot
 from app.catalog.video_edit_pricing import published_new_partner_rate
+from app.infrastructure.config import get_settings
 
 
 @dataclass(frozen=True)
@@ -68,6 +70,26 @@ async def effective_partner_prices(
     if partner is None:
         return []
     margin = partner.minimum_gross_margin
+    model = await db.get(Model, model_id)
+    if model is not None and model.slug == MODEL:
+        from app.billing.fx import current_fx
+
+        settings = get_settings()
+        configured_partner = settings.happywan_only_tm_partner_id
+        if not configured_partner and not (
+            model.status == "draft" and partner.is_admin and partner.id == settings.happywan_smoke_admin_partner_id
+        ):
+            return []
+        fx = fx if fx is not None else (await current_fx(db))["rate"]
+        prices = (await db.scalars(select(PartnerPrice).where(PartnerPrice.model_id == model_id))).all()
+        return [
+            EffectivePartnerPrice(
+                id=p.id, model_id=p.model_id, mode=p.mode, resolution=p.resolution,
+                price_rub=happywan_rate(p.provider_cost_usdt, fx, only_tm=partner.id == configured_partner),
+                provider_cost_usdt=p.provider_cost_usdt, billing_unit=p.billing_unit,
+            )
+            for p in prices
+        ]
     await _snapshot_new_variants_for_partner(db, partner_id=partner_id, model_id=model_id)
     rows = (
         await db.execute(

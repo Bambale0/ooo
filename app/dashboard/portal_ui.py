@@ -13,6 +13,8 @@ from fastapi.responses import HTMLResponse
 
 from app.accounts.models import ApiKey, Partner
 from app.billing.models import LedgerEntry
+from app.catalog.happywan_pricing import MODEL as HAPPYWAN_MODEL
+from app.catalog.happywan_pricing import happywan_rate
 from app.catalog.video_edit_pricing import EDIT_MODE, EDIT_MODEL, edit_markup, retail_rate
 from app.generations.models import Generation
 from app.infrastructure.config import get_settings
@@ -433,11 +435,15 @@ def logs_view(
     )
 
 
-async def catalog_tariffs(db, tariff_rows: list, *, minimum_margin: Decimal = Decimal(0)) -> list[dict]:
+async def catalog_tariffs(
+    db, tariff_rows: list, *, minimum_margin: Decimal = Decimal(0), partner_id: str | None = None,
+) -> list[dict]:
     """Only public retail display values; shared with classic HTML rendering."""
-    needs_live_fx = not minimum_margin and any(
-        model.slug == EDIT_MODEL and rate.mode == EDIT_MODE
-        and snapshot is None and edit_markup(model.slug) is not None
+    needs_live_fx = any(
+        model.slug == HAPPYWAN_MODEL or (
+            not minimum_margin and model.slug == EDIT_MODEL and rate.mode == EDIT_MODE
+            and snapshot is None and edit_markup(model.slug) is not None
+        )
         for model, rate, snapshot in tariff_rows
     )
     fx = Decimal("1")
@@ -460,7 +466,13 @@ async def catalog_tariffs(db, tariff_rows: list, *, minimum_margin: Decimal = De
         "million_tokens": "за млн токенов", "image_reference": "за референс",
     }
     for model, rate, snapshot in tariff_rows:
-        if minimum_margin:
+        if model.slug == HAPPYWAN_MODEL:
+            preferred_partner = get_settings().happywan_only_tm_partner_id
+            price = (
+                _rub(happywan_rate(rate.provider_cost_usdt, fx, only_tm=partner_id == preferred_partner))
+                if preferred_partner and fx > 0 else "По запросу"
+            )
+        elif minimum_margin:
             price = _rub(snapshot.price_rub) if snapshot is not None else "По запросу"
         elif snapshot is not None:
             price = _rub(snapshot.price_rub)
@@ -472,7 +484,7 @@ async def catalog_tariffs(db, tariff_rows: list, *, minimum_margin: Decimal = De
         if rate.resolution != "default":
             label += f" · {rate.resolution}"
         unit = units.get(rate.billing_unit, rate.billing_unit)
-        if rate.mode == "video_input":
+        if rate.mode == "video_input" or model.slug == HAPPYWAN_MODEL:
             unit = "за секунду входа и выхода"
         if rate.mode == "cache_write_tokens" and price == _rub(Decimal("0")):
             price = "Без доплаты"
@@ -486,7 +498,9 @@ async def catalog_tariffs(db, tariff_rows: list, *, minimum_margin: Decimal = De
     ]
 
 
-async def models_view(db, tariff_rows: list, search: str, *, minimum_margin: Decimal = Decimal(0)) -> str:
+async def models_view(
+    db, tariff_rows: list, search: str, *, minimum_margin: Decimal = Decimal(0), partner_id: str | None = None,
+) -> str:
     title = _heading(
         "КАТАЛОГ / MODELS", "Модели и тарифы",
         "Только модели, доступные вашему аккаунту. Все тарифы показаны в рублях.",
@@ -500,7 +514,7 @@ async def models_view(db, tariff_rows: list, search: str, *, minimum_margin: Dec
         f' placeholder="Найти модель..." maxlength="80" value="{_e(search)}"></label>'
         '<button class="button button-secondary" type="submit">Найти</button></form>'
     )
-    models = await catalog_tariffs(db, tariff_rows, minimum_margin=minimum_margin)
+    models = await catalog_tariffs(db, tariff_rows, minimum_margin=minimum_margin, partner_id=partner_id)
     rows = [
         (
             f'<strong class="model-name">{_e(model["name"])}</strong><small class="model-id">{_e(model["id"])}</small>',

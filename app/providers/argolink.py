@@ -235,6 +235,11 @@ class ArgoLinkAdapter:
         result_url = f"{self.base_url}/v1/videos/{provider_task_id}/content" if status == "completed" else None
         raw_error = self._extract_error(data) if status == "failed" else None
         usage = data.get("usage")
+        if isinstance(usage, dict) and isinstance(usage.get("billed_seconds_exact"), float):
+            # Preserve the JSON decimal lexeme rather than billing on a
+            # binary float; retain the rest of the response's normal types.
+            exact_usage = response.json(parse_float=Decimal).get("usage", {})
+            usage = {**usage, "billed_seconds_exact": str(exact_usage["billed_seconds_exact"])}
         error = data.get("error")
         error_code = error.get("code") if isinstance(error, dict) else None
         # Only an explicitly closed, retryable internal failure permits a new

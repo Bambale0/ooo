@@ -407,6 +407,11 @@ async def list_pricing(db: DbSession) -> list[PricingRead]:
         for model, price in result.all()
         if not (model.slug == EDIT_MODEL and price.mode == EDIT_MODE and edit_markup(model.slug) is None)
     ]
+    fx = Decimal(1)
+    if any(model.slug == "happywan" for model, _ in rows):
+        from app.billing.fx import current_fx
+
+        fx = (await current_fx(db))["rate"]
     return [
         PricingRead(
             model_slug=model.slug,
@@ -414,7 +419,7 @@ async def list_pricing(db: DbSession) -> list[PricingRead]:
             modality=model.modality,
             mode=price.mode,
             resolution=price.resolution,
-            price_rub=standard_partner_rate(model.slug, price, Decimal(1)),
+            price_rub=standard_partner_rate(model.slug, price, fx),
             billing_unit=price.billing_unit,
         )
         for model, price in rows
@@ -448,6 +453,14 @@ async def ensure_model_can_be_enabled(db: DbSession, model: Model | ModelCreate)
         raise HTTPException(409, "operator_model_blocked")
     if MODELS.get(model.slug, {}).get("publication_blocker"):
         raise HTTPException(409, "provider_accounting_review_required")
+    if model.slug == "happywan":
+        from app.accounts.models import Partner
+        from app.infrastructure.config import get_settings
+
+        partner_id = get_settings().happywan_only_tm_partner_id
+        partner = await db.get(Partner, partner_id) if partner_id else None
+        if partner is None or partner.status != "active" or not partner.telegram_id:
+            raise HTTPException(409, "happywan_special_partner_gate_missing")
     if not model.has_provider_integration:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="provider_integration_gate_missing")
     if not model.has_public_docs:
@@ -475,7 +488,7 @@ async def ensure_model_can_be_enabled(db: DbSession, model: Model | ModelCreate)
             for p in prices
         ):
             raise HTTPException(409, "economic_gate_missing")
-        requires_complete_schedule = model.modality in {"llm", "image"} or isinstance(
+        requires_complete_schedule = model.slug == "happywan" or model.modality in {"llm", "image"} or isinstance(
             MODELS[model.slug].get("video_input_mode"), str
         )
         if requires_complete_schedule:

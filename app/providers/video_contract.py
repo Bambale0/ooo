@@ -27,6 +27,8 @@ GROK_RATIOS = {"16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"}
 
 def validate_video_request(payload: ProviderGenerationRequest) -> None:
     """Reject unsupported inputs before reserving funds or contacting the provider."""
+    if payload.model_slug == "happywan":
+        raise ValueError("native_video_endpoint_required")
     if payload.model_slug in REVIEWED_NATIVE_MODELS:
         from app.contracts.registry import validate_request
 

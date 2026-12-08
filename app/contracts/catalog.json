@@ -1699,6 +1699,23 @@
       "checked_at": "2026-10-09",
       "source": "https://argolink.io/en/models/wan-3"
     },
+    "happywan": {
+      "category": "video",
+      "endpoint": "/v1/videos/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "video",
+        "unit": "second",
+        "generation_per_unit": 0.029,
+        "tiers": [
+          {"label": "480p", "price": 0.029},
+          {"label": "720p", "price": 0.058},
+          {"label": "1080p", "price": 0.116}
+        ]
+      },
+      "checked_at": "2026-12-08",
+      "source": "https://argolink.io/en/models/happywan"
+    },
     "wan-3-prime": {
       "category": "video",
       "endpoint": "/v1/videos/generations",
