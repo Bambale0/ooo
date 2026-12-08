@@ -9,6 +9,7 @@ from typing import Protocol
 
 from fastapi import HTTPException
 
+from app.catalog.happywan_pricing import MODEL, happywan_rate
 from app.contracts.registry import MODELS
 from app.infrastructure.config import get_settings
 
@@ -94,4 +95,6 @@ def published_new_partner_rate(price: Price) -> Decimal:
 
 
 def standard_partner_rate(model: str, price: Price, fx: Decimal) -> Decimal:
+    if model == MODEL:
+        return happywan_rate(price.provider_cost_usdt, fx)
     return published_new_partner_rate(price)

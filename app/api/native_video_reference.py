@@ -3,7 +3,7 @@
 import json
 from html import escape
 
-REVIEWED_VIDEO_MODELS = {"kling-4.0", "minimax-h3", "wan-3", "wan-3-prime"}
+REVIEWED_VIDEO_MODELS = {"kling-4.0", "minimax-h3", "wan-3", "wan-3-prime", "happywan"}
 EXAMPLES = {
     "kling-4.0": [
         {"model": "kling-4.0", "prompt": "A slow aerial shot over a foggy pine forest at sunrise",
@@ -21,6 +21,14 @@ EXAMPLES = {
         {"model": "minimax-h3", "prompt": "Move smoothly between the frames", "duration": 5,
          "start_image": {"url": "https://media.example.com/first.png"},
          "end_image": {"url": "https://media.example.com/last.png"}, "aspect_ratio": "adaptive"},
+    ],
+    "happywan": [
+        {"model": "happywan", "prompt": "A slow camera move around a ceramic cup", "duration": 5,
+         "resolution": "720p", "aspect_ratio": "9:16", "generate_audio": False},
+        {"model": "happywan", "prompt": "Follow the movement in @Video 1", "duration": 5,
+         "resolution": "720p", "reference_videos": [{"url": "https://media.example.com/reference.mp4"}]},
+        {"model": "happywan", "prompt": "Make the colors warmer", "omni_reference_task_type": "edit",
+         "resolution": "720p", "reference_videos": [{"url": "https://media.example.com/source.mp4"}]},
     ],
     "wan-3": [
         {"model": "wan-3", "prompt": "A slow camera move around a ceramic cup", "duration": 5,
@@ -63,6 +71,14 @@ LIMITS = {
         "Required prompt: at most 7000 characters. Video/audio references: 2–15 seconds, 15 total per type. "
         "Audio needs an image or video. Frames cannot mix with references; frame aspect_ratio is adaptive "
         "or omitted. No seed or silent output.",
+    ),
+    "happywan": (
+        "2–45 сек; 480p / 720p / 1080p; до 50 изображений, 10 видео и 10 аудио. "
+        "Секунды видеореференсов складываются с секундами результата и оплачиваются по тому же тарифу. "
+        "Фото и аудио не добавляют секунды. Для edit не передавайте duration и aspect_ratio. Seed не поддерживается.",
+        "2–45 seconds; 480p / 720p / 1080p; up to 50 images, 10 videos and 10 audios. "
+        "Reference video seconds are added to output seconds at the same rate. "
+        "Photos and audio do not add seconds. Omit duration and aspect_ratio for edits. Seed is unsupported.",
     ),
     "wan-3": (
         "2–30 сек; 480p / 720p / 1080p; до 10 изображений, 5 видео, 5 аудио, всего 20. "

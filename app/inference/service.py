@@ -15,6 +15,8 @@ from app.billing.service import (
     lock_partner_for_update,
     require_sufficient_balance,
 )
+from app.catalog.happywan_pricing import MODEL as HAPPYWAN_MODEL
+from app.catalog.happywan_pricing import happywan_smoke_allowed
 from app.catalog.models import Model
 from app.catalog.pricing import effective_partner_prices
 from app.catalog.procurement import supports_free_rate
@@ -139,11 +141,19 @@ async def reserve(
         return existing, None
     from app.catalog.access import RESTRICTED_STATUS, has_model_grant
 
+    allowed_statuses = ["production", RESTRICTED_STATUS]
+    if (
+        protocol == "videos/generations" and body["model"] == HAPPYWAN_MODEL and trial_telegram_id is None
+        and happywan_smoke_allowed(partner, get_settings())
+    ):
+        # A reviewed paid canary can use the normal scoped partner API key.
+        # No model inventory visibility or access for any other partner.
+        allowed_statuses.append("draft")
     model = (
         await db.execute(
             select(Model).where(
                 Model.slug == body["model"],
-                Model.status.in_(["production", RESTRICTED_STATUS]),
+                Model.status.in_(allowed_statuses),
             )
         )
     ).scalar_one_or_none()
@@ -235,7 +245,10 @@ async def reserve(
     if long_context is not None:
         # JSON snapshots must retain exact, serialization-safe multiplier values.
         long_context = {key: int(value) if key == "threshold" else str(value) for key, value in long_context.items()}
-    round_charge_up = bool(partner.minimum_gross_margin) and trial_telegram_id is None
+    if model.slug == HAPPYWAN_MODEL:
+        round_charge_up = partner.id != get_settings().happywan_only_tm_partner_id and trial_telegram_id is None
+    else:
+        round_charge_up = bool(partner.minimum_gross_margin) and trial_telegram_id is None
     charge, cost = charges(
         rates, units, divisor=divisor, long_context=long_context, reserve=True, round_charge_up=round_charge_up,
     )
@@ -317,9 +330,14 @@ async def reserve(
     }
     if MODELS[model.slug].get("token_image") is True:
         snapshot["token_image_billing"] = True
+    if model.slug == HAPPYWAN_MODEL:
+        snapshot["happywan_usage_policy"] = "output-plus-video-reference-v1"
+        snapshot["happywan_video_input"] = bool(normalized_video(body).get("reference_videos"))
     if round_charge_up:
         snapshot["round_partner_charge_up"] = True
-        snapshot["minimum_gross_margin"] = str(partner.minimum_gross_margin)
+        snapshot["minimum_gross_margin"] = str(
+            Decimal("0.20") if model.slug == HAPPYWAN_MODEL else partner.minimum_gross_margin
+        )
     if long_context is not None:
         snapshot["long_context"] = long_context
     if client_request_id is not None:

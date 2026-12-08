@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     )
     internal_min_rub_per_usdt: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
     seedance_25_edit_markup_rub_per_second: Decimal | None = Field(default=None, ge=0, allow_inf_nan=False)
+    happywan_only_tm_partner_id: str | None = None
+    happywan_smoke_admin_partner_id: str | None = None
     argolink_base_url: str = "https://argolink.io"
     argolink_api_key: str | None = None
     argolink_shared_fallback_enabled: bool = True

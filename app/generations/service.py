@@ -103,6 +103,8 @@ async def fallback_cost_ceiling_for_request(
     model_id: str,
     request: ProviderGenerationRequest,
 ) -> tuple[str, Decimal] | None:
+    if request.model_slug == "happywan":
+        return None
     capability_mode = "default" if request.mode == "videos/generations" else request.mode
     for provider in FALLBACK_PROVIDERS:
         if provider == "infai" and not infai_supports_request(request):
@@ -639,7 +641,21 @@ async def poll_generation_provider(
             from app.inference.accounting import settle_actual
 
             seconds = result.usage.get("billed_seconds") if isinstance(result.usage, dict) else None
-            if isinstance(seconds, bool) or not isinstance(seconds, int) or seconds < 1:
+            snapshot = generation.request_payload or {}
+            if snapshot.get("happywan_usage_policy") == "output-plus-video-reference-v1":
+                from app.catalog.happywan_pricing import happywan_usage
+
+                try:
+                    seconds = happywan_usage(
+                        result.usage, reserved=snapshot.get("reserved_units", {}).get("seconds"),
+                        has_video_input=snapshot.get("happywan_video_input", False),
+                    )
+                except ValueError:
+                    seconds = None
+                invalid_usage = seconds is None
+            else:
+                invalid_usage = isinstance(seconds, bool) or not isinstance(seconds, int) or seconds < 1
+            if invalid_usage:
                 generation.status = attempt.status = "reconciliation_required"
                 generation.public_error_code = "usage_reconciliation_required"
                 if usage_review:

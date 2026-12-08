@@ -388,7 +388,9 @@ async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
 
         tariff_rows, search = await _catalog_rows(request, db, partner)
         data.update({
-            "models": await catalog_tariffs(db, tariff_rows, minimum_margin=partner.minimum_gross_margin),
+            "models": await catalog_tariffs(
+                db, tariff_rows, minimum_margin=partner.minimum_gross_margin, partner_id=partner.id,
+            ),
             "search": search,
         })
     elif section == "logs":
@@ -552,7 +554,9 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
         ) + "</section>"
     elif section == "models":
         tariff_rows, search = await _catalog_rows(request, db, partner)
-        body = await models_view(db, tariff_rows, search, minimum_margin=partner.minimum_gross_margin)
+        body = await models_view(
+            db, tariff_rows, search, minimum_margin=partner.minimum_gross_margin, partner_id=partner.id,
+        )
     elif section == "keys":
         keys = (
             await db.execute(

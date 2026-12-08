@@ -18,6 +18,7 @@ GEMINI_PROTOCOL = "gemini/generateContent"
 TEXT_BILLING_PROTOCOLS = TEXT_PROTOCOLS | {GEMINI_PROTOCOL}
 IMAGE_PROTOCOLS = {"images/generations", "images/edits"}
 VIDEO_PROTOCOL = "videos/generations"
+HAPPYWAN_MODEL = "happywan"
 PROTOCOLS = TEXT_BILLING_PROTOCOLS | IMAGE_PROTOCOLS | {VIDEO_PROTOCOL}
 MODELS = CATALOG["models"]
 OPERATOR_BLOCKLIST = frozenset(CATALOG.get("operator_blocklist", ()))
@@ -272,7 +273,8 @@ def normalized_video(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def _video_families(model):
-    return model in SEEDANCE, model in KLING_MODELS, model == "minimax-h3", model in {"wan-3", "wan-3-prime"}
+    wan = model in {"wan-3", "wan-3-prime", HAPPYWAN_MODEL}
+    return model in SEEDANCE, model in KLING_MODELS, model == "minimax-h3", wan
 
 
 def video_default_resolution(model):
@@ -288,12 +290,16 @@ def video_duration_limits(model):
         return profile["min_duration"], profile["max_duration"]
     seedance, kling, minimax, wan = _video_families(model)
     url_video = seedance or kling or minimax or wan
+    if model == HAPPYWAN_MODEL:
+        return 2, 45
     maximum = 30 if model in SEEDANCE_25_FAMILY or kling or wan else 15
     minimum = 2 if model == "wan-3" else 3 if kling else 4 if url_video else 1
     return minimum, maximum
 
 
 def video_reference_limits(model):
+    if model == HAPPYWAN_MODEL:
+        return (50, 10, 10, 70)
     if MODELS[model].get("video_text_profile"):
         return (0, 0, 0, 0)
     seedance, kling, minimax, wan = _video_families(model)
@@ -370,7 +376,7 @@ def validate_video(original: dict[str, Any]) -> None:
     seedance = model in SEEDANCE
     kling = model in KLING_MODELS
     minimax = model == "minimax-h3"
-    wan = model in {"wan-3", "wan-3-prime"}
+    wan = model in {"wan-3", "wan-3-prime", HAPPYWAN_MODEL}
     prime = model == "wan-3-prime"
     url_video = seedance or kling or minimax or wan
     draft_task = body.get("draft_task")
@@ -397,7 +403,7 @@ def validate_video(original: dict[str, Any]) -> None:
     minimum, maximum = video_duration_limits(model)
     edit = task_type == "edit"
     extend = task_type == "extend"
-    if edit and model == "wan-3":
+    if edit and model in {"wan-3", HAPPYWAN_MODEL}:
         if any(key in body for key in ("duration", "aspect_ratio", "size")):
             raise ValueError("invalid_edit_request")
     elif edit and (
@@ -466,7 +472,9 @@ def validate_video(original: dict[str, Any]) -> None:
         if len(json.dumps(original, ensure_ascii=False, separators=(",", ":")).encode()) >= 1024 * 1024:
             raise ValueError("video_body_too_large")
         # Wan 3 supports explicit seed and silent video; Prime does not.
-        if model == "wan-3":
+        if model in {"wan-3", HAPPYWAN_MODEL}:
+            if "seed" in body and model == HAPPYWAN_MODEL:
+                raise ValueError("unsupported_generation_control")
             if "seed" in body:
                 integer(body["seed"], "seed", 0, 4294967295)
             if "generate_audio" in body and not isinstance(body["generate_audio"], bool):
@@ -510,13 +518,15 @@ def video_reserve_seconds(original: dict[str, Any]) -> int:
         return int(body.get("duration", profile["default_duration"]))
     refs = body.get("reference_videos", [])
     output = (
-        30
+        (45 if model == HAPPYWAN_MODEL else 30)
         if body.get("omni_reference_task_type") == "edit" or "draft_task" in body
         else int(body.get("duration", 5))
     )
     # Provider validates actual media lengths. Reserve the documented upper bound,
     # never trust a client-supplied duration for billable input media.
     ref_bound = 30 if model in SEEDANCE_25_FAMILY or model in KLING_MODELS else 15
+    if model == HAPPYWAN_MODEL:
+        return output + (45 if refs else 0)
     if model in {"wan-3", "wan-3-prime"} and refs:
         return min(30, output + ref_bound)
     return output + (ref_bound if refs else 0)
