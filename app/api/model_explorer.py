@@ -9,8 +9,9 @@ from decimal import Decimal
 from html import escape
 
 from app.api.seo import model_path
+from app.catalog.happywan_pricing import MODEL as HAPPYWAN_MODEL
 from app.catalog.models import Model, PartnerPrice
-from app.catalog.video_edit_pricing import EDIT_MODE, EDIT_MODEL, standard_partner_rate
+from app.catalog.video_edit_pricing import EDIT_MODE, EDIT_MODEL, published_new_partner_rate, standard_partner_rate
 from app.contracts.registry import MODELS
 from app.infrastructure.urls import docs_href
 
@@ -35,7 +36,16 @@ def _modality(modality: str) -> tuple[str, str]:
     }.get(modality, ("other", "Другое"))
 
 
-def _model_directory(rows: list[tuple[Model, PartnerPrice]], fx: Decimal) -> str:
+_PRICE_UNAVAILABLE = '<span class="muted">Цена временно недоступна</span>'
+
+
+def _rate(slug: str, price: PartnerPrice, fx: Decimal | None) -> Decimal | None:
+    if fx is not None:
+        return standard_partner_rate(slug, price, fx)
+    return None if slug == HAPPYWAN_MODEL else published_new_partner_rate(price)
+
+
+def _model_directory(rows: list[tuple[Model, PartnerPrice]], fx: Decimal | None) -> str:
     """One entry per model; exact tariff configurations remain in the table."""
     grouped: dict[str, list[tuple[Model, PartnerPrice]]] = {}
     for model, price in rows:
@@ -46,13 +56,15 @@ def _model_directory(rows: list[tuple[Model, PartnerPrice]], fx: Decimal) -> str
         _, label = _modality(model.modality)
         by_unit: dict[str, Decimal] = {}
         for _, price in variants:
-            rate = standard_partner_rate(slug, price, fx)
+            rate = _rate(slug, price, fx)
+            if rate is None:
+                continue
             unit = price.billing_unit
             by_unit[unit] = min(by_unit.get(unit, rate), rate)
         prices = "".join(
             f'<span><strong>от {rate:.2f} ₽</strong> {_escape(_unit(unit))}</span>'
             for unit, rate in sorted(by_unit.items())
-        )
+        ) or _PRICE_UNAVAILABLE
         name = f'<h3>{_escape(model.name)}</h3><code>{_escape(slug)}</code>'
         if slug in MODELS:
             url = _escape(model_path(slug))
@@ -68,7 +80,7 @@ def _model_directory(rows: list[tuple[Model, PartnerPrice]], fx: Decimal) -> str
     return '<ul id="model-directory" class="model-directory" hidden>' + "".join(entries) + '</ul>'
 
 
-def render_catalog(rows: list[tuple[Model, PartnerPrice]], fx: Decimal, *, directory: bool = True) -> str:
+def render_catalog(rows: list[tuple[Model, PartnerPrice]], fx: Decimal | None, *, directory: bool = True) -> str:
     """Return a progressive catalog: all published prices work with JS off."""
     title = (
         '<div class="catalog-intro">'
@@ -144,13 +156,12 @@ def render_catalog(rows: list[tuple[Model, PartnerPrice]], fx: Decimal, *, direc
         contract = MODELS.get(model.slug)
         endpoint = contract.get("endpoint") if contract else None
         section = {"video": "video", "image": "images", "text": "text"}.get(kind, "models")
-        rate = standard_partner_rate(model.slug, price, fx)
+        rate = _rate(model.slug, price, fx)
         mode = (
             "edit · с видеореференсом"
             if model.slug == EDIT_MODEL and price.mode == EDIT_MODE
             else price.mode
         )
-        exact_price = f"{rate:.2f}"
         endpoint_html = (
             f'<code class="catalog-endpoint">{_escape(endpoint)}</code>'
             if endpoint else '<span class="muted">Уточняйте в документации</span>'
@@ -162,10 +173,16 @@ def render_catalog(rows: list[tuple[Model, PartnerPrice]], fx: Decimal, *, direc
         if contract:
             model_html = f'<a href="{_escape(model_path(model.slug))}">{model_html}</a>'
         variant_html = f'<strong>{_escape(mode)}</strong><span>{_escape(price.resolution)}</span>'
-        money_html = (
-            f'<strong class="price-number">{exact_price} ₽</strong>'
-            f'<span>{_escape(_unit(price.billing_unit))}</span>'
-        )
+        if rate is None:
+            price_attribute = ""
+            money_html = _PRICE_UNAVAILABLE
+        else:
+            exact_price = f"{rate:.2f}"
+            price_attribute = f'data-price="{exact_price}" '
+            money_html = (
+                f'<strong class="price-number">{exact_price} ₽</strong>'
+                f'<span>{_escape(_unit(price.billing_unit))}</span>'
+            )
         docs = _escape(docs_href(f"?lang=ru#{section}", legacy_path="/guide"))
         link_html = f'<a class="catalog-docs-link" href="{docs}">Документация ↗</a>'
         if contract:
@@ -176,7 +193,7 @@ def render_catalog(rows: list[tuple[Model, PartnerPrice]], fx: Decimal, *, direc
             )
         entries.append(
             f'<tr data-kind="{kind}" data-name="{_escape(model.name.casefold() + " " + model.slug.casefold())}" '
-            f'data-price="{exact_price}" data-model-slug="{_escape(model.slug)}">'
+            f'{price_attribute}data-model-slug="{_escape(model.slug)}">'
             f'<td>{model_html}</td>'
             f'<td><span class="catalog-type catalog-type-{kind}">{_escape(label)}</span></td>'
             f'<td class="catalog-variant">{variant_html}</td>'
