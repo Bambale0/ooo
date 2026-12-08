@@ -2,10 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, type ComponentType } from "react";
 
-// Existing first-party, allowlisted artwork. Replace with the owner-approved
-// opening video when it is supplied; this is not a new approved asset.
-const OPENING_VIDEO = "/ui/motion-hero.mp4";
-const POSTER = "/ui/motion-hero-poster.webp";
+// Owner-approved original only. Do not substitute any other video.
+const OPENING_VIDEO = "/ui/studio-opening.mp4";
 const CLASSIC = "/cabinet?section=integration&ui=classic";
 type Phase = "checking" | "playing" | "blocked" | "ended" | "fallback" | "skip";
 type StudioProps = { onSettled: () => void };
@@ -99,11 +97,9 @@ export default function OpeningGate() {
     {!revealed && <div className="studio-opening" data-testid="studio-opening" data-phase={phase}
       data-native-cursor aria-label="Запуск API Studio">
       <div className="studio-opening-media">
-        {/* Existing same-origin, licensed first-party poster. */}
-        <img src={POSTER} alt="" className="studio-opening-poster" fetchPriority="high" />
         {videoEnabled && <video ref={video} data-testid="studio-opening-video"
           className="studio-opening-video" hidden={phase === "fallback" || phase === "skip"}
-          src={OPENING_VIDEO} poster={POSTER} muted playsInline autoPlay preload="auto"
+          src={OPENING_VIDEO} muted playsInline autoPlay preload="auto"
           disablePictureInPicture aria-hidden="true" tabIndex={-1}
           onPlaying={() => move("playing")}
           onTimeUpdate={event => { lastProgress.current = event.currentTarget.currentTime; }}

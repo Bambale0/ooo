@@ -9,7 +9,7 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(HTMLMediaElement.prototype, "play", { configurable: true, value: () => Promise.resolve() });
   });
-  await page.route("**/ui/motion-hero.mp4", async route => {
+  await page.route("**/ui/studio-opening.mp4", async route => {
     // A held request prevents browser decode/error from racing controlled events.
     await new Promise<void>(resolve => { route.request().frame().page().once("close", () => resolve()); });
     await route.abort().catch(() => undefined);

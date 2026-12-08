@@ -48,9 +48,13 @@ Internal studio links use History API navigation and do not replay the opening.
 A full reload plays it again; classic document navigation from the studio and
 browser history traversal skip replay.
 
-The current media path is the existing approved `/ui/motion-hero.mp4`, **not**
-the newly requested owner video (not available in this task). Replace the
-allowlisted asset/path after the owner supplies the exact source. Verify real
+The only permitted opening is the owner-uploaded original at
+`app/api/static/studio-opening.mp4` (served at `/ui/studio-opening.mp4`).
+Expected original: 12,205,718 bytes, SHA-256
+`6705c69269321a7e98f51bcad4865e26ddd796b41dc484cece0895bda72539f3`.
+The binary still needs to be committed; the integrity test deliberately blocks
+release if it is missing or changed. No alternate video or poster is used.
+Verify real
 playback, duration, buffering, and visual fidelity on Chromium and iOS/WebKit;
 the opening regression tests simulate media events and do not prove decoding.
 No backend, billing, generation or API-key contracts are changed.
