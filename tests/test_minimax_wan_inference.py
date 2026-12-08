@@ -1,4 +1,4 @@
-from decimal import Decimal
+from decimal import ROUND_CEILING, Decimal
 from unittest.mock import AsyncMock
 
 import httpx
@@ -42,13 +42,19 @@ async def test_native_video_reference_accounting_and_idempotency(
         body = {"request_id": "safe-video-task", "model": slug, "status": outcome}
         if outcome == "done":
             body["usage"] = {"output_seconds": 4, "reference_video_seconds": 6, "billed_seconds": 10}
+            if slug == "happywan":
+                body["usage"]["billed_seconds_exact"] = 9.4
         else:
             body["error"] = {"code": "invalid_input", "message": "The source video is invalid."}
         return httpx.Response(200, json=body)
 
     monkeypatch.setattr(get_settings(), "rub_per_usdt", Decimal("84.50"))
+    if slug == "happywan":
+        monkeypatch.setattr(get_settings(), "happywan_only_tm_partner_id", "distinct-fixture-partner")
     retail = ({"768p": Decimal("4.88"), "2k": Decimal("6.99")}[tier]
               if slug == "minimax-h3" else Decimal("25"))
+    if slug == "happywan":
+        retail = cost * Decimal("84.50") / Decimal("0.80")
     rates = [("default", tier, "second", retail, cost)]
     if slug == "kling-4.0":
         default_cost = next(
@@ -70,7 +76,10 @@ async def test_native_video_reference_accounting_and_idempotency(
         response = await client.post("/v1/videos/generations", headers=headers, json=body)
         assert response.status_code == 202, response.text
         generation = await db_session.get(Generation, response.json()["request_id"])
-        assert generation.partner_price_rub == retail * video_reserve_seconds(body)
+        quoted = retail * video_reserve_seconds(body)
+        if slug == "happywan":
+            quoted = quoted.quantize(Decimal("0.01"), rounding=ROUND_CEILING)
+        assert generation.partner_price_rub == quoted
         duplicate = await client.post("/v1/videos/generations", headers=headers, json=body)
         assert duplicate.status_code == 202
         assert duplicate.json()["request_id"] == generation.id
@@ -80,12 +89,15 @@ async def test_native_video_reference_accounting_and_idempotency(
         await poll_generation_provider(db_session, generation)
         await db_session.commit()
         entries = list(await db_session.scalars(select(LedgerEntry).where(LedgerEntry.generation_id == generation.id)))
-        expected = retail * 10 if outcome == "done" else Decimal(0)
+        billed = Decimal("9.4") if slug == "happywan" else Decimal(10)
+        expected = retail * billed if outcome == "done" else Decimal(0)
+        if slug == "happywan":
+            expected = expected.quantize(Decimal("0.01"), rounding=ROUND_CEILING)
         assert sum((row.amount_rub for row in entries), Decimal(0)) == -expected
         if outcome == "done":
             assert generation.status == "completed"
             assert generation.actual_charge_rub == expected
-            assert generation.actual_provider_cost_usdt == cost * 10
+            assert generation.actual_provider_cost_usdt == cost * billed
         else:
             assert generation.status == "failed"
             assert entries == []  # Failed provider work never takes partner funds
@@ -109,7 +121,11 @@ def test_native_wire_body_and_legacy_dto_use_reviewed_contract(slug):
         assert video_request_body(dto) == body
     legacy = ProviderGenerationRequest(generation_id="test", model_slug=slug, mode="default",
                                        resolution=tier, prompt="Animate", duration_seconds=5)
-    assert video_request_body(legacy)["model"] == slug
+    if slug == "happywan":
+        with pytest.raises(ValueError, match="native_video_endpoint_required"):
+            video_request_body(legacy)
+    else:
+        assert video_request_body(legacy)["model"] == slug
 
 
 @pytest.mark.parametrize("lang", ["ru", "en"])
