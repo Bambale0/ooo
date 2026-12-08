@@ -135,20 +135,27 @@ async def test_draft_smoke_visibility_and_scope(client, db_session, monkeypatch)
     model = await db_session.scalar(select(Model).where(Model.slug == "happywan"))
     model.status = "draft"
     await db_session.commit()
+    partner_telegram_id = partner.telegram_id
     monkeypatch.setattr(get_settings(), "happywan_smoke_admin_partner_id", partner.id)
     try:
         rejected = await client.post("/v1/videos/generations", headers=headers, json=BODY)
         assert rejected.status_code == 404
         # A dashboard role alone does not grant supplier canary access.
+        await db_session.refresh(partner)
         partner.is_admin = True
         await db_session.commit()
-        rejected_role = await client.post("/v1/videos/generations", headers=headers, json=BODY)
+        rejected_role = await client.post(
+            "/v1/videos/generations", headers={**headers, "Idempotency-Key": "rejected-role"}, json=BODY,
+        )
         assert rejected_role.status_code == 404
-        monkeypatch.setattr(get_settings(), "admin_telegram_id", partner.telegram_id)
+        monkeypatch.setattr(get_settings(), "admin_telegram_id", partner_telegram_id)
+        await db_session.refresh(partner)
         partner.is_admin = False
         await db_session.commit()
         assert "happywan" not in (await client.get("/api/v1/catalog/models")).text
-        admitted = await client.post("/v1/videos/generations", headers=headers, json=BODY)
+        admitted = await client.post(
+            "/v1/videos/generations", headers={**headers, "Idempotency-Key": "admitted-canary"}, json=BODY,
+        )
         assert admitted.status_code == 202, admitted.text
         assert "happywan" not in (await client.get("/api/v1/catalog/models")).text
     finally:
