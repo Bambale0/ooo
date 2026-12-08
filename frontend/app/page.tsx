@@ -1,5 +1,5 @@
-import DashboardPage from "../components/DashboardPage";
+import OpeningGate from "../components/OpeningGate";
 
 export default function Page() {
-  return <DashboardPage />;
+  return <OpeningGate />;
 }

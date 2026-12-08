@@ -4,6 +4,7 @@ All assets are first-party static media. No model requests are made by this UI.
 """
 
 MOTION_MEDIA = {
+    "studio-opening.mp4": "video/mp4",
     "motion-hero.mp4": "video/mp4",
     "motion-transform.mp4": "video/mp4",
     "motion-chrome.mp4": "video/mp4",

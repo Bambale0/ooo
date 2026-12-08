@@ -34,3 +34,27 @@ the disabled paid request control. It does not submit real paid requests.
 ## Cinematic motion edition
 
 The public FastAPI templates use first-party `motion.css`, `motion.js` and approved WebP/MP4 assets packaged into the existing image. Motion is progressive enhancement, and the native page remains navigable with JS disabled. The hero plays once, the transformation follows scroll in either direction and the chrome loop plays only in view. User pause, reduced-motion, narrow screens and data saving prevent automatic playback; the static poster/portrait remains. The page never starts an inference request. The audio artwork is archived for future use and does not advertise an unsupported audio model. Production media are served only from an explicit allowlist with HTTP byte ranges. Existing theme checks plus motion-specific Chromium tests are mandatory before release.
+
+
+## API Studio opening
+
+The initial page imports only the opening gate; the dashboard, motion libraries,
+and existing workspace are loaded asynchronously while the opening plays.
+The reveal requires both the media `ended` event (or an explicit recovery for
+media errors, autoplay restrictions, or reduced motion) and a settled initial
+session projection. A successfully ended video stays on its last frame while
+the backend responds. No normal playback duration cap is used.
+Internal studio links use History API navigation and do not replay the opening.
+A full reload plays it again; classic document navigation from the studio and
+browser history traversal skip replay.
+
+The only permitted opening is the owner-uploaded original at
+`app/api/static/studio-opening.mp4` (served at `/ui/studio-opening.mp4`).
+Expected original: 12,205,718 bytes, SHA-256
+`6705c69269321a7e98f51bcad4865e26ddd796b41dc484cece0895bda72539f3`.
+The binary still needs to be committed; the integrity test deliberately blocks
+release if it is missing or changed. No alternate video or poster is used.
+Verify real
+playback, duration, buffering, and visual fidelity on Chromium and iOS/WebKit;
+the opening regression tests simulate media events and do not prove decoding.
+No backend, billing, generation or API-key contracts are changed.
