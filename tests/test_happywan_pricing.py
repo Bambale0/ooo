@@ -160,3 +160,45 @@ async def test_draft_smoke_visibility_and_scope(client, db_session, monkeypatch)
         assert "happywan" not in (await client.get("/api/v1/catalog/models")).text
     finally:
         await provider.aclose()
+
+
+async def test_draft_upload_tickets_are_limited_to_verified_operator(client, db_session, monkeypatch):
+    import httpx
+    from sqlalchemy import select
+    from test_native_inference import setup
+
+    from app.catalog.models import Model
+    from app.infrastructure.config import get_settings
+
+    calls = []
+
+    def upload_ticket(request):
+        calls.append(request.url.path)
+        return httpx.Response(201, json={
+            "upload_url": "https://example.test/temporary-put",
+            "media_url": "https://example.test/temporary-read",
+        })
+
+    partner, headers, provider = await setup(
+        db_session, monkeypatch, upload_ticket, model="happywan", category="video",
+        rates=[("default", "720p", "second", Decimal("6.13"), Decimal("0.058"))],
+    )
+    model = await db_session.scalar(select(Model).where(Model.slug == "happywan"))
+    model.status = "draft"
+    settings = get_settings()
+    monkeypatch.setattr(settings, "happywan_smoke_admin_partner_id", partner.id)
+    telegram_id = partner.telegram_id
+    await db_session.commit()
+    body = {"model": "happywan", "type": "image", "content_type": "image/jpeg", "size_bytes": 100}
+    try:
+        assert (await client.post("/v1/media/uploads", json=body)).status_code == 401
+        result = await client.post("/v1/media/uploads", json=body, headers=headers)
+        assert result.status_code == 404
+        assert calls == []
+        monkeypatch.setattr(settings, "admin_telegram_id", telegram_id)
+        result = await client.post("/v1/media/uploads", json=body, headers=headers)
+        assert result.status_code == 201
+        assert result.json()["media_url"] == "https://example.test/temporary-read"
+        assert calls == ["/v1/media/uploads"]
+    finally:
+        await provider.aclose()

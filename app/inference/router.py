@@ -11,9 +11,12 @@ from sqlalchemy import select
 from starlette.datastructures import UploadFile
 
 from app.api.dependencies import DbSession, PartnerAuth, get_partner_auth
+from app.catalog.access import RESTRICTED_STATUS, has_model_grant
+from app.catalog.happywan_pricing import happywan_smoke_allowed
 from app.catalog.models import Model
 from app.contracts.registry import (
     GEMINI_PROTOCOL,
+    HAPPYWAN_MODEL,
     MODELS,
     PROTOCOLS,
     TEXT_BILLING_PROTOCOLS,
@@ -238,6 +241,26 @@ async def media_upload(request: Request, db: DbSession, auth: PartnerAuth = Depe
         raise HTTPException(422, "invalid_request_contract") from None
     if not isinstance(body, dict) or not isinstance(body.get("model"), str) or body["model"] not in MODELS:
         raise HTTPException(422, "unknown_model_contract")
+    if body["model"] == HAPPYWAN_MODEL:
+        settings = get_settings()
+        model = await db.scalar(select(Model).where(Model.slug == HAPPYWAN_MODEL))
+        if model is not None and model.status == "draft":
+            allowed = happywan_smoke_allowed(auth.partner, settings)
+        else:
+            allowed = bool(
+                model is not None
+                and auth.partner.status == "active"
+                and settings.happywan_only_tm_partner_id
+                and (
+                    model.status == "production"
+                    or (
+                        model.status == RESTRICTED_STATUS
+                        and await has_model_grant(db, model.id, auth.partner.id)
+                    )
+                )
+            )
+        if not allowed:
+            raise HTTPException(404, "model_not_available")
     adapter = await get_partner_provider_adapter(db, auth.partner.id, "argolink")
     try:
         response = await adapter.native_request("media/uploads", body)
