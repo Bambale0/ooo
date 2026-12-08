@@ -30,7 +30,8 @@ reference seconds are excluded.
   public enablement and no smoke flag are written.
 - If an authorized provider smoke is required, set
   `HAPPYWAN_SMOKE_ADMIN_PARTNER_ID` to the verified administrator partner UUID.
-  Only that active database admin partner, using its scoped partner API key,
+  Only that active partner whose linked Telegram ID matches the configured
+  Telegram operator, using its scoped partner API key,
   can call the draft model via the native endpoint. This does not grant
   access to other accounts or expose the model in catalog. Keep the fixture
   and evidence, including exact usage for video refs.

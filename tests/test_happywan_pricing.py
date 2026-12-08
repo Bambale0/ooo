@@ -139,7 +139,13 @@ async def test_draft_smoke_visibility_and_scope(client, db_session, monkeypatch)
     try:
         rejected = await client.post("/v1/videos/generations", headers=headers, json=BODY)
         assert rejected.status_code == 404
+        # A dashboard role alone does not grant supplier canary access.
         partner.is_admin = True
+        await db_session.commit()
+        rejected_role = await client.post("/v1/videos/generations", headers=headers, json=BODY)
+        assert rejected_role.status_code == 404
+        monkeypatch.setattr(get_settings(), "admin_telegram_id", partner.telegram_id)
+        partner.is_admin = False
         await db_session.commit()
         assert "happywan" not in (await client.get("/api/v1/catalog/models")).text
         admitted = await client.post("/v1/videos/generations", headers=headers, json=BODY)

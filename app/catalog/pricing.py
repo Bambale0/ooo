@@ -4,7 +4,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.catalog.happywan_pricing import MODEL, happywan_rate
+from app.catalog.happywan_pricing import MODEL, happywan_rate, happywan_smoke_allowed
 from app.catalog.models import Model, PartnerPrice, PartnerPriceSnapshot
 from app.catalog.video_edit_pricing import published_new_partner_rate
 from app.infrastructure.config import get_settings
@@ -77,7 +77,7 @@ async def effective_partner_prices(
         settings = get_settings()
         configured_partner = settings.happywan_only_tm_partner_id
         if not configured_partner and not (
-            model.status == "draft" and partner.is_admin and partner.id == settings.happywan_smoke_admin_partner_id
+            model.status == "draft" and happywan_smoke_allowed(partner, settings)
         ):
             return []
         fx = fx if fx is not None else (await current_fx(db))["rate"]

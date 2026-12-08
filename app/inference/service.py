@@ -16,6 +16,7 @@ from app.billing.service import (
     require_sufficient_balance,
 )
 from app.catalog.happywan_pricing import MODEL as HAPPYWAN_MODEL
+from app.catalog.happywan_pricing import happywan_smoke_allowed
 from app.catalog.models import Model
 from app.catalog.pricing import effective_partner_prices
 from app.catalog.procurement import supports_free_rate
@@ -143,7 +144,7 @@ async def reserve(
     allowed_statuses = ["production", RESTRICTED_STATUS]
     if (
         protocol == "videos/generations" and body["model"] == HAPPYWAN_MODEL and trial_telegram_id is None
-        and partner.is_admin and partner.id == get_settings().happywan_smoke_admin_partner_id
+        and happywan_smoke_allowed(partner, get_settings())
     ):
         # A reviewed paid canary can use the normal scoped partner API key.
         # No model inventory visibility or access for any other partner.

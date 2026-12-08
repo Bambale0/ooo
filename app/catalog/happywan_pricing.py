@@ -7,6 +7,18 @@ MARKUP = Decimal("1.50")
 COST_SHARE = Decimal("0.80")
 
 
+def happywan_smoke_allowed(partner, settings) -> bool:
+    # Follow the existing Telegram operator identity, but additionally pin the
+    # authorized active API partner. Do not grant the general database admin role.
+    return bool(
+        settings.happywan_smoke_admin_partner_id
+        and settings.admin_telegram_id
+        and partner.status == "active"
+        and partner.id == settings.happywan_smoke_admin_partner_id
+        and partner.telegram_id == settings.admin_telegram_id
+    )
+
+
 def happywan_rate(cost: Decimal, fx: Decimal, *, only_tm: bool = False) -> Decimal:
     if not cost.is_finite() or not fx.is_finite() or cost <= 0 or fx <= 0:
         raise ValueError("invalid_happywan_procurement")
