@@ -1,8 +1,10 @@
 """Navigation and public catalog regressions: availability, exact prices and safe docs links."""
 
+import re
 from decimal import Decimal
 
 import pytest
+from fastapi import HTTPException
 
 from app.accounts.models import Partner
 from app.catalog.models import Model, PartnerPrice
@@ -112,3 +114,76 @@ async def test_public_catalog_empty_state_has_fallback_for_no_javascript(client)
     assert "Приём заказов ещё не открыт" in response.text
     assert 'href="/docs">Открыть документацию' in response.text
     assert 'id="price-search"' not in response.text
+
+
+@pytest.mark.parametrize("current_rate", (Decimal("84.50"), Decimal("91.73"), None))
+async def test_happywan_html_uses_public_price_fx_without_repricing_other_models(
+    client, db_session, monkeypatch, current_rate,
+):
+    happywan = Model(slug="happywan", name="HappyWan", modality="video", status="production")
+    other = Model(slug="seedance-2.0", name="Seedance 2.0", modality="video", status="production")
+    db_session.add_all([happywan, other])
+    await db_session.flush()
+    for resolution, cost in (("480p", "0.029"), ("720p", "0.058"), ("1080p", "0.116")):
+        db_session.add(PartnerPrice(
+            model_id=happywan.id, mode="default", resolution=resolution,
+            price_rub=Decimal("999.99"), billing_unit="second", provider_cost_usdt=Decimal(cost),
+        ))
+    db_session.add(PartnerPrice(
+        model_id=other.id, mode="default", resolution="720p", price_rub=Decimal("9.55"),
+        new_partner_price_rub=Decimal("10.27"), billing_unit="second", provider_cost_usdt=Decimal("0.07"),
+    ))
+    await db_session.commit()
+
+    calls = 0
+
+    async def current_fx(db):
+        nonlocal calls
+        calls += 1
+        if current_rate is None:
+            raise HTTPException(503, "provider_temporarily_unavailable")
+        return {"rate": current_rate}
+
+    monkeypatch.setattr("app.billing.fx.current_fx", current_fx)
+    public = await client.get("/api/v1/catalog/pricing")
+    if current_rate is None:
+        assert public.status_code == 503
+        expected = {}
+    else:
+        assert public.status_code == 200
+        expected = {
+            row["resolution"]: f'{Decimal(row["price_rub"]):.2f}'
+            for row in public.json() if row["model_slug"] == "happywan"
+        }
+        assert len(expected) == 3
+
+    for path in ("/prices", "/models", "/models/video", "/models/happywan"):
+        response = await client.get(path)
+        assert response.status_code == 200
+        body = response.text
+        rows = {
+            resolution: row
+            for row in re.findall(r'<tr [^>]*data-model-slug="happywan">.*?</tr>', body)
+            for resolution in re.findall(r'<span>([0-9]+p)</span>', row)
+        }
+        assert set(rows) == {"480p", "720p", "1080p"}
+        for resolution, row in rows.items():
+            if expected:
+                assert f'data-price="{expected[resolution]}"' in row
+                assert f'{expected[resolution]} ₽' in row
+            else:
+                assert "data-price=" not in row
+                assert "Цена временно недоступна" in row
+        if path != "/models/happywan":
+            assert 'data-price="10.27" data-model-slug="seedance-2.0"' in body
+            if expected:
+                assert f'от {min(expected.values(), key=Decimal)} ₽' in body
+            else:
+                assert "Цена временно недоступна" in body.split('class="directory-prices"', 1)[1]
+        assert "999.99" not in body
+    assert calls == 5
+
+    fixed_price_page = await client.get("/models/seedance-2.0")
+    assert fixed_price_page.status_code == 200
+    assert "10.27 ₽" in fixed_price_page.text
+    assert calls == 5

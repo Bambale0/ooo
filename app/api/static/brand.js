@@ -144,8 +144,12 @@
     function update() {
       const query = normalize(search.value);
       const sorted = [...indexed].sort((a, b) => {
-        if (sorting.value === 'price-asc') return a.price - b.price || a.i - b.i;
-        if (sorting.value === 'price-desc') return b.price - a.price || a.i - b.i;
+        if (sorting.value === 'price-asc' || sorting.value === 'price-desc') {
+          const unknown = Number(!Number.isFinite(a.price)) - Number(!Number.isFinite(b.price));
+          if (unknown) return unknown;
+          const difference = sorting.value === 'price-asc' ? a.price - b.price : b.price - a.price;
+          return difference || a.i - b.i;
+        }
         return a.name.localeCompare(b.name, 'ru') || a.i - b.i;
       });
       let shown = 0;
