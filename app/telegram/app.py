@@ -253,7 +253,12 @@ async def set_bot_commands(bot: Bot) -> None:
     menu = MenuButtonWebApp(text="API Studio", web_app=web_app)
     try:
         current = await bot.get_chat_menu_button(request_timeout=8)
-        if current != menu:
+        # aiogram models compare their bound Bot context as well as wire fields.
+        if not (
+            isinstance(current, MenuButtonWebApp)
+            and current.text == menu.text
+            and current.web_app.url == menu.web_app.url
+        ):
             await bot.set_chat_menu_button(menu_button=menu, request_timeout=8)
     except TelegramAPIError as exc:
         logger.warning("telegram_studio_menu_registration_failed", extra={"error_type": type(exc).__name__})

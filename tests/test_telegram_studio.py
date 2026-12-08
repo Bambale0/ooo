@@ -26,7 +26,9 @@ async def test_native_menu_and_quick_command_use_same_studio_path_without_chat_o
     assert set(args) == {"menu_button", "request_timeout"}
     assert isinstance(menu, MenuButtonWebApp)
     assert menu.web_app.url == "https://studio.example.org/cabinet-ui/telegram/"
-    bot.get_chat_menu_button.return_value = menu.model_copy(deep=True)
+    returned = MenuButtonWebApp.model_validate(menu.model_dump(), context={"bot": bot})
+    assert returned.bot is bot and returned != menu
+    bot.get_chat_menu_button.return_value = returned
     await set_bot_commands(bot)
     assert bot.set_chat_menu_button.await_count == 1
     message = SimpleNamespace(chat=SimpleNamespace(type="private"), answer=AsyncMock())
