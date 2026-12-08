@@ -125,10 +125,13 @@ def _safe(value: object) -> str:
     return escape(str(value if value is not None else "—"), quote=True)
 
 
-def _document(title: str, body: str, *, login: bool = False, csrf: str = "") -> HTMLResponse:
+def _document(
+    title: str, body: str, *, login: bool = False, csrf: str = "", telegram_studio: bool = False,
+) -> HTMLResponse:
     extra = (
-        '<script src="/ui/cabinet.js?v=2" defer></script>'
-        f'<meta name="tg-login-csrf" content="{escape(csrf, quote=True)}">'
+        f'<script src="/ui/cabinet.js?v={3 if telegram_studio else 2}" defer></script>'
+        + ('<meta name="tg-studio-login" content="true">' if telegram_studio else '')
+        + f'<meta name="tg-login-csrf" content="{escape(csrf, quote=True)}">'
         if login
         else ""
     )
@@ -156,12 +159,12 @@ def _document(title: str, body: str, *, login: bool = False, csrf: str = "") -> 
     return HTMLResponse(html, headers={**_HEADERS, "Referrer-Policy": "same-origin"})
 
 
-def _login_page(csrf: str, *, model: str = "") -> HTMLResponse:
+def _login_page(csrf: str, *, model: str = "", telegram_studio: bool = False) -> HTMLResponse:
     from app.dashboard.yandex import configuration_errors, configured
 
     bot = get_settings().telegram_bot_username or ""
     telegram_ready = bool(re.fullmatch(r"[A-Za-z0-9_]{5,32}", bot))
-    yandex_ready = configured() and not configuration_errors()
+    yandex_ready = not telegram_studio and configured() and not configuration_errors()
     if not telegram_ready and not yandex_ready:
         body = (
             '<section class="login-card"><p class="eyebrow">Личный кабинет</p>'
@@ -169,9 +172,10 @@ def _login_page(csrf: str, *, model: str = "") -> HTMLResponse:
             '<p>Telegram-бот ещё не настроен для авторизации на сайте.</p></section>'
         )
         return _document("Вход", body)
+    heading = "Вход в API Studio" if telegram_studio else "Личный кабинет"
     body = (
         '<section class="login-card"><p class="eyebrow">Партнёрам</p>'
-        '<h1>Личный кабинет</h1>'
+        f'<h1>{heading}</h1>'
     )
     if telegram_ready:
         body += (
@@ -200,7 +204,18 @@ def _login_page(csrf: str, *, model: str = "") -> HTMLResponse:
             '<p class="hint">Войдите или создайте аккаунт через Яндекс ID. Telegram не требуется.</p>'
         )
     body += '</section>'
-    return _document("Вход", body, login=True, csrf=csrf)
+    return _document("Вход", body, login=True, csrf=csrf, telegram_studio=telegram_studio)
+
+
+def telegram_studio_login() -> HTMLResponse:
+    """Use the existing Telegram login proof and session, in this WebView."""
+    csrf = secrets.token_urlsafe(32)
+    response = _login_page(csrf, telegram_studio=True)
+    response.set_cookie(
+        _LOGIN_COOKIE, csrf, max_age=_AUTH_TTL, secure=True, httponly=True, samesite="strict", path="/",
+    )
+    response.headers["Vary"] = "Cookie"
+    return response
 
 
 async def _partner_from_cookie(request: Request, db: DbSession) -> tuple[Partner | None, str | None]:

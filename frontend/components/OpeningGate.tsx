@@ -18,7 +18,7 @@ function shouldPlayOpening() {
   // when its source is the same studio; explicit reload is always a new opening.
   try {
     const referrer = new URL(document.referrer);
-    return !(referrer.origin === location.origin && referrer.pathname === "/cabinet-ui/");
+    return !(referrer.origin === location.origin && referrer.pathname === "/cabinet-ui/telegram/");
   } catch { return true; }
 }
 

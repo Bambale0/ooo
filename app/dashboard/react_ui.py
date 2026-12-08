@@ -11,6 +11,7 @@ from app.api.dependencies import DbSession
 
 router = APIRouter(include_in_schema=False)
 _BUILD_ROOT = Path("/app/cabinet-ui")
+TELEGRAM_STUDIO_PATH = "/cabinet-ui/telegram/"
 REACT_WORKSPACE_SECTIONS = frozenset({
     "overview", "activity", "logs", "ledger", "models", "keys", "settings", "credits", "invoices",
     "referrals", "notifications", "playground",
@@ -46,6 +47,22 @@ async def dashboard(request: Request, db: DbSession):
         )
     return FileResponse(
         _BUILD_ROOT / "index.html", media_type="text/html",
+        headers={**_HEADERS, "Vary": "Cookie", "Referrer-Policy": "same-origin"},
+    )
+
+
+@router.get(TELEGRAM_STUDIO_PATH)
+async def telegram_studio(request: Request, db: DbSession):
+    from app.dashboard.web import _HEADERS, _partner_from_cookie, telegram_studio_login
+
+    index = _BUILD_ROOT / "telegram" / "index.html"
+    if not available() or not index.is_file():
+        raise HTTPException(503, "telegram_studio_unavailable", headers=_HEADERS)
+    partner, session_id = await _partner_from_cookie(request, db)
+    if partner is None or session_id is None:
+        return telegram_studio_login()
+    return FileResponse(
+        index, media_type="text/html",
         headers={**_HEADERS, "Vary": "Cookie", "Referrer-Policy": "same-origin"},
     )
 

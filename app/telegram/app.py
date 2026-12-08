@@ -2,12 +2,25 @@
 
 import logging
 from decimal import InvalidOperation
+from urllib.parse import urlsplit
 
 from aiogram import BaseMiddleware, Bot, Dispatcher, Router
-from aiogram.types import BotCommand, BotCommandScopeDefault, CallbackQuery, Message
+from aiogram.exceptions import TelegramAPIError
+from aiogram.filters import Command
+from aiogram.types import (
+    BotCommand,
+    BotCommandScopeDefault,
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    MenuButtonWebApp,
+    Message,
+    WebAppInfo,
+)
 from fastapi import HTTPException
 from pydantic import ValidationError
 
+from app.dashboard.react_ui import TELEGRAM_STUDIO_PATH
 from app.infrastructure.config import get_settings
 from app.infrastructure.database import SessionLocal
 from app.payments.crypto_pay import CryptoPayError
@@ -188,6 +201,8 @@ def create_dispatcher() -> Dispatcher:
         if not await payment_methods.handle_callback(event, db, dialog):
             await handle_callback(event, db, dialog)
 
+    router.message.register(open_studio, Command("app"))
+
     @router.message()
     async def message(event: Message, db, dialog) -> None:
         if not await payment_methods.handle_message(event, db, dialog):
@@ -197,8 +212,53 @@ def create_dispatcher() -> Dispatcher:
     return dispatcher
 
 
-async def set_bot_commands(bot: Bot) -> None:
-    await bot.set_my_commands(
-        [BotCommand(command="start", description="Кабинет"), BotCommand(command="cancel", description="Отменить ввод")],
-        scope=BotCommandScopeDefault(),
+def studio_web_app() -> WebAppInfo | None:
+    try:
+        public = urlsplit(get_settings().public_api_base_url)
+        if public.scheme == "https" and public.hostname and public.username is None and public.password is None:
+            return WebAppInfo(url=f"https://{public.netloc}{TELEGRAM_STUDIO_PATH}")
+    except ValueError:
+        pass
+    return None
+
+
+async def open_studio(message: Message) -> None:
+    if message.chat.type != "private":
+        return
+    web_app = studio_web_app()
+    if web_app is None:
+        await message.answer("API Studio пока недоступна.")
+        return
+    await message.answer(
+        "API Studio открывается внутри Telegram.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="Открыть API Studio", web_app=web_app)]
+        ]),
     )
+
+
+async def set_bot_commands(bot: Bot) -> None:
+    web_app = studio_web_app()
+    commands = [BotCommand(command="start", description="Кабинет")]
+    if web_app is not None:
+        commands.append(BotCommand(command="app", description="Открыть API Studio"))
+    commands.append(BotCommand(command="cancel", description="Отменить ввод"))
+    try:
+        await bot.set_my_commands(commands, scope=BotCommandScopeDefault(), request_timeout=8)
+    except TelegramAPIError as exc:
+        logger.warning("telegram_commands_registration_failed", extra={"error_type": type(exc).__name__})
+    if web_app is None:
+        logger.warning("telegram_studio_menu_missing_https_origin")
+        return
+    menu = MenuButtonWebApp(text="API Studio", web_app=web_app)
+    try:
+        current = await bot.get_chat_menu_button(request_timeout=8)
+        # aiogram models compare their bound Bot context as well as wire fields.
+        if not (
+            isinstance(current, MenuButtonWebApp)
+            and current.text == menu.text
+            and current.web_app.url == menu.web_app.url
+        ):
+            await bot.set_chat_menu_button(menu_button=menu, request_timeout=8)
+    except TelegramAPIError as exc:
+        logger.warning("telegram_studio_menu_registration_failed", extra={"error_type": type(exc).__name__})

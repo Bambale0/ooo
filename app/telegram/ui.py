@@ -7,8 +7,6 @@ from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from app.infrastructure.config import get_settings
-
 logger = logging.getLogger(__name__)
 MSK = ZoneInfo("Europe/Moscow")
 
@@ -47,11 +45,10 @@ def keyboard(*buttons: tuple[str, str], back: str | None = "main_menu") -> Inlin
 
 
 def home_keyboard(*, admin: bool = False) -> InlineKeyboardMarkup:
-    """Mobile-first hub: two primary paths, compact grouped secondary actions."""
+    """Mobile-first bot actions; Studio only launches from native Telegram controls."""
     builder = InlineKeyboardBuilder()
     actions = [
         ("Заказать разработку бота", "5372981976804366741", "dev:start"),
-        ("Веб-кабинет", "5399898266265475100", get_settings().public_api_base_url.rstrip("/") + "/cabinet"),
         ("Баланс", "5375296873982604963", "balance"),
         ("API-ключи", "5330115548900501467", "api_keys:0"),
         ("История", "5431736674147114227", "history:0"),
@@ -63,11 +60,8 @@ def home_keyboard(*, admin: bool = False) -> InlineKeyboardMarkup:
     if admin:
         actions.append(("Администратор", "5330115548900501467", "admin_menu"))
     for label, icon_id, callback in actions:
-        if callback.startswith("https://"):
-            builder.button(text=label, icon_custom_emoji_id=icon_id, url=callback, style="primary")
-        else:
-            builder.button(text=label, icon_custom_emoji_id=icon_id, callback_data=callback, style="primary")
-    builder.adjust(1, 1, 2, 2, 2, *([1] if admin else []))
+        builder.button(text=label, icon_custom_emoji_id=icon_id, callback_data=callback, style="primary")
+    builder.adjust(1, 2, 2, 2, 1, *([1] if admin else []))
     return builder.as_markup()
 
 
