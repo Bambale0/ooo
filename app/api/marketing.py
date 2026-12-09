@@ -13,7 +13,20 @@ def marketing_page(lang: str):
         return ru if lang == "ru" else en
 
     docs = escape(docs_href(f"?lang={lang}", legacy_path="/guide"), quote=True)
+    promo_description = t(
+        "Создавайте и редактируйте изображения. Можно добавить до 14 референсов.",
+        "Create and edit images with up to 14 reference images.",
+    )
     body = (
+        '<section class="marketing-cta" aria-labelledby="nano3-launch-title">'
+        '<div>'
+        f'<p class="eyebrow">{t("Новая модель", "New model")}</p>'
+        '<h2 id="nano3-launch-title">Nano Banana 3</h2>'
+        f"<p>{promo_description}</p>"
+        '<p id="nano3-launch-prices" hidden></p></div>'
+        f'<a class="button primary" href="/models/nano-banana-3">{t("Модель и цены", "Model and pricing")} '
+        '<span aria-hidden="true">↗</span></a></section>'
+        '<script src="/ui/nano3-launch.js" defer></script>'
         '<section class="marketing-section editorial-capabilities" aria-labelledby="possibilities">'
         f'<p class="eyebrow">{t("Возможности", "Capabilities")}</p>'
         f'<h2 id="possibilities">{t("Выберите инструмент.", "Choose your tool.")}</h2>'

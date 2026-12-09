@@ -35,6 +35,7 @@ _ASSETS = {
     "brand.css": "text/css",
     "motion.css": "text/css",
     "motion.js": "text/javascript",
+    "nano3-launch.js": "text/javascript",
     **MOTION_MEDIA,
     "cult.css": "text/css",
     "inter-latin-wght-normal.woff2": "font/woff2",

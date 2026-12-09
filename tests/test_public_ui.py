@@ -35,6 +35,26 @@ async def test_root_is_a_working_public_entry(client):
     assert (await client.get("/price")).text == (await client.get("/prices")).text
 
 
+async def test_public_home_advertises_nano_banana_3_without_embedding_stale_prices(client):
+    for path, cta, claim in (
+        ("/", "Модель и цены", "до 14 референсов"),
+        ("/?lang=en", "Model and pricing", "up to 14 reference images"),
+    ):
+        response = await client.get(path)
+        assert response.status_code == 200
+        assert 'aria-labelledby="nano3-launch-title"' in response.text
+        assert '<h2 id="nano3-launch-title">Nano Banana 3</h2>' in response.text
+        assert f'href="/models/nano-banana-3">{cta}' in response.text
+        assert claim in response.text
+        assert '<p id="nano3-launch-prices" hidden></p>' in response.text
+        assert 'src="/ui/nano3-launch.js" defer' in response.text
+
+    asset = await client.get("/ui/nano3-launch.js")
+    assert asset.status_code == 200
+    assert asset.headers["content-type"].startswith("text/javascript")
+    assert "/api/v1/catalog/pricing" in asset.text
+
+
 async def test_public_entry_links_ctas_to_the_configured_telegram_bot(client, monkeypatch):
     monkeypatch.setattr(get_settings(), "telegram_bot_username", "apineurobrobot")
     root = await client.get("/")
