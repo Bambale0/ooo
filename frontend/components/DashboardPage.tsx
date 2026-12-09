@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import MagneticButton from "./MagneticButton";
 import RevealText from "./RevealText";
+import { navigateCabinet } from "./studioNavigation";
 import Workspace, { WORKSPACE_SECTIONS, workspaceHref, type WorkspaceData, type WorkspaceSection } from "./Workspace";
 
 const SPRING = { type: "spring" as const, stiffness: 300, damping: 20 };
@@ -64,8 +65,8 @@ const categories: Record<string, string> = {
   llm: "Текст", chat: "Текст", image: "Изображения", video: "Видео",
 };
 
-function Brand() {
-  return <a href="/" className="inline-flex items-center gap-3">
+function Brand({ studio = false }: { studio?: boolean } = {}) {
+  return <a href={studio ? workspaceHref("overview") : "/"} className="inline-flex items-center gap-3">
     {/* Existing first-party brand asset; no external image request. */}
     {/* eslint-disable-next-line @next/next/no-img-element */}
     <img src="/ui/logo-mark.svg" width={36} height={36} alt="" />
@@ -102,10 +103,10 @@ function Navigation({ model, close, section: activeSection, unreadCount, canMana
   </nav>;
 }
 
-function Sidebar({ data, section }: { data: IntegrationData | WorkspaceData; section: string }) {
+function Sidebar({ data, section, studio = false }: { data: IntegrationData | WorkspaceData; section: string; studio?: boolean }) {
   return <aside data-lenis-prevent
     className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col overflow-y-auto overscroll-contain border-r border-cult-border bg-cult-black px-5 py-8 lg:flex">
-    <div className="mb-10 px-2"><Brand /></div>
+    <div className="mb-10 px-2"><Brand studio={studio} /></div>
     <Navigation section={section} unreadCount={data.unreadCount} canManageBroadcasts={data.canManageBroadcasts} model={"model" in data && typeof data.model === "object" ? data.model?.id : undefined} />
     <div className="mt-auto pt-10 font-mono text-[11px] text-cult-muted">
       <a href={data.docsUrl} className="flex items-center justify-between border-t border-cult-border px-3 pt-5">
@@ -115,7 +116,7 @@ function Sidebar({ data, section }: { data: IntegrationData | WorkspaceData; sec
   </aside>;
 }
 
-function Header({ data, section }: { data: IntegrationData | WorkspaceData; section: string }) {
+function Header({ data, section, studio = false }: { data: IntegrationData | WorkspaceData; section: string; studio?: boolean }) {
   const [open, setOpen] = useState(false);
   return <header className="border-b border-cult-border pb-7">
     <div className="flex flex-wrap items-center justify-between gap-5">
@@ -125,7 +126,7 @@ function Header({ data, section }: { data: IntegrationData | WorkspaceData; sect
           aria-controls="mobile-navigation" onClick={() => setOpen(v => !v)} strength={0.1}>
           {open ? <X size={20} /> : <Menu size={20} />}
         </MagneticButton>
-        <div className="lg:hidden"><Brand /></div>
+        <div className="lg:hidden"><Brand studio={studio} /></div>
         <nav aria-label="Хлебные крошки" className="hidden items-center gap-3 font-mono text-xs text-cult-muted lg:flex">
           <a href={workspaceHref("overview")}>Кабинет</a><ChevronRight size={13} aria-hidden="true" />
           <span className="text-cult-text">{GROUPS.flatMap(group => group.items).find(item => item[0] === section)?.[1] ?? "Кабинет"}</span>
@@ -135,7 +136,7 @@ function Header({ data, section }: { data: IntegrationData | WorkspaceData; sect
         <div className="sm:text-right"><p className="mb-1 font-mono text-[10px] uppercase tracking-widest text-cult-muted">Баланс / RUB</p>
           <p data-testid="balance" className="font-serif text-3xl leading-none tabular-nums">{data.balanceDisplay}</p></div>
         <MagneticButton className="rounded-full bg-acid px-6 py-3 text-sm font-bold text-cult-black"
-          onClick={() => window.location.assign(workspaceHref("credits"))}>
+          onClick={() => navigateCabinet(workspaceHref("credits"))}>
           Пополнить <ArrowUpRight size={17} aria-hidden="true" />
         </MagneticButton>
       </div>
@@ -145,6 +146,37 @@ function Header({ data, section }: { data: IntegrationData | WorkspaceData; sect
       <Navigation section={section} unreadCount={data.unreadCount} canManageBroadcasts={data.canManageBroadcasts} model={"model" in data && typeof data.model === "object" ? data.model?.id : undefined} close={() => setOpen(false)} />
     </div>
   </header>;
+}
+
+const STUDIO_TABS: [WorkspaceSection, string, LucideIcon][] = [
+  ["overview", "Обзор", LayoutGrid], ["playground", "Тест", Play],
+  ["models", "Модели", Boxes], ["logs", "Запросы", List], ["keys", "Ключи", KeyRound],
+];
+
+function StudioBottomNav({ section }: { section: string }) {
+  return <nav className="studio-tabbar lg:hidden" aria-label="Быстрая навигация API Studio">
+    {STUDIO_TABS.map(([id, label, Icon]) => <a key={id} href={workspaceHref(id)}
+      aria-current={section === id ? "page" : undefined}>
+      <Icon aria-hidden="true" size={20} strokeWidth={1.6} /><span>{label}</span>
+    </a>)}
+  </nav>;
+}
+
+function StudioQuickActions() {
+  return <section className="studio-quick-actions" aria-label="Быстрые действия">
+    <div className="studio-quick-heading">
+      <div className="min-w-0">
+        <p>НЕЙРОНЫЧ / DEVELOPER CONSOLE</p>
+        <h2>Твоя API-станция.</h2>
+        <span>Модели, запросы и баланс — в одном месте.</span>
+      </div>
+      <img src="/ui/motion-mascot-portrait.webp" alt="" width={100} height={125} />
+    </div>
+    <div className="studio-quick-grid">
+      <a href={workspaceHref("playground")}><Play size={19} aria-hidden="true" /><span>Песочница</span><ArrowUpRight size={14} aria-hidden="true" /></a>
+      <a href={workspaceHref("models")}><Boxes size={19} aria-hidden="true" /><span>Модели</span><ArrowUpRight size={14} aria-hidden="true" /></a>
+    </div>
+  </section>;
 }
 
 function DownloadLink({ href, children }: { href: string; children: string }) {
@@ -269,7 +301,7 @@ function ModelProfile({ model, base }: { model: Model; base: string }) {
       <p className="mt-8 max-w-2xl text-sm leading-relaxed text-cult-muted sm:text-base">Интеграция через API Нейроныча. Параметры, примеры и ограничения формируются из действующего контракта модели.</p>
       <div className="mt-8 flex flex-wrap gap-4">
         <MagneticButton className="rounded-full bg-acid px-7 py-3 text-sm font-bold text-cult-black"
-          onClick={() => window.location.assign(workspaceHref("playground", {model: model.id}))}>
+          onClick={() => navigateCabinet(workspaceHref("playground", {model: model.id}))}>
           <Play size={17} aria-hidden="true" />Попробовать модель <ArrowUpRight size={15} aria-hidden="true" />
         </MagneticButton>
         <motion.a href={model.public ? "/models/" + encodeURIComponent(model.id) : cabinet("models")} whileHover={reduced ? undefined : { color: "#CCFF00", y: -2 }}
@@ -321,13 +353,14 @@ export default function DashboardPage({ onSettled }: { onSettled?: () => void } 
   useEffect(() => {
     const controller = new AbortController();
     const search = new URLSearchParams(window.location.search);
-    const section = search.get("section") || "integration";
+    const section = search.get("section") || (onSettled && !search.has("model") ? "overview" : "integration");
     const isWorkspace = WORKSPACE_SECTIONS.has(section);
     const params = new URLSearchParams();
     for (const key of isWorkspace ? ["section", "days", "page", "status", "model", "generation", "type", "q", "notice", "generation_id"] : ["model"]) {
       const value = search.get(key);
       if (value) params.set(key, value);
     }
+    if (isWorkspace) params.set("section", section);
     const fallback = new URLSearchParams(params);
     fallback.set("section", isWorkspace ? section : "integration");
     fallback.set("ui", "classic");
@@ -372,8 +405,8 @@ export default function DashboardPage({ onSettled }: { onSettled?: () => void } 
   useEffect(() => { if (load.status !== "loading") onSettled?.(); }, [load.status, onSettled]);
 
   if (load.status !== "ready") return <main className="mx-auto max-w-xl px-6 py-24">
-    <Brand />
-    <h1 className="mt-14 font-serif text-5xl">Интеграция моделей.</h1>
+    <Brand studio={Boolean(onSettled)} />
+    <h1 className="mt-14 font-serif text-5xl">{onSettled ? "API Studio." : "Интеграция моделей."}</h1>
     <p role="status" className="mt-7 text-cult-muted">
       {load.status === "loading" ? "Загрузка данных кабинета…" : load.message}
     </p>
@@ -394,10 +427,11 @@ export default function DashboardPage({ onSettled }: { onSettled?: () => void } 
   const section = "section" in data ? data.section : "integration";
   return <div className={(onSettled ? "studio-dashboard " : "") + "min-h-screen bg-cult-black font-sans text-cult-text"}>
     <a href="#main-content" className="fixed left-4 top-4 z-[110] -translate-y-32 bg-acid px-4 py-3 text-cult-black focus:translate-y-0">К содержимому</a>
-    <Sidebar data={data} section={section} />
+    <Sidebar data={data} section={section} studio={Boolean(onSettled)} />
     <main id="main-content" tabIndex={-1} className="min-w-0 px-5 py-6 sm:px-8 sm:py-8 lg:ml-64 lg:px-12 xl:px-16">
       <div className="mx-auto max-w-[1440px]">
-        <Header data={data} section={section} />
+        <Header data={data} section={section} studio={Boolean(onSettled)} />
+        {onSettled && section === "overview" && <StudioQuickActions />}
         {"section" in data ? <Workspace data={data} /> : data.model ? <ModelProfile model={data.model} base={data.apiBaseUrl} /> : <ModelDirectory models={data.models} />}
         <footer className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-cult-border py-8 font-mono text-[11px] text-cult-muted">
           <span>НЕЙРОНЫЧ / API PLATFORM</span><a href={classic} className="underline underline-offset-4">Обычная версия</a>
@@ -405,5 +439,6 @@ export default function DashboardPage({ onSettled }: { onSettled?: () => void } 
         </footer>
       </div>
     </main>
+    {onSettled && <StudioBottomNav section={section} />}
   </div>;
 }

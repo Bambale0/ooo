@@ -25,17 +25,28 @@ test("existing Telegram Login Widget callback returns to the same Studio WebView
     authenticated = true;
     await route.fulfill({json: {redirect: "/cabinet"}});
   });
-  await page.route("**/cabinet/integration-data*", route => route.fulfill({
-    json: { apiBaseUrl: "https://example.test", docsUrl: "/docs", balanceDisplay: "420.75 ₽", models: [], model: null },
-  }));
+  let reachedOverview = 0;
+  await page.route("**/cabinet/workspace-data*", route => {
+    expect(authenticated).toBe(true);
+    expect(route.request().method()).toBe("GET");
+    expect(new URL(route.request().url()).searchParams.get("section")).toBe("overview");
+    reachedOverview++;
+    return route.fulfill({ json: {
+      section: "overview", docsUrl: "/docs", balanceDisplay: "420.75 ₽", availableBalance: "420.75 ₽",
+      activeKeys: 0, recent: [], keys: [],
+      usage: {days:30, requests:0, completed:0, failed:0, spent:"0.00", daily:[], models:[]},
+    }});
+  });
   await page.goto(target);
   await page.waitForFunction(() => "NeironychTelegramAuth" in window);
   await page.evaluate(() => {
     const invoke = Reflect.get(window, "NeironychTelegramAuth");
     void invoke({id: 42});
   });
-  await expect(page.getByTestId("balance")).toBeVisible();
+  await expect(page.getByRole("heading", {name: "Обзор использования"})).toBeVisible();
+  await expect(page.getByTestId("balance")).toHaveText("420.75 ₽");
   await expect(page).toHaveURL(/cabinet-ui\/telegram\/$/);
   expect(reachedLogin).toBe(1);
+  expect(reachedOverview).toBeGreaterThan(0);
 });
 

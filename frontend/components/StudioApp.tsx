@@ -2,20 +2,32 @@
 
 import { useEffect, useState } from "react";
 import DashboardPage from "./DashboardPage";
+import { telegramCabinetUrl } from "./studioNavigation";
 
 const ROOT = "/cabinet-ui/";
 const TELEGRAM = "/cabinet-ui/telegram/";
 
 export default function StudioApp({ onSettled }: { onSettled: () => void }) {
   const [route, setRoute] = useState(() => location.pathname + location.search);
+  const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     function sync() { setRoute(location.pathname + location.search); }
-    function move(url: URL) {
-      url.pathname = TELEGRAM;
-      if (url.href === location.href) return;
-      history.pushState(null, "", url);
+    function move(url: URL, replace = false) {
+      const target = telegramCabinetUrl(url);
+      if (!target) return;
+      if (target.href === location.href) {
+        if (replace) setRefresh(v => v + 1);
+        return;
+      }
+      if (replace) history.replaceState(null, "", target);
+      else history.pushState(null, "", target);
       sync();
       window.scrollTo(0, 0);
+    }
+    function navigate(event: Event) {
+      const detail = (event as CustomEvent<{href?: string; replace?: boolean}>).detail;
+      if (!detail || typeof detail.href !== "string") return;
+      move(new URL(detail.href, location.href), detail.replace === true);
     }
     function click(event: MouseEvent) {
       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey ||
@@ -45,12 +57,14 @@ export default function StudioApp({ onSettled }: { onSettled: () => void }) {
     document.addEventListener("click", click);
     document.addEventListener("submit", submit);
     window.addEventListener("popstate", sync);
+    window.addEventListener("studio:navigate", navigate);
     return () => {
       document.removeEventListener("click", click);
       document.removeEventListener("submit", submit);
       window.removeEventListener("popstate", sync);
+      window.removeEventListener("studio:navigate", navigate);
     };
   }, []);
 
-  return <DashboardPage key={route} onSettled={onSettled} />;
+  return <DashboardPage key={route + ":" + refresh} onSettled={onSettled} />;
 }
