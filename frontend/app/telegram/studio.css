@@ -37,3 +37,45 @@
 @media (prefers-reduced-motion:reduce) {
   .studio-shell[data-revealed="true"],.studio-dashboard main { animation:none; }
 }
+
+
+/* Mobile-native industrial console. All selectors are scoped to Telegram Studio. */
+.studio-dashboard {
+  --studio-acid:#ccff00;
+  --studio-line:rgba(255,255,255,.13);
+  --studio-muted:#a8a8aa;
+}
+.studio-quick-actions {
+  margin:24px 0 0; border:1px solid var(--studio-line); padding:20px;
+  background:linear-gradient(112deg,rgba(132,91,209,.10),transparent 58%),#121214;
+  position:relative; overflow:hidden; border-radius:16px;
+}
+.studio-quick-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.studio-quick-heading p { color:var(--studio-acid); font:10px "JetBrains Mono Variable",monospace; letter-spacing:.09em; }
+.studio-quick-heading h2 { margin:8px 0; font-size:clamp(23px,4vw,36px); font-weight:650; letter-spacing:-.045em; line-height:1.15; }
+.studio-quick-heading span { font-size:12px; color:var(--studio-muted); line-height:1.5; }
+.studio-quick-heading img { flex:none; width:clamp(72px,18vw,100px); height:auto; border-radius:8px; object-fit:contain; }
+.studio-quick-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:18px; }
+.studio-quick-grid a { min-height:48px; display:flex; align-items:center; gap:8px; padding:10px; border:1px solid var(--studio-line); background:#19191b; font-size:12px; }
+.studio-quick-grid a svg:first-child { color:var(--studio-acid); flex:none; }
+.studio-quick-grid a svg:last-child { margin-left:auto; flex:none; }
+.studio-quick-grid a:hover,.studio-quick-grid a:focus-visible { border-color:var(--studio-acid); }
+.studio-tabbar {
+  position:fixed; z-index:40; inset:auto 0 0; display:grid;
+  grid-template-columns:repeat(5,minmax(0,1fr)); padding:6px 6px max(8px,env(safe-area-inset-bottom));
+  background:rgba(13,13,15,.97); border-top:1px solid var(--studio-line);
+}
+.studio-tabbar a {
+  min-height:54px; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:5px; font-size:10px; color:var(--studio-muted); position:relative;
+  transition:color .18s ease,background-color .18s ease; border-radius:8px;
+}
+.studio-tabbar a[aria-current="page"] { color:var(--studio-acid); background:rgba(204,255,0,.065); }
+.studio-tabbar a[aria-current="page"]::before { content:""; position:absolute; top:0; width:20px; height:2px; background:var(--studio-acid); }
+@media (max-width:1023px) {
+  .studio-dashboard main { padding-bottom:calc(88px + env(safe-area-inset-bottom)); }
+  .studio-dashboard header { padding-bottom:18px; }
+}
+@media (min-width:1024px) { .studio-tabbar { display:none; } }
+@media (max-width:350px) { .studio-quick-actions { padding:14px; } .studio-quick-grid a { gap:5px; padding:8px 5px; font-size:11px; } }
+@media (prefers-reduced-motion:reduce) { .studio-tabbar a { transition:none; } }

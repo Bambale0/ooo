@@ -5,6 +5,7 @@ import { ArrowDownToLine, ArrowUpRight, ChevronLeft, ChevronRight } from "lucide
 import { motion, useReducedMotion } from "framer-motion";
 import RevealText from "./RevealText";
 import PlaygroundView from "./PlaygroundView";
+import { navigateCabinet } from "./studioNavigation";
 
 export type WorkspaceSection = "overview" | "activity" | "logs" | "ledger" | "models" | "keys" | "settings" | "credits" | "invoices" | "referrals" | "notifications" | "playground";
 type Generation = { id: string; model: string; status: string; amount: string | null; createdAt: string };
@@ -207,7 +208,7 @@ function KeysView({data}:{data:KeysData}) {
       {secret ? <div className="space-y-4">
         <code data-native-cursor className="block select-all break-all border border-cult-border p-4 text-sm" data-testid="new-api-key">{secret}</code>
         <div className="flex flex-wrap gap-3"><button className={primaryButton} type="button" onClick={()=>void copy()}>{copied?"Скопировано":"Копировать ключ"}</button>
-        <button className={button} type="button" onClick={()=>{setSecret(null);window.location.replace(workspaceHref("keys"));}}>Готово</button></div>
+        <button className={button} type="button" onClick={()=>{setSecret(null);navigateCabinet(workspaceHref("keys"), true);}}>Готово</button></div>
       </div> : <form onSubmit={create} className="flex flex-wrap items-end gap-3">
         <ActionFields csrf={data.csrf} action="create_key"/>
         <label className={labelClass+" flex-1 basis-52"}>Название ключа<input className={field+" mt-2"} name="name" minLength={2} maxLength={120} required placeholder="Production backend"/></label>

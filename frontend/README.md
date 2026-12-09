@@ -64,3 +64,14 @@ Verify real
 playback, duration, buffering, and visual fidelity on Chromium and iOS/WebKit;
 the opening regression tests simulate media events and do not prove decoding.
 No billing, generation, API-key or login-verification contracts are changed.
+
+
+### Studio mobile shell
+
+Telegram opens the overview by default, with account-derived balance and quick
+links; explicit integration/model deep links preserve their meaning. The mobile
+tab bar is Studio-only, reserves safe-area space and retains all existing menu
+sections. Top-up, model playground and key-refresh actions stay on the
+Telegram route without re-running the opening. The ordinary browser entry
+retains document navigation. Existing POST forms and provider/payment contracts
+are not altered.
