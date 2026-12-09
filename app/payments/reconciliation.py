@@ -2,11 +2,13 @@
 
 import asyncio
 import logging
+from collections import Counter
 from contextlib import suppress
 from datetime import timedelta
 from decimal import Decimal
 
 import httpx
+from fastapi import HTTPException
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -41,6 +43,34 @@ def _safe_error_details(exc: Exception) -> dict:
         "error_code": code if code in allowed else "payment_reconciliation_error",
         "upstream_status": cause.response.status_code if isinstance(cause, httpx.HTTPStatusError) else None,
     }
+
+def _lava_lookup_failure_kind(exc: Exception) -> str:
+    cause = exc.__cause__ if exc.__cause__ is not None else exc
+    if isinstance(cause, httpx.TimeoutException):
+        return "provider_timeout"
+    if isinstance(cause, httpx.HTTPStatusError):
+        status = cause.response.status_code
+        if status >= 500:
+            return "provider_5xx"
+        if status >= 400:
+            return "provider_4xx"
+        return "provider_http_error"
+    if isinstance(cause, httpx.RequestError):
+        return "provider_transport_error"
+    detail = exc.detail if isinstance(exc, HTTPException) else exc.args[0] if exc.args else None
+    if isinstance(detail, str):
+        if detail in {
+            "payment_provider_id_conflict", "payment_amount_or_currency_mismatch", "payment_buyer_mismatch",
+            "invoice_correlation_ambiguous", "invoice_correlation_mismatch",
+        }:
+            return "payment_contract_mismatch"
+        if detail in {
+            "invalid_lava_top_invoice", "invalid_invoice_list", "invoice_lookup_incomplete",
+            "invalid_provider_response",
+        }:
+            return "provider_lookup_inconclusive"
+    return "internal_or_unclassified_error"
+
 
 
 async def _record_provider_expiry(db: AsyncSession, payment_id: str, invoice: CryptoPayInvoice) -> bool:
@@ -159,6 +189,7 @@ async def reconcile_lava_top_payments_once(
     async with session_factory() as db:
         candidates = (await db.execute(query.order_by(PaymentInvoice.id).limit(limit))).all()
 
+    outcomes: Counter[str] = Counter()
     for payment_id, provider_reference, buyer_email in candidates:
         try:
             if provider_reference is None:
@@ -170,6 +201,7 @@ async def reconcile_lava_top_payments_once(
                 if invoice is not None and invoice.invoice_id != provider_reference:
                     raise ValueError("payment_provider_id_conflict")
             if invoice is None:
+                outcomes["provider_invoice_not_found" if provider_reference else "correlation_no_match"] += 1
                 continue
             async with session_factory() as db:
                 payment = await sync_lava_provider_invoice(db, provider_invoice=invoice, payment_id=payment_id)
@@ -181,11 +213,18 @@ async def reconcile_lava_top_payments_once(
                         "recovered_at": utc_now().isoformat(),
                     }
                 await db.commit()
+            outcomes["matched"] += 1
         except Exception as exc:
+            outcomes[_lava_lookup_failure_kind(exc)] += 1
             logger.warning(
                 "lava_top_payment_reconciliation_failed",
                 extra={"payment_id": payment_id, **_safe_error_details(exc)},
             )
+    if outcomes:
+        logger.info(
+            "lava_top_payment_reconciliation_batch",
+            extra={"candidate_count": len(candidates), "outcomes": dict(sorted(outcomes.items()))},
+        )
     return candidates[-1][0] if len(candidates) == limit else None
 
 
