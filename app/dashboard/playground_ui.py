@@ -17,7 +17,7 @@ def playground_view(csrf: str, *, model: str = "", embedded: bool = False) -> st
     return f'''
 <meta name="playground-csrf" content="{escape(csrf, quote=True)}">
 <link rel="stylesheet" href="/ui/playground.css?v=3">
-<script src="/ui/playground.js?v=3" defer></script>
+<script src="/ui/playground.js?v=4" defer></script>
 <div class="page-heading"><div><p class="eyebrow">РАЗРАБОТЧИКАМ</p><{heading}>Песочница API</{heading}>
 <p class="page-description">Реальные запросы с текущего баланса. Стоимость списывается по фактическому usage API.</p>
 </div><a class="button button-secondary" href="/cabinet?section=logs">История и расходы →</a></div>
@@ -28,6 +28,7 @@ def playground_view(csrf: str, *, model: str = "", embedded: bool = False) -> st
 <label>Модель<select id="pg-model" required></select></label>
 <label>API-ключ (только название)<select id="pg-key" required></select></label>
 <label>Метод API<select id="pg-protocol" required></select></label>
+<p id="pg-effective-method" class="hint" aria-live="polite"></p>
 <label>Задание<textarea id="pg-prompt" rows="4" required placeholder="Опишите задачу"></textarea></label>
 <div id="pg-fields"></div>
 <div id="pg-references"></div>

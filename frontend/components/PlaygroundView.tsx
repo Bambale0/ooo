@@ -32,6 +32,15 @@ const refsMeta:Record<string,[string,string,string]>={
   start_image:["Начальный кадр","image",".png,.jpg,.jpeg,.webp"],
   end_image:["Конечный кадр","image",".png,.jpg,.jpeg,.webp"],
 };
+const autoImageProtocol="images/auto";
+function supportsAutoImage(model:Model){
+  return model.category==="image"&&(model.controls.references?.images??0)>0&&
+    model.protocols.includes("images/generations")&&model.protocols.includes("images/edits");
+}
+function protocolLabel(method:string){
+  return method===autoImageProtocol?"Автоматически — по референсам":method==="images/generations"?
+    "Генерация без фото":method==="images/edits"?"Редактирование по фото":"/v1/"+method;
+}
 const textProtocols=["responses","messages","chat/completions"];
 const terminal=["completed","failed","cancelled","timeout"];
 const store={
@@ -78,6 +87,7 @@ function adjustRatio(fields:Field[],controls:Controls,references:References){
   return fields.map(field=>field.id==="aspect_ratio"?{...field,options:["",...(ratios||[])],value:ratios?.includes(field.value)?field.value:""}:field);
 }
 function payload(protocol:string,model:string,key:string,prompt:string,fields:Field[],references:References,idem:string):Payload{
+  if(protocol===autoImageProtocol)protocol=references.images?.length?"images/edits":"images/generations";
   const body:Record<string,unknown>=protocol==="responses"?{input:prompt}:["messages","chat/completions"].includes(protocol)?{messages:[{role:"user",content:prompt}]}:{prompt};
   for(const field of fields)if(field.value!=="")body[field.id]=field.bounds?Number(field.value):field.value;
   for(const [name,entries] of Object.entries(references)){
@@ -106,7 +116,7 @@ function previewItems(value:unknown){
     return url?[{url,video:item.video===true}]:[];
   });
 }
-function ReferenceGroup({name,limit,items,addDisabled,locked,add,upload,remove}:{name:string;limit:number;items:Reference[];addDisabled:boolean;locked:boolean;add:(url:string)=>boolean;upload:(file:File)=>void;remove:(index:number)=>void}){
+function ReferenceGroup({name,limit,items,addDisabled,locked,add,upload,remove}:{name:string;limit:number;items:Reference[];addDisabled:boolean;locked:boolean;add:(url:string)=>boolean;upload:(files:File[])=>void;remove:(index:number)=>void}){
   const [link,setLink]=useState("");
   const [label,,accept]=refsMeta[name];
   return <fieldset className="min-w-0 space-y-3 rounded-xl border border-cult-border p-3 sm:p-4">
@@ -114,7 +124,7 @@ function ReferenceGroup({name,limit,items,addDisabled,locked,add,upload,remove}:
     {items.map((item,index)=><div key={index} className="flex items-center justify-between gap-2 border-b border-cult-border pb-2"><span className="min-w-0 break-all text-xs text-cult-muted">{item.label}</span><button type="button" className={btn} disabled={locked} onClick={()=>remove(index)} aria-label={"Удалить "+item.label}><Trash2 size={15}/></button></div>)}
     <label className={labelStyle}>HTTPS-ссылка<input type="url" maxLength={8192} className={fieldStyle} value={link} disabled={addDisabled} onChange={event=>setLink(event.target.value)}/></label>
     <button className={btn} type="button" disabled={addDisabled||!link.trim()} onClick={()=>{if(add(link))setLink("");}}>Добавить ссылку</button>
-    <label className={labelStyle}>Загрузить файл (до 10 МБ)<input type="file" accept={accept} className={fieldStyle} disabled={addDisabled} onChange={event=>{const file=event.target.files?.[0];event.target.value="";if(file)upload(file);}}/></label>
+    <label className={labelStyle}>Загрузить файл (до 10 МБ)<input type="file" accept={accept} multiple={limit>1} className={fieldStyle} disabled={addDisabled} onChange={event=>{const files=Array.from(event.target.files||[]);event.target.value="";if(files.length)upload(files);}}/></label>
   </fieldset>;
 }
 function Output({label,value}:{label:string;value:string}){
@@ -146,7 +156,7 @@ export default function PlaygroundView({csrf,selectedModel,initialGeneration,sco
   const locked=!!sent||restored, disabled=locked||!!busy;
   const invalidate=()=>setQuote(null);
   function chooseModel(next:Model){
-    const method=next.protocols.includes(next.default_protocol)?next.default_protocol:next.protocols[0]||"";
+    const method=supportsAutoImage(next)?autoImageProtocol:next.protocols.includes(next.default_protocol)?next.default_protocol:next.protocols[0]||"";
     setModelId(next.id);setProtocol(method);setFields(parameters(next,method));setReferences({});invalidate();
   }
   useEffect(()=>{
@@ -226,17 +236,24 @@ export default function PlaygroundView({csrf,selectedModel,initialGeneration,sco
       setStatus("Референс добавлен.");return true;
     }catch{setStatus("Введите корректную HTTPS-ссылку на файл.");return false;}
   }
-  async function upload(name:string,file:File){
-    if(!allowed(name))return;
-    if(file.size>10*1024*1024){setStatus("Файл превышает 10 МБ.");return;}
+  async function upload(name:string,files:File[]){
+    if(!allowed(name)||!model)return;
+    const c=model.controls,entries=[...(references[name]||[])];
+    const total=Object.entries(references).filter(([key])=>key.startsWith("reference_")).reduce((sum,[,items])=>sum+items.length,0);
+    const remaining=Math.min((c.references?.[name]||0)-entries.length,name.startsWith("reference_")?(c.reference_total??Infinity)-total:Infinity);
+    if(files.length>remaining){setStatus("Можно добавить ещё "+remaining+" файлов.");return;}
+    if(files.some(file=>file.size>10*1024*1024)){setStatus("Один из файлов превышает 10 МБ.");return;}
     if(!begin("upload"))return;
     invalidate();setStatus("Загружаем референс…");
     try{
-      const {data}=await api(csrf,"uploads",file);
-      const url=asString(data.url),kind=asString(data.content_type);
-      if(!url||!kind.startsWith(refsMeta[name][1]+"/"))throw Error("Формат не подходит для этого поля");
-      updateRefs({...references,[name]:[...(references[name]||[]),{url,label:file.name,uploaded:true}]});
-      setStatus("Референс загружен.");
+      for(const file of files){
+        const {data}=await api(csrf,"uploads",file);
+        const url=asString(data.url),kind=asString(data.content_type);
+        if(!url||!kind.startsWith(refsMeta[name][1]+"/"))throw Error("Формат не подходит для этого поля");
+        entries.push({url,label:file.name,uploaded:true});
+        updateRefs({...references,[name]:[...entries]});
+      }
+      setStatus("Референсы загружены: "+files.length+".");
     }catch(error){setStatus("Загрузка не удалась: "+(error instanceof Error?error.message:"ошибка"));}
     finally{finish();}
   }
@@ -286,7 +303,7 @@ export default function PlaygroundView({csrf,selectedModel,initialGeneration,sco
   }
   const safeRequest=restored?"Исходный JSON не сохраняется в браузере. Открыт результат из истории.":JSON.stringify(current.body,(_,value)=>typeof value==="string"&&value.includes("/media/playground/")?"<временный файл>":value,2);
   const shellQuoted="'"+JSON.stringify(current.body).replace(/'/g,"'\\''")+"'";
-  const curl=restored?"":Object.values(references).flat().some(item=>item.uploaded||item.url.includes("/media/playground/"))?"Для curl замените загруженный референс собственной HTTPS-ссылкой.":typeof location==="undefined"?"": ["curl '"+location.origin+"/v1/"+protocol+"'","  -H \"Authorization: Bearer $NEIRONYCH_API_KEY\"","  -H 'Content-Type: application/json'","  -H 'Idempotency-Key: playground:"+idem+"'","  --data-raw "+shellQuoted].join(" \\\n");
+  const curl=restored?"":Object.values(references).flat().some(item=>item.uploaded||item.url.includes("/media/playground/"))?"Для curl замените загруженный референс собственной HTTPS-ссылкой.":typeof location==="undefined"?"": ["curl '"+location.origin+"/v1/"+current.protocol+"'","  -H \"Authorization: Bearer $NEIRONYCH_API_KEY\"","  -H 'Content-Type: application/json'","  -H 'Idempotency-Key: playground:"+idem+"'","  --data-raw "+shellQuoted].join(" \\\n");
   const frames=!!references.start_image?.length,hasRefs=["reference_images","reference_videos","reference_audios"].some(key=>!!references[key]?.length);
   return <div className="space-y-5">
     <div className="mb-8 mt-10 flex flex-wrap items-end justify-between gap-4 lg:mt-14"><div><RevealText className="font-serif text-[clamp(2rem,4.2vw,4rem)] leading-[1.08] tracking-editorial">Песочница API</RevealText><p className="mt-4 max-w-xl text-sm text-cult-muted">Реальные запросы с текущего баланса. Перед отправкой необходимо рассчитать стоимость.</p></div><a className={btn} href="/cabinet-ui/?section=logs">История и расходы <ArrowUpRight size={15}/></a></div>
@@ -299,10 +316,11 @@ export default function PlaygroundView({csrf,selectedModel,initialGeneration,sco
         <form ref={form} onSubmit={run} className="space-y-4">
           <label className={labelStyle}>Модель<select className={fieldStyle} value={modelId} required disabled={disabled} onChange={event=>{const next=catalog.models.find(item=>item.id===event.target.value);if(next)chooseModel(next);}}>{catalog.models.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           <label className={labelStyle}>API-ключ (только название)<select className={fieldStyle} value={keyId} required disabled={disabled} onChange={event=>{setKeyId(event.target.value);invalidate();}}>{catalog.keys.map(key=><option key={key.id} value={key.id}>{key.name}</option>)}</select></label>
-          <label className={labelStyle}>Метод API<select className={fieldStyle} value={protocol} required disabled={disabled} onChange={event=>{setProtocol(event.target.value);if(model)setFields(parameters(model,event.target.value));setReferences({});invalidate();}}>{model?.protocols.map(method=><option key={method} value={method}>/v1/{method}</option>)}</select></label>
+          <label className={labelStyle}>Метод API<select className={fieldStyle} value={protocol} required disabled={disabled} onChange={event=>{setProtocol(event.target.value);if(model)setFields(parameters(model,event.target.value));setReferences({});invalidate();}}>{model&&supportsAutoImage(model)&&<option value={autoImageProtocol}>{protocolLabel(autoImageProtocol)}</option>}{model?.protocols.map(method=><option key={method} value={method}>{protocolLabel(method)}</option>)}</select></label>
+          {protocol===autoImageProtocol&&<p className="text-xs text-cult-muted">Без фото — генерация, с фото — редактирование. Метод запроса: /v1/{current.protocol}</p>}
           <label className={labelStyle}>Задание<textarea className={fieldStyle} rows={4} value={prompt} required disabled={disabled} placeholder="Опишите задачу" onChange={event=>{setPrompt(event.target.value);invalidate();}}/></label>
           <div className="grid gap-3 sm:grid-cols-2">{fields.map(field=><label key={field.id} className={labelStyle}>{field.label}{field.options?<select className={fieldStyle} value={field.value} disabled={disabled} onChange={event=>{setFields(current=>current.map(item=>item.id===field.id?{...item,value:event.target.value}:item));invalidate();}}>{field.options.map(value=><option key={value} value={value}>{value||"По умолчанию"}</option>)}</select>:<input className={fieldStyle} type={field.bounds?"number":"text"} min={field.bounds?.min??1} max={field.bounds?.max} value={field.value} disabled={disabled} onChange={event=>{setFields(current=>current.map(item=>item.id===field.id?{...item,value:event.target.value}:item));invalidate();}}/>}</label>)}</div>
-          {protocol!=="images/generations"&&Object.entries(model?.controls.references||{}).filter(([name])=>refsMeta[name]&&!(name==="end_image"&&!frames||name==="start_image"&&hasRefs||name.startsWith("reference_")&&frames)).map(([name,limit])=><ReferenceGroup key={modelId+protocol+name} name={name} limit={limit} items={references[name]||[]} addDisabled={!allowed(name)} locked={disabled} add={raw=>add(name,raw)} upload={file=>void upload(name,file)} remove={index=>remove(name,index)}/>)}
+          {(protocol===autoImageProtocol||protocol==="images/edits"||model?.category==="video")&&Object.entries(model?.controls.references||{}).filter(([name])=>refsMeta[name]&&!(name==="end_image"&&!frames||name==="start_image"&&hasRefs||name.startsWith("reference_")&&frames)).map(([name,limit])=><ReferenceGroup key={modelId+protocol+name} name={name} limit={limit} items={references[name]||[]} addDisabled={!allowed(name)} locked={disabled} add={raw=>add(name,raw)} upload={files=>void upload(name,files)} remove={index=>remove(name,index)}/>)}
           <p aria-live="polite" className="text-sm text-cult-muted">{quote?"Оценка: "+quote.value.estimate_rub+" ₽. "+quote.value.notice:"Рассчитайте стоимость перед отправкой."}</p>
           <div className="flex flex-wrap gap-2"><button type="button" className={btn} disabled={!!busy||restored||!keyId||!model||!idem} onClick={()=>void calculate()}>Рассчитать стоимость</button><button type="submit" className={primary} disabled={!quote||!!busy||restored}>Отправить платный запрос</button><button type="button" className={btn} disabled={!!busy} onClick={reset}><Plus size={15}/>Новый запрос</button></div>
           <p className="text-xs leading-relaxed text-cult-muted">Повтор отправки использует тот же idempotency key. Для новой генерации нажмите «Новый запрос». Стоимость для текста и видео — предварительная оценка, итоговое списание по фактическому usage API.</p>

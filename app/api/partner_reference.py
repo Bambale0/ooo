@@ -511,20 +511,22 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
     body += "<h3>Nano Banana 3</h3>" + example("image-nano-3") + example("image-nano-3-edit")
     body += p(
         "Nano Banana 3: 1k/2k/4k, 14 пропорций, до 14 референсов, n=1–4, JPEG. "
-        "Оплата за каждое возвращённое изображение. JSON images или multipart image[]. "
-        "Доступность проверяйте через GET /v1/models, тарифы — /pricing.",
+        "Оплата за каждое возвращённое изображение. Без фото используйте images/generations, "
+        "с фото — images/edits. JSON images или multipart image[]. До 48 MiB суммарно по контракту. "
+        "Доступность проверяйте через GET /v1/models, тарифы — /price.",
         "Nano Banana 3: 1k/2k/4k, 14 aspect ratios, up to 14 references, n=1–4, JPEG. "
-        "Each returned image is billed. JSON images or multipart image[]. "
-        "Check GET /v1/models for availability and /pricing for rates.",
+        "Each returned image is billed. Without references use images/generations; with references use images/edits. "
+        "JSON images or multipart image[]. Up to 48 MiB total under the model contract. "
+        "Check GET /v1/models for availability and /price for rates.",
     )
     body += "<h3>Seedream 5.5</h3>" + example("image-seedream55") + example("image-seedream55-edit")
     body += p(
         "Seedream 5.5: 1k/2k, n=1, PNG, 11 пропорций. До 8 изображений-референсов в одном запросе; "
         "каждый референс тарифицируется отдельно. Поддерживаются JSON images и multipart image[]. "
-        "Актуальные тарифы опубликованы в /pricing. Доступность модели проверяйте через GET /v1/models.",
+        "Актуальные тарифы опубликованы в /price. Доступность модели проверяйте через GET /v1/models.",
         "Seedream 5.5: 1k/2k, n=1, PNG, 11 aspect ratios. Up to 8 reference images per request; "
         "each input image has a separate retail fee. JSON images and multipart image[] are supported. "
-        "Check /pricing for retail rates and /v1/models for availability.",
+        "Check /price for retail rates and /v1/models for availability.",
     )
     body += "<h3>Seedream 5.0 Pro</h3>" + example("image-seedream-pro") + example("image-seedream-pro-edit")
     body += p(

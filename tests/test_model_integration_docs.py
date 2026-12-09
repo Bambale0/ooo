@@ -88,3 +88,15 @@ async def test_public_downloads_and_grant_isolation(client, db_session):
     response = await client.get("/docs", params={"model": public_slug})
     assert response.status_code == 200
     assert "model-agent-instructions" in response.text
+
+
+def test_nano_banana_3_agent_manual_includes_generation_and_edit():
+    from app.api.model_integration import manual_markdown
+
+    doc = model_document("nano-banana-3", "Nano Banana 3", "https://api.example.com")
+    for content in (agent_instructions(doc), manual_markdown(doc)):
+        assert "POST /v1/images/generations" in content
+        assert "POST /v1/images/edits" in content
+        assert '"image_url"' in content
+        assert "48" in content
+        assert "b64_json" in content and "url" in content

@@ -386,3 +386,58 @@ def test_flare_playground_uses_pixel_size_instead_of_resolution():
     assert controls["quality"] == ["auto", "low", "medium", "high"]
     assert controls["n"]["max"] == 7
     assert controls["references"]["images"] == 16
+
+
+def test_nano_banana_3_playground_exposes_reviewed_profile():
+    from app.contracts.registry import MODELS, validate_request
+    from app.dashboard.playground_controls import playground_controls
+
+    profile = MODELS["nano-banana-3"]["image"]
+    controls = playground_controls("nano-banana-3")
+    assert controls["aspect_ratios"] == profile["aspect_ratios"]
+    assert controls["resolutions"] == profile["resolutions"]
+    assert controls["default_resolution"] in controls["resolutions"]
+    assert controls["references"]["images"] == 14
+    assert controls["n"]["max"] == 4
+    for ratio in controls["aspect_ratios"]:
+        body = {"model": "nano-banana-3", "prompt": "Cup", "aspect_ratio": ratio,
+                "resolution": controls["default_resolution"]}
+        assert validate_request("images/generations", body) == body
+        body["images"] = [{"image_url": "https://example.org/ref.jpg"}]
+        assert validate_request("images/edits", body) == body
+
+
+async def test_playground_video_hides_unpriced_or_inactive_resolutions(browser, db_session, monkeypatch):
+    def handler(request):
+        raise AssertionError("Catalogue must not call the provider")
+
+    partner, _, upstream = await setup(
+        db_session, monkeypatch, handler, model="seedance-2.0", category="video",
+        rates=[("default", "720p", "second", Decimal("16"), Decimal(".11"))],
+    )
+    try:
+        await signed_browser(browser, monkeypatch, partner)
+        response = await browser.get("/cabinet/playground/catalog")
+        assert response.status_code == 200
+        controls = response.json()["models"][0]["controls"]
+        assert controls["resolutions"] == ["720p"]
+        assert controls["default_resolution"] == "720p"
+    finally:
+        await upstream.aclose()
+
+
+def test_playground_image_profiles_are_not_rewritten():
+    from app.contracts.registry import MODELS
+    from app.dashboard.playground_controls import playground_controls
+
+    for slug, entry in MODELS.items():
+        profile = entry.get("image")
+        if not profile:
+            continue
+        controls = playground_controls(slug)
+        for key in ("aspect_ratios", "default_aspect_ratio", "response_formats"):
+            if key in profile:
+                assert controls[key] == profile[key], (slug, key)
+        if "resolution" in profile["request_fields"]:
+            assert controls["resolutions"] == profile["resolutions"], slug
+            assert controls["default_resolution"] in controls["resolutions"], slug
