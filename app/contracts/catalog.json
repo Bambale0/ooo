@@ -1548,6 +1548,76 @@
       "checked_at": "2026-10-08",
       "source": "https://argolink.io/en/models/nano-banana-2.1"
     },
+    "nano-banana-3": {
+      "category": "image",
+      "endpoint": "/v1/images/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "image",
+        "unit": "generation",
+        "tiers": [
+          {
+            "label": "1K",
+            "price": 0.02
+          },
+          {
+            "label": "2K",
+            "price": 0.02
+          },
+          {
+            "label": "4K",
+            "price": 0.025
+          }
+        ]
+      },
+      "image": {
+        "frame": "aspect_ratio",
+        "resolutions": [
+          "1k",
+          "2k",
+          "4k"
+        ],
+        "default_resolution": "1k",
+        "aspect_ratios": [
+          "1:1",
+          "16:9",
+          "9:16",
+          "4:3",
+          "3:4",
+          "3:2",
+          "2:3",
+          "5:4",
+          "4:5",
+          "21:9",
+          "1:4",
+          "4:1",
+          "1:8",
+          "8:1"
+        ],
+        "default_aspect_ratio": "1:1",
+        "edit_frame": "default",
+        "max_outputs": 4,
+        "max_references": 14,
+        "max_reference_mb": 48,
+        "response_formats": [
+          "b64_json",
+          "url"
+        ],
+        "request_fields": [
+          "model",
+          "prompt",
+          "aspect_ratio",
+          "resolution",
+          "n",
+          "response_format",
+          "images"
+        ],
+        "output_format": "JPEG",
+        "provider_selected_dimensions": true
+      },
+      "checked_at": "2026-12-09",
+      "source": "https://argolink.io/en/models/nano-banana-3"
+    },
     "nano-banana-pro": {
       "category": "image",
       "endpoint": "/v1/images/generations",

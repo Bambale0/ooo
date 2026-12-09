@@ -15,7 +15,7 @@ from app.infrastructure.retry import utc_now
 from app.providers.models import ProviderCircuit, ProviderOutcome
 from app.telegram.service import notify
 
-NATIVE_IMAGE_MODELS = frozenset({"nano-banana-pro", "nano-banana-2.1"})
+NATIVE_IMAGE_MODELS = frozenset({"nano-banana-pro", "nano-banana-2.1", "nano-banana-3"})
 NATIVE_IMAGE_PROVIDER_PREFIX = "argolink:native:"
 
 

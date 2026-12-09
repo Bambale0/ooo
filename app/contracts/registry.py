@@ -160,7 +160,7 @@ def validate_request(protocol: str, original: dict[str, Any], *, multipart: bool
             from app.contracts.image_profiles import validate_profile_request
 
             validate_profile_request(protocol, body, profile, multipart=multipart)
-        if model.startswith("nano-"):
+        if model.startswith("nano-") and not profile:
             if body.get("response_format", "b64_json") != "b64_json":
                 raise ValueError("unsupported_response_format")
             if model == "nano-banana-2.1" and "size" in body:

@@ -39,6 +39,21 @@ EXAMPLES = {
             "response_format": "b64_json",
         },
     ),
+    "image-nano-3": (
+        "images/generations",
+        {
+            "model": "nano-banana-3", "prompt": "A ceramic cup", "resolution": "4k",
+            "aspect_ratio": "16:9", "n": 1, "response_format": "b64_json",
+        },
+    ),
+    "image-nano-3-edit": (
+        "images/edits",
+        {
+            "model": "nano-banana-3", "prompt": "Change the background to blue",
+            "images": [{"image_url": "https://media.example.com/cup.png"}],
+            "resolution": "2k", "n": 1, "response_format": "url",
+        },
+    ),
     "image-nano-pro": (
         "images/generations",
         {
@@ -479,10 +494,12 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
                 "response_format",
                 "string · optional",
                 t(
-                    "b64_json или url для GPT/Grok; Nano поддерживает только b64_json. "
+                    "b64_json или url для GPT/Grok; Nano Banana 3 поддерживает оба формата; "
+                    "старые Nano — только b64_json. "
                     "Nano Banana Pro возвращает JPEG в data[].b64_json. "
                     "Для воспроизводимости задавайте формат явно.",
-                    "b64_json or url for GPT/Grok; Nano supports only b64_json. Nano Banana Pro returns "
+                    "b64_json or url for GPT/Grok; Nano Banana 3 supports both formats; "
+                    "older Nano models support only b64_json. Nano Banana Pro returns "
                     "JPEG in data[].b64_json. Set the format explicitly for predictable output.",
                 ),
             ),
@@ -491,6 +508,15 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
     body += example("image") + example("image-edit")
     body += "<h3>Nano Banana 2 · 4K</h3>" + example("image-nano-2")
     body += "<h3>Nano Banana Pro · 4K</h3>" + example("image-nano-pro")
+    body += "<h3>Nano Banana 3</h3>" + example("image-nano-3") + example("image-nano-3-edit")
+    body += p(
+        "Nano Banana 3: 1k/2k/4k, 14 пропорций, до 14 референсов, n=1–4, JPEG. "
+        "Оплата за каждое возвращённое изображение. JSON images или multipart image[]. "
+        "Доступность проверяйте через GET /v1/models, тарифы — /pricing.",
+        "Nano Banana 3: 1k/2k/4k, 14 aspect ratios, up to 14 references, n=1–4, JPEG. "
+        "Each returned image is billed. JSON images or multipart image[]. "
+        "Check GET /v1/models for availability and /pricing for rates.",
+    )
     body += "<h3>Seedream 5.5</h3>" + example("image-seedream55") + example("image-seedream55-edit")
     body += p(
         "Seedream 5.5: 1k/2k, n=1, PNG, 11 пропорций. До 8 изображений-референсов в одном запросе; "

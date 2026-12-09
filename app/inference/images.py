@@ -66,7 +66,7 @@ def image_usage(body: dict, data: dict, *, reference_count: int | None = None) -
                             or (declared_size != "auto" and image.size != expected)
                         ):
                             dimension_mismatch = ImageResultDimensionsMismatch(image.size, expected)
-                    else:
+                    elif not profile.get("provider_selected_dimensions"):
                         resolution = image_resolution(body).lower()
                         ratio = body.get("aspect_ratio", profile["default_aspect_ratio"])
                         dimensions = next(
