@@ -129,7 +129,7 @@ def _document(
     title: str, body: str, *, login: bool = False, csrf: str = "", telegram_studio: bool = False,
 ) -> HTMLResponse:
     extra = (
-        f'<script src="/ui/cabinet.js?v={3 if telegram_studio else 2}" defer></script>'
+        f'<script src="/ui/cabinet.js?v={4 if telegram_studio else 2}" defer></script>'
         + ('<meta name="tg-studio-login" content="true">' if telegram_studio else '')
         + f'<meta name="tg-login-csrf" content="{escape(csrf, quote=True)}">'
         if login

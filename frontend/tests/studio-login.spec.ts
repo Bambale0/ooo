@@ -6,8 +6,9 @@ test("existing Telegram Login Widget callback returns to the same Studio WebView
   let authenticated = false;
   let reachedLogin = 0;
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.route("**/cabinet-ui/telegram/", async route => {
-    if (authenticated) { await route.continue(); return; }
+  await page.route("https://telegram.org/js/telegram-web-app.js", route => route.fulfill({ body: "" }));
+  await page.route("**/cabinet-ui/telegram/session", route => route.fulfill({ json: { authenticated } }));
+  await page.route("**/cabinet-ui/telegram/login/", async route => {
     await route.fulfill({
       contentType: "text/html",
       body: '<meta name="tg-login-csrf" content="local-challenge">' +
@@ -37,7 +38,7 @@ test("existing Telegram Login Widget callback returns to the same Studio WebView
       usage: {days:30, requests:0, completed:0, failed:0, spent:"0.00", daily:[], models:[]},
     }});
   });
-  await page.goto(target);
+  await page.goto(target + "login/");
   await page.waitForFunction(() => "NeironychTelegramAuth" in window);
   await page.evaluate(() => {
     const invoke = Reflect.get(window, "NeironychTelegramAuth");
