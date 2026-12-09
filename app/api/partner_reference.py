@@ -508,6 +508,15 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
     body += example("image") + example("image-edit")
     body += "<h3>Nano Banana 2 · 4K</h3>" + example("image-nano-2")
     body += "<h3>Nano Banana Pro · 4K</h3>" + example("image-nano-pro")
+    body += "<h3>Nano Banana 3</h3>" + example("image-nano-3") + example("image-nano-3-edit")
+    body += p(
+        "Nano Banana 3: 1k/2k/4k, 14 пропорций, до 14 референсов, n=1–4, JPEG. "
+        "Оплата за каждое возвращённое изображение. JSON images или multipart image[]. "
+        "Доступность проверяйте через GET /v1/models, тарифы — /pricing.",
+        "Nano Banana 3: 1k/2k/4k, 14 aspect ratios, up to 14 references, n=1–4, JPEG. "
+        "Each returned image is billed. JSON images or multipart image[]. "
+        "Check GET /v1/models for availability and /pricing for rates.",
+    )
     body += "<h3>Seedream 5.5</h3>" + example("image-seedream55") + example("image-seedream55-edit")
     body += p(
         "Seedream 5.5: 1k/2k, n=1, PNG, 11 пропорций. До 8 изображений-референсов в одном запросе; "

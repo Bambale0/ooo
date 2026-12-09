@@ -77,3 +77,29 @@ class NanoBanana3Contract(unittest.TestCase):
 
         doc = model_document(MODEL, "Nano Banana 3", "https://example.org")
         self.assertEqual({protocol for protocol, _ in doc.examples}, {"images/generations", "images/edits"})
+
+
+    def test_live_contract_rejects_missing_or_changed_limits(self):
+        from copy import deepcopy
+
+        from app.catalog.nano_banana_3 import check_live_contract
+
+        entry = MODELS[MODEL]
+        live = {
+            "id": MODEL,
+            "category": entry["category"],
+            "endpoint": entry["endpoint"],
+            "pricing": {"effective": deepcopy(entry["procurement"])},
+            "image": {k: deepcopy(v) for k, v in entry["image"].items() if k not in {
+                "request_fields", "output_format", "provider_selected_dimensions",
+            }},
+        }
+        check_live_contract(live)
+        missing = deepcopy(live)
+        del missing["image"]["max_references"]
+        with self.assertRaisesRegex(ValueError, "provider_contract_drift"):
+            check_live_contract(missing)
+        changed = deepcopy(live)
+        changed["pricing"]["effective"]["tiers"][0]["price"] = Decimal(".03")
+        with self.assertRaisesRegex(ValueError, "provider_contract_drift"):
+            check_live_contract(changed)

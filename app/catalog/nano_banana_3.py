@@ -35,12 +35,14 @@ def price_plan(fx, margin):
 
 def check_live_contract(live):
     entry = MODELS[MODEL]
+    provider_profile = {k: v for k, v in entry["image"].items() if k not in {
+        "request_fields", "output_format", "provider_selected_dimensions",
+    }}
     if (
         live.get("id") != MODEL or live.get("category") != entry["category"]
         or live.get("endpoint") != entry["endpoint"]
         or effective_procurement(live) != entry["procurement"]
-        or any(entry["image"].get(k) != v for k, v in live.get("image", {}).items())
-        or not live.get("image")
+        or live.get("image") != provider_profile
     ):
         raise ValueError("provider_contract_drift")
 
