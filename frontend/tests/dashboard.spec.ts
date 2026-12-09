@@ -227,3 +227,55 @@ test("React playground requires quote, invalidates on edits, and preserves idemp
   expect(runs).toBe(2);
   await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+
+test("Image playground automatically selects edit with references and returns to generation without them",async({page})=>{
+  const model={id:"nano-banana-3",name:"Nano Banana 3",category:"image",protocols:["images/generations","images/edits"],default_protocol:"images/generations",controls:{n:{max:4},resolutions:["1k","2k","4k"],default_resolution:"1k",aspect_ratios:["1:1","1:8","8:1"],default_aspect_ratio:"1:1",response_formats:["b64_json","url"],references:{images:14}}};
+  await page.route("**/cabinet/workspace-data*",route=>route.fulfill({json:{section:"playground",docsUrl:"/docs",balanceDisplay:"420.75 ₽",csrf:"test-csrf",scope:"partner",modelId:"",generationId:""}}));
+  await page.route("**/cabinet/playground/catalog",route=>route.fulfill({json:{models:[model],keys:[{id:"key",name:"Backend"}]}}));
+  const requests:{protocol:string;body:{images?:{image_url:string}[];resolution:string;aspect_ratio:string}}[]=[];
+  let uploads=0;
+  await page.route("**/cabinet/playground/uploads",route=>route.fulfill({json:{url:"https://example.org/api/v1/media/playground/file-"+(++uploads),content_type:"image/jpeg"}}));
+  await page.route("**/cabinet/playground/quote",route=>{
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({json:{estimate_rub:"2.42",quote_token:"signed",expires_at:Math.floor(Date.now()/1000)+300,notice:"Оценка"}});
+  });
+  await page.goto("/cabinet-ui/?section=playground");
+  const mode=page.getByLabel("Метод API"),submit=page.getByRole("button",{name:"Отправить платный запрос"});
+  const quote=page.getByRole("button",{name:"Рассчитать стоимость"});
+  await expect(mode).toHaveValue("images/auto");
+  await expect(page.getByText("Изображения · до 14")).toBeVisible();
+  await expect(page.getByLabel("Разрешение")).toHaveValue("1k");
+  await page.getByLabel("Соотношение сторон").selectOption("1:8");
+  await page.getByLabel("Задание").fill("Cup");
+  await quote.click();await expect(submit).toBeEnabled();
+  expect(requests[0].protocol).toBe("images/generations");
+  expect(requests[0].body.images).toBeUndefined();
+  await page.getByLabel("HTTPS-ссылка").fill("https://example.org/ref.jpg");
+  await page.getByRole("button",{name:"Добавить ссылку"}).click();
+  await expect(submit).toBeDisabled();
+  await expect(page.getByText(/Метод запроса: \/v1\/images\/edits/)).toBeVisible();
+  await page.locator("input[type=file]").setInputFiles([
+    {name:"first.jpg",mimeType:"image/jpeg",buffer:Buffer.from("one")},
+    {name:"second.jpg",mimeType:"image/jpeg",buffer:Buffer.from("two")},
+  ]);
+  await expect(page.getByText("Референсы загружены: 2.")).toBeVisible();
+  await quote.click();await expect(submit).toBeEnabled();
+  expect(requests[1].protocol).toBe("images/edits");
+  expect(requests[1].body.images).toHaveLength(3);
+  expect(requests[1].body.resolution).toBe("1k");
+  expect(requests[1].body.aspect_ratio).toBe("1:8");
+  await page.getByRole("button",{name:"Удалить first.jpg"}).click();
+  await page.getByRole("button",{name:"Удалить second.jpg"}).click();
+  await page.getByRole("button",{name:"Удалить example.org/ref.jpg"}).click();
+  await expect(submit).toBeDisabled();
+  await quote.click();await expect(submit).toBeEnabled();
+  expect(requests[2].protocol).toBe("images/generations");
+  expect(requests[2].body.images).toBeUndefined();
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await mode.selectOption("images/generations");
+  await expect(page.locator("input[type=file]")).toHaveCount(0);
+  await mode.selectOption("images/edits");
+  await expect(page.locator("input[type=file]")).toBeVisible();
+});

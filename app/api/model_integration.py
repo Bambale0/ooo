@@ -239,13 +239,18 @@ def manual_markdown(doc):
         f"Документация: {doc.guide_url}",
         f"Каталог и тарифы: {doc.base_url}/prices",
         f"Доступность: GET {doc.base_url}/v1/models",
-        "Примеры проверяются локальным контрактом API; наличие поля не гарантирует поддержку всех режимов модели.",
+        "Примеры проверяются локальным контрактом API. Доступность конкретного тарифа и режима зависит "
+        "от действующих цен, возможностей маршрута и доступа аккаунта.",
     ])
     return "\n".join(lines)
 
 
 def agent_instructions(doc):
-    protocol, body = doc.examples[0]
+    protocol, _ = doc.examples[0]
+    examples = "\n\n".join(
+        f"POST /v1/{method}\n```json\n{json.dumps(body, ensure_ascii=False, indent=2)}\n```"
+        for method, body in doc.examples
+    )
     details = "\n".join(f"- {line}" for line in doc.details) or "- Дополнительные параметры не подтверждены."
     return (
         f"# Задача: интегрировать {doc.slug} через API Нейроныча\n\n"
@@ -254,13 +259,14 @@ def agent_instructions(doc):
         f"Base URL: {doc.base_url}\nModel ID: {doc.slug}\nPOST /v1/{protocol}\n"
         f"Справочник: {doc.guide_url}\nТарифы: {doc.base_url}/prices\n\n"
         "## Контракт\n"
-        "- Проверь доступность через GET /v1/models или доступ аккаунта к закрытой модели.\n"
+        "- Проверь доступность через GET /v1/models или доступ аккаунта к закрытой модели. "
+        "Сверь доступные тарифы и режимы с каталогом; контракт сам по себе не открывает платный маршрут.\n"
         "- Храни NEIRONYCH_API_KEY в переменной окружения или secrets manager; не включай ключ в код, "
         "логи, браузер или промпт.\n"
         "- Заголовки: Authorization: Bearer <PARTNER_API_KEY>, Content-Type: application/json, "
         "Idempotency-Key (8–160 символов). Сохрани ключ и тело до отправки; не меняй их при повторе операции.\n"
         f"{details}\n\n"
-        f"## Пример JSON\n```json\n{json.dumps(body, ensure_ascii=False, indent=2)}\n```\n\n"
+        f"## Примеры JSON\n{examples}\n\n"
         f"## Обработка ответа\n{_result_instructions(doc)}\n\n"
         "## Требования к реализации\n"
         "- Настраиваемые base URL и model ID, конечные таймауты, ограниченные retries с backoff, "

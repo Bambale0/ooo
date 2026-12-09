@@ -15,7 +15,7 @@ from app.accounts.models import ApiKey, Partner
 from app.api.dependencies import DbSession, PartnerAuth
 from app.billing.service import require_sufficient_balance
 from app.catalog.access import RESTRICTED_STATUS, has_model_grant
-from app.catalog.models import Model
+from app.catalog.models import Model, PartnerPrice
 from app.catalog.pricing import effective_partner_prices
 from app.contracts.registry import MODELS, TEXT_BILLING_PROTOCOLS, TEXT_PROTOCOLS, VIDEO_PROTOCOL, validate_request
 from app.dashboard.playground_controls import playground_controls
@@ -32,6 +32,7 @@ from app.media.playground_inputs import (
     check_inputs,
     detected_type,
 )
+from app.providers.models import ProviderModelCapability
 
 router = APIRouter(include_in_schema=False)
 _MAX_BODY = 1024 * 1024
@@ -123,6 +124,27 @@ async def catalog(request: Request, db: DbSession):
     rows = (await db.scalars(select(Model).where(
         Model.status.in_(['production', RESTRICTED_STATUS]),
     ).order_by(Model.slug))).all()
+    # Contract resolutions describe what is accepted by the wire protocol.
+    # A missing tariff or inactive route must not be offered as a runnable option.
+    from app.generations.service import PRIMARY_PROVIDER
+
+    video_tiers = {}
+    priced_routes = await db.execute(
+        select(PartnerPrice.model_id, PartnerPrice.resolution)
+        .join(ProviderModelCapability, (
+            (ProviderModelCapability.model_id == PartnerPrice.model_id)
+            & (ProviderModelCapability.mode == PartnerPrice.mode)
+            & (ProviderModelCapability.resolution == PartnerPrice.resolution)
+        ))
+        .where(
+            PartnerPrice.mode == "default",
+            PartnerPrice.billing_unit == "second",
+            ProviderModelCapability.provider == PRIMARY_PROVIDER,
+            ProviderModelCapability.is_active.is_(True),
+        )
+    )
+    for model_id, resolution in priced_routes:
+        video_tiers.setdefault(model_id, set()).add(resolution)
     for model in rows:
         entry = MODELS.get(model.slug)
         if entry is None or (model.status == RESTRICTED_STATUS and not await has_model_grant(db, model.id, partner.id)):
@@ -134,11 +156,19 @@ async def catalog(request: Request, db: DbSession):
         if entry.get('allowed_protocols'):
             protocols = [protocol for protocol in entry['allowed_protocols'] if protocol in TEXT_BILLING_PROTOCOLS
                          or protocol in protocols]
+        controls = playground_controls(model.slug)
+        if entry['category'] == 'video':
+            available = video_tiers.get(model.id, set())
+            controls['resolutions'] = [tier for tier in controls['resolutions'] if tier in available]
+            if not controls['resolutions']:
+                continue
+            if controls['default_resolution'] not in controls['resolutions']:
+                controls['default_resolution'] = controls['resolutions'][0]
         models.append({
             'id': model.slug, 'name': model.name, 'category': entry['category'],
             'protocols': protocols,
             'default_protocol': entry.get('public_endpoint', entry['endpoint']).removeprefix('/v1/'),
-            'controls': playground_controls(model.slug),
+            'controls': controls,
         })
     keys = (await db.scalars(select(ApiKey).where(
         ApiKey.partner_id == partner.id, ApiKey.is_active.is_(True),

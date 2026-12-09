@@ -100,7 +100,7 @@
     const add = document.createElement('button'); add.type = 'button'; add.dataset.add = '';
     add.textContent = 'Добавить ссылку';
     const fileLabel = document.createElement('label'); fileLabel.textContent = 'Загрузить файл (до 10 МБ)';
-    const file = document.createElement('input'); file.type = 'file'; file.accept = accept; fileLabel.append(file);
+    const file = document.createElement('input'); file.type = 'file'; file.accept = accept; file.multiple = limit > 1; fileLabel.append(file);
     const entries = [];
     references.set(key, entries);
     function changed() {
@@ -123,6 +123,7 @@
       updateReferenceControls(controls); invalidate(); display();
     }
     add.onclick = () => {
+      if (sent || pendingUploads || add.disabled) return;
       try {
         const url = new URL(link.value.trim());
         if (url.protocol !== 'https:' || url.username || url.password || url.hash) throw new Error();
@@ -131,19 +132,30 @@
       } catch (_) { status('Введите корректную HTTPS-ссылку на файл.'); }
     };
     file.onchange = async () => {
-      const selected = file.files[0];
-      if (!selected) return;
+      const selected = [...file.files];
+      if (!selected.length || pendingUploads || sent) return;
       file.value = '';
-      if (selected.size > 10 * 1024 * 1024) { status('Файл превышает 10 МБ.'); return; }
+      const total = [...references].filter(([k]) => k.startsWith('reference_'))
+        .reduce((sum, [, items]) => sum + items.length, 0);
+      const remaining = Math.min(limit - entries.length,
+        key.startsWith('reference_') ? (controls.reference_total ?? Infinity) - total : Infinity);
+      if (selected.length > remaining) { status('Можно добавить ещё ' + remaining + ' файлов.'); return; }
+      if (selected.some(item => item.size > 10 * 1024 * 1024)) {
+        status('Один из файлов превышает 10 МБ.'); return;
+      }
       pendingUploads++; invalidate(); updateReferenceControls(controls);
       status('Загружаем референс…');
       try {
-        const {data} = await api('uploads', selected);
-        if (!data.content_type.startsWith(kind + '/')) throw new Error('формат не подходит для этого поля');
-        if (group.isConnected) {
-          entries.push({url: data.url, label: selected.name, uploaded: true});
-          changed(); status('Референс загружен.');
+        for (const item of selected) {
+          if (!group.isConnected) break;
+          const {data} = await api('uploads', item);
+          if (!data.content_type.startsWith(kind + '/')) throw new Error('формат не подходит для этого поля');
+          if (group.isConnected) {
+            entries.push({url: data.url, label: item.name, uploaded: true});
+            changed();
+          }
         }
+        if (group.isConnected) status('Референсы загружены: ' + selected.length + '.');
       } catch (error) { status('Загрузка не удалась: ' + error.message); }
       finally {
         pendingUploads--;
@@ -153,6 +165,13 @@
     };
     group.append(title, linkLabel, add, fileLabel, list); el('references').append(group);
   }
+
+  const autoImageProtocol = 'images/auto';
+  const supportsAutoImage = model => model.category === 'image' && model.controls.references?.images > 0 &&
+    model.protocols.includes('images/generations') && model.protocols.includes('images/edits');
+  const protocolLabel = method => method === autoImageProtocol ? 'Автоматически — по референсам' :
+    method === 'images/generations' ? 'Генерация без фото' :
+    method === 'images/edits' ? 'Редактирование по фото' : '/v1/' + method;
 
   function parameters() {
     const model = models.find(m => m.id === el('model').value);
@@ -172,7 +191,7 @@
       if (controls.frame === 'size') field('size', 'Размер (auto или ширина×высота через x)', null, 'auto');
       if (controls.quality) field('quality', 'Качество', controls.quality, controls.default_quality);
       if (controls.response_formats) field('response_format', 'Формат ответа', controls.response_formats, 'b64_json');
-      if (protocol !== 'images/generations') {
+      if (protocol === autoImageProtocol || protocol === 'images/edits' || model.category === 'video') {
         for (const [key, limit] of Object.entries(controls.references)) referenceGroup(key, limit, controls);
         updateReferenceControls(controls);
       }
@@ -182,12 +201,15 @@
   function chooseModel() {
     const model = models.find(m => m.id === el('model').value);
     el('protocol').replaceChildren();
-    model.protocols.forEach(p => el('protocol').append(option(p, `/v1/${p}`)));
-    el('protocol').value = model.default_protocol;
+    if (supportsAutoImage(model)) el('protocol').append(option(autoImageProtocol, protocolLabel(autoImageProtocol)));
+    model.protocols.forEach(p => el('protocol').append(option(p, protocolLabel(p))));
+    el('protocol').value = supportsAutoImage(model) ? autoImageProtocol : model.default_protocol;
     parameters();
   }
   function payload() {
-    const protocol = el('protocol').value;
+    const chosen = el('protocol').value;
+    const protocol = chosen === autoImageProtocol ?
+      (references.get('images')?.length ? 'images/edits' : 'images/generations') : chosen;
     const prompt = el('prompt').value;
     let body = protocol === 'responses' ? {input: prompt} :
       ['messages', 'chat/completions'].includes(protocol) ? {messages: [{role: 'user', content: prompt}]} : {prompt};
@@ -214,7 +236,7 @@
   function display() {
     try {
       const value = sent || payload();
-
+      el('effective-method').textContent = 'Метод запроса: /v1/' + value.protocol;
       const safe = JSON.parse(JSON.stringify(value.body), (_, v) =>
         typeof v === 'string' && v.includes('/media/playground/') ? '<временный файл>' : v);
       el('request').textContent = json(safe);
@@ -232,7 +254,7 @@
     el('estimate').textContent = 'Рассчитайте стоимость перед отправкой.';
   }
   function freeze(value) {
-    el('form').querySelectorAll('input, select, textarea').forEach(node => { node.disabled = value; });
+    el('form').querySelectorAll('input, select, textarea, #pg-references button').forEach(node => { node.disabled = value; });
   }
   async function calculate() {
     if (pendingUploads || !el('form').reportValidity()) return;

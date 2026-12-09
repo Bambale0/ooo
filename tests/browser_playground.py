@@ -20,12 +20,13 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from app.catalog.models import Model
+from app.catalog.models import Model, PartnerPrice
 from app.dashboard import web
 from app.generations.models import Generation
 from app.infrastructure.config import get_settings
 from app.infrastructure.database import Base, get_db_session
 from app.main import app
+from app.providers.models import ProviderModelCapability
 from tests.test_native_inference import setup
 
 
@@ -61,6 +62,12 @@ async def main():
             Model(slug='gpt-image-2.6-flare', name='Test image', modality='image', status='production'),
             Model(slug='seedance-2.5', name='Test video', modality='video', status='production'),
         ])
+        await db.flush()
+        video = await db.scalar(select(Model).where(Model.slug == 'seedance-2.5'))
+        db.add(PartnerPrice(model_id=video.id, mode='default', resolution='720p',
+                            billing_unit='second', price_rub=Decimal('30'), provider_cost_usdt=Decimal('.196')))
+        db.add(ProviderModelCapability(provider='argolink', model_id=video.id, mode='default',
+                                       resolution='720p', is_active=True))
         await db.commit()
     async def read_session(token):
         return partner_id if token == 'synthetic-browser-session' else None
@@ -109,12 +116,14 @@ async def main():
             await page.locator('#pg-model').select_option('gpt-image-2.6-flare')
             assert await page.locator('[data-parameter=resolution]').count() == 0
             assert await page.locator('[data-parameter=size]').count() == 1
-            assert await page.locator('[data-reference=images]').count() == 0
-            await page.locator('#pg-protocol').select_option('images/edits')
+            assert await page.locator('[data-reference=images]').count() == 1
+            assert await page.locator('#pg-protocol').input_value() == 'images/auto'
+            assert '/v1/images/generations' in await page.locator('#pg-effective-method').inner_text()
             images = page.locator('[data-reference=images]')
             await images.get_by_label('HTTPS-ссылка').fill('https://example.org/reference.png')
             await images.get_by_role('button', name='Добавить ссылку').click()
             assert 'example.org/reference.png' in await page.locator('#pg-request').inner_text()
+            assert '/v1/images/edits' in await page.locator('#pg-effective-method').inner_text()
             await images.locator('input[type=file]').set_input_files({
                 'name': 'photo.png', 'mimeType': 'image/png', 'buffer': b'\x89PNG\r\n\x1a\ntest',
             })

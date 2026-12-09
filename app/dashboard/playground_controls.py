@@ -30,12 +30,12 @@ def playground_controls(model):
                       "response_formats", "frame"):
             if field in profile:
                 controls[field] = profile[field]
-        if model.startswith("nano-"):
+        if model.startswith("nano-") and not profile:
             controls["aspect_ratios"] = sorted(nano_aspect_ratios(model))
             controls["default_aspect_ratio"] = "1:1"
         if not profile or "resolution" in profile["request_fields"]:
-            controls["resolutions"] = tiers
-            controls["default_resolution"] = profile.get("default_resolution", tiers[0])
+            controls["resolutions"] = profile.get("resolutions", tiers)
+            controls["default_resolution"] = profile.get("default_resolution", controls["resolutions"][0])
         return controls
 
     low, high = video_duration_limits(model)
