@@ -1,0 +1,79 @@
+import base64
+import io
+import unittest
+from decimal import Decimal
+
+from PIL import Image
+
+from app.contracts.registry import MODELS, image_reference_limit, validate_request
+from app.inference.images import image_usage
+
+MODEL = "nano-banana-3"
+RATIOS = ("1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "5:4", "4:5", "21:9", "1:4", "4:1", "1:8", "8:1")
+
+
+class NanoBanana3Contract(unittest.TestCase):
+    def test_catalog(self):
+        self.assertIn(MODEL, MODELS)
+        self.assertEqual(
+            {t["label"]: t["price"] for t in MODELS[MODEL]["procurement"]["tiers"]},
+            {"1K": Decimal(".02"), "2K": Decimal(".02"), "4K": Decimal(".025")},
+        )
+        self.assertEqual(image_reference_limit(MODEL, multipart=True), 14)
+
+    def test_documented_controls(self):
+        for resolution in ("1k", "2k", "4k"):
+            for ratio in RATIOS:
+                for fmt in ("b64_json", "url"):
+                    body = {
+                        "model": MODEL, "prompt": "Cup", "resolution": resolution,
+                        "aspect_ratio": ratio, "n": 4, "response_format": fmt,
+                    }
+                    with self.subTest(resolution=resolution, ratio=ratio, fmt=fmt):
+                        self.assertEqual(validate_request("images/generations", body), body)
+                        edited = {**body, "images": [{"image_url": "https://example.org/ref.jpg"}] * 14}
+                        self.assertEqual(validate_request("images/edits", edited), edited)
+                        self.assertEqual(validate_request("images/edits", body, multipart=True), body)
+
+    def test_invalid_controls(self):
+        body = {"model": MODEL, "prompt": "Cup"}
+        for controls in ({"size": "4096x4096"}, {"resolution": "8k"}, {"aspect_ratio": "2:1"},
+                         {"n": 5}, {"n": True}, {"response_format": "png"}, {"quality": "high"}):
+            with self.subTest(controls=controls), self.assertRaises(ValueError):
+                validate_request("images/generations", {**body, **controls})
+        with self.assertRaises(ValueError):
+            validate_request("images/edits", body)
+        with self.assertRaises(ValueError):
+            validate_request("images/edits", {**body, "images": [{"image_url": "https://example.org/a"}] * 15})
+
+    def test_returned_images_not_requested_count(self):
+        buf = io.BytesIO()
+        Image.new("RGB", (1024, 1024), "blue").save(buf, format="JPEG")
+        result = {"b64_json": base64.b64encode(buf.getvalue()).decode()}
+        body = {"model": MODEL, "prompt": "Cup", "resolution": "1k", "n": 4}
+        self.assertEqual(image_usage(body, {"data": [result, result]}), {"1K": 2})
+        with self.assertRaises(ValueError):
+            image_usage(body, {"data": [{"b64_json": "invalid!"}]})
+
+    def test_legacy_nano_url_still_rejected(self):
+        with self.assertRaises(ValueError):
+            validate_request("images/generations", {
+                "model": "nano-banana-2.1", "prompt": "Cup", "response_format": "url",
+            })
+
+
+    def test_price_plan_uses_gross_margin_and_rounds_up(self):
+        from app.catalog.nano_banana_3 import price_plan
+
+        rows = price_plan(Decimal("85"), Decimal("0.30"))
+        self.assertEqual([p.price_rub for p in rows], [Decimal("2.43"), Decimal("2.43"), Decimal("3.04")])
+        for row in rows:
+            self.assertGreaterEqual(
+                (row.price_rub - row.provider_cost_usdt * Decimal("85")) / row.price_rub, Decimal(".30"),
+            )
+
+    def test_model_docs_cover_both_endpoints(self):
+        from app.api.model_integration import model_document
+
+        doc = model_document(MODEL, "Nano Banana 3", "https://example.org")
+        self.assertEqual({protocol for protocol, _ in doc.examples}, {"images/generations", "images/edits"})
