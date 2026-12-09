@@ -15,8 +15,8 @@ window.NeironychTelegramAuth = async function (user) {
       body: JSON.stringify({ ...user, csrf })
     });
     if (!response.ok) throw new Error("login_rejected");
-    if (location.pathname === "/cabinet-ui/telegram/" && document.querySelector('meta[name="tg-studio-login"]')) {
-      window.location.reload();
+    if (location.pathname === "/cabinet-ui/telegram/login/" && document.querySelector('meta[name="tg-studio-login"]')) {
+      window.location.replace("/cabinet-ui/telegram/" + location.search);
       return;
     }
     const params = new URLSearchParams(location.search);

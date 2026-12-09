@@ -40,9 +40,13 @@ The public FastAPI templates use first-party `motion.css`, `motion.js` and appro
 
 In Telegram, the native chat menu and the explicit `/app` reply open
 `/cabinet-ui/telegram/`; the bot home message does not advertise another launcher.
-A fresh Mini App uses the existing signed Telegram login challenge and reloads
-this same route when its account session is created. The normal `/cabinet-ui/`
-browser entry does not load the Studio opening or Studio styles.
+A fresh Telegram WebView shows the public opening shell while Telegram's SDK
+provides signed launch data to the Telegram-only session endpoint. It issues the
+existing secure session only after a same-origin challenge, verification and an
+active linked partner; a Redis transaction consumes each proof once. Private
+workspace requests start only after that session is confirmed. The Telegram
+fallback retains the existing signed Login Widget at `/cabinet-ui/telegram/login/`.
+The normal `/cabinet-ui/` entry does not load the Studio opening or Studio styles.
 
 The Telegram page imports the opening gate; the dashboard, motion libraries,
 and existing workspace are loaded asynchronously while the opening plays.

@@ -6,6 +6,8 @@ const data = { apiBaseUrl: "https://example.test", docsUrl: "/docs", balanceDisp
 // Simulate media events, not actual media decoding. Real media playback on
 // Chromium/WebKit is a separate release verification gate.
 test.beforeEach(async ({ page }) => {
+  await page.route("https://telegram.org/js/telegram-web-app.js", route => route.fulfill({ body: "" }));
+  await page.route("**/cabinet-ui/telegram/session", route => route.fulfill({ json: { authenticated: true } }));
   await page.addInitScript(() => {
     Object.defineProperty(HTMLMediaElement.prototype, "play", { configurable: true, value: () => Promise.resolve() });
   });

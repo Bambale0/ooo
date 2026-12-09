@@ -659,7 +659,11 @@ async def test_telegram_studio_keeps_existing_signed_session_and_web_routes(
     (tmp_path / "telegram" / "index.html").write_text("<html>Telegram Studio shell</html>", encoding="utf-8")
 
     path = react_ui.TELEGRAM_STUDIO_PATH
-    anon = await portal_browser.get(path + "?return_to=https://example.net/")
+    opening = await portal_browser.get(path)
+    assert opening.status_code == 200 and "Telegram Studio shell" in opening.text
+    assert 'name="tg-studio-login"' not in opening.text
+    assert (await portal_browser.get("/cabinet/workspace-data?section=overview")).status_code == 401
+    anon = await portal_browser.get(path + "login/?return_to=https://example.net/")
     assert anon.status_code == 200 and 'name="tg-studio-login"' in anon.text
     assert "Telegram Studio shell" not in anon.text and "https://example.net/" not in anon.text
     assert "no-store" in anon.headers["cache-control"] and anon.headers["vary"] == "Cookie"
@@ -677,7 +681,7 @@ async def test_telegram_studio_keeps_existing_signed_session_and_web_routes(
 
     authenticated = await portal_browser.get(path)
     assert authenticated.status_code == 200 and "Telegram Studio shell" in authenticated.text
-    assert authenticated.headers["vary"] == "Cookie"
+    assert "no-store" in authenticated.headers["cache-control"]
     integration_data = await portal_browser.get("/cabinet/integration-data")
     assert integration_data.status_code == 200
     assert "Foreign Tenant Secret" not in integration_data.text and raw_secret not in integration_data.text

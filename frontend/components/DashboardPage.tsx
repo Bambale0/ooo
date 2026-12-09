@@ -411,7 +411,8 @@ export default function DashboardPage({ onSettled }: { onSettled?: () => void } 
       {load.status === "loading" ? "Загрузка данных кабинета…" : load.message}
     </p>
     <div className="mt-8 flex flex-wrap gap-5">
-      <a href={onSettled && load.status === "error" && load.login ? "/cabinet-ui/telegram/" : classic}
+      <a href={onSettled && load.status === "error" && load.login
+        ? "/cabinet-ui/telegram/login/" + window.location.search : classic}
         data-document-navigation={onSettled && load.status === "error" && load.login ? true : undefined}
         className="inline-flex min-h-11 items-center text-acid underline underline-offset-4">
         {load.status === "error" && load.login ? "Войти" : "Открыть обычный кабинет"}

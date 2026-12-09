@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ComponentType } from "react";
+import { STUDIO_SIGN_IN, useStudioSession } from "./useStudioSession";
 
 // Owner-approved original only. Do not substitute any other video.
 const OPENING_VIDEO = "/ui/studio-opening.mp4";
@@ -23,6 +24,7 @@ function shouldPlayOpening() {
 }
 
 export default function OpeningGate() {
+  const session = useStudioSession();
   const [App, setApp] = useState<ComponentType<StudioProps> | null>(null);
   const [phase, setPhase] = useState<Phase>("checking");
   const [videoEnabled, setVideoEnabled] = useState(false);
@@ -87,10 +89,10 @@ export default function OpeningGate() {
     if (phase === "fallback" || phase === "skip") video.current?.pause();
   }, [phase]);
 
-  const revealed = terminal(phase) && settled && App !== null;
-  const failed = terminal(phase) && chunkError;
+  const revealed = terminal(phase) && session.status === "ready" && settled && App !== null;
+  const failed = terminal(phase) && chunkError && session.status === "ready";
   return <>
-    {App && <div className="studio-shell" data-revealed={revealed}
+    {App && session.status === "ready" && <div className="studio-shell" data-revealed={revealed}
       inert={!revealed} aria-hidden={revealed ? undefined : true}>
       <App onSettled={onSettled} />
     </div>}
@@ -122,8 +124,13 @@ export default function OpeningGate() {
           <p role="status">Браузер заблокировал автовоспроизведение.</p>
           <button type="button" onClick={play}>Воспроизвести заставку</button>
           <button type="button" onClick={() => move("fallback")}>Продолжить без видео</button>
+        </div> : terminal(phase) && session.status === "failed" ? <div role="alert">
+          <p>Не удалось подтвердить вход из Telegram.</p>
+          <button type="button" onClick={session.retry}>Повторить вход</button>
+          <a href={STUDIO_SIGN_IN + window.location.search}>Войти вручную</a>
         </div> : <p role="status">
-          {phase === "ended" || phase === "skip" ? "Загрузка кабинета…" :
+          {terminal(phase) && session.status === "checking" ? "Проверяем вход через Telegram…" :
+            phase === "ended" || phase === "skip" ? "Загрузка кабинета…" :
             phase === "fallback" ? "Видео недоступно. Загрузка кабинета…" : "Запуск API Studio…"}
         </p>}
       </div>

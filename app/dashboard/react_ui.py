@@ -8,8 +8,10 @@ from fastapi.responses import FileResponse, RedirectResponse
 from starlette.staticfiles import StaticFiles
 
 from app.api.dependencies import DbSession
+from app.dashboard.studio_auth import router as studio_auth_router
 
 router = APIRouter(include_in_schema=False)
+router.include_router(studio_auth_router)
 _BUILD_ROOT = Path("/app/cabinet-ui")
 TELEGRAM_STUDIO_PATH = "/cabinet-ui/telegram/"
 REACT_WORKSPACE_SECTIONS = frozenset({
@@ -52,19 +54,22 @@ async def dashboard(request: Request, db: DbSession):
 
 
 @router.get(TELEGRAM_STUDIO_PATH)
-async def telegram_studio(request: Request, db: DbSession):
-    from app.dashboard.web import _HEADERS, _partner_from_cookie, telegram_studio_login
+async def telegram_studio():
+    from app.dashboard.web import _HEADERS
 
+    # This static opening shell contains no account data. The session endpoint
+    # verifies Telegram data before the frontend mounts private workspace calls.
     index = _BUILD_ROOT / "telegram" / "index.html"
     if not available() or not index.is_file():
         raise HTTPException(503, "telegram_studio_unavailable", headers=_HEADERS)
-    partner, session_id = await _partner_from_cookie(request, db)
-    if partner is None or session_id is None:
-        return telegram_studio_login()
-    return FileResponse(
-        index, media_type="text/html",
-        headers={**_HEADERS, "Vary": "Cookie", "Referrer-Policy": "same-origin"},
-    )
+    return FileResponse(index, media_type="text/html", headers={**_HEADERS, "Referrer-Policy": "same-origin"})
+
+
+@router.get(TELEGRAM_STUDIO_PATH + "login/")
+async def telegram_studio_sign_in():
+    from app.dashboard.web import telegram_studio_login
+
+    return telegram_studio_login()
 
 
 @router.get("/cabinet-ui/_next/static/{asset:path}")
