@@ -67,12 +67,11 @@ async def registration_documents(event, dialog) -> None:
         "Добро пожаловать в Нейроныч! 👋\n\n"
         "Здесь можно подключить API нейросетей к вашему проекту, управлять ключами, "
         "пополнять баланс и обращаться в поддержку.\n\n"
-        "Перед подачей заявки, пожалуйста, откройте и прочитайте оба документа: "
+        "Перед подключением, пожалуйста, откройте и прочитайте оба документа: "
         "условия использования и политику конфиденциальности. "
         f"Версия документов: {settings.legal_document_version}.\n\n"
         "Нажимая «Принимаю оба документа», вы подтверждаете согласие с этой версией. "
-        "Затем попросим название компании и краткое описание проекта — это два шага анкеты. "
-        "После второго шага кабинет активируется автоматически.",
+        "Кабинет активируется автоматически, никаких анкет заполнять не нужно.",
         keyboard(
             ("Условия использования", settings.terms_url),
             ("Политика конфиденциальности", settings.privacy_policy_url),
@@ -169,7 +168,7 @@ async def activate_application_and_issue_key(db, application: PartnerApplication
     return partner, api_key
 
 
-async def home(event, db, dialog) -> None:
+async def home(event, db, dialog, *, new_application: bool = False) -> None:
     if dialog.state == "admin_application_key":
         from app.telegram.admin_applications import cancel_approvals
 
@@ -236,11 +235,12 @@ async def home(event, db, dialog) -> None:
         await db.commit()
         await show(
             event,
-            "Готово — ранее поданная заявка активирована автоматически.\n\n"
-            "Сохраните API-ключ сейчас: повторно он не показывается.\n\n"
+            ("Готово — кабинет активирован автоматически.\n\n" if new_application else
+             "Готово — ранее поданная заявка активирована автоматически.\n\n")
+            + "Сохраните API-ключ сейчас: повторно он не показывается.\n\n"
             f"{api_key.api_key}\n\n"
             "Не передавайте ключ третьим лицам.",
-            keyboard(("Открыть кабинет", "main_menu"), back=None),
+            home_keyboard(admin=is_admin(actor(event))),
         )
 
 
@@ -272,14 +272,26 @@ async def handle_callback(event, db, dialog) -> None:
     if data == "accept_legal":
         if dialog.state != "consent" or dialog.data.get("legal_version") != get_settings().legal_document_version:
             raise HTTPException(409, "consent_required")
-        dialog.state = "register_company"
-        await show(
-            event,
-            "Спасибо! Переходим к заявке на подключение.\n\n"
-            "Шаг 1 из 2 — название компании.\n"
-            "Отправьте его одним сообщением, от 2 до 255 символов. Например: «Студия Север».\n\n"
-            "Чтобы начать заново или вернуться к документам, нажмите «Назад» или отправьте /cancel.",
+        settings = get_settings()
+        if not settings.terms_url or not settings.privacy_policy_url:
+            await registration_documents(event, dialog)
+            return
+        if await partner_for(db, user):
+            await home(event, db, dialog)
+            return
+        await submit_application(
+            PartnerApplicationCreate(
+                telegram_id=user,
+                company_name=f"Telegram {user}",
+                project_name="Личный проект",
+                accepted_terms=True,
+                accepted_privacy_policy=True,
+                terms_version=settings.legal_document_version,
+                privacy_policy_version=settings.legal_document_version,
+            ),
+            db,
         )
+        await home(event, db, dialog, new_application=True)
         return
     if data.startswith("admin_"):
         await admin_callback(event, db, dialog, data)
@@ -1009,80 +1021,9 @@ async def handle_message(event, db, dialog) -> None:
         await development_message(event, db, dialog, value)
         return
     if state in {"register_company", "register_project"}:
-        settings = get_settings()
-        if (dialog.data.get("legal_version") != settings.legal_document_version
-                or not settings.terms_url or not settings.privacy_policy_url):
-            await registration_documents(event, dialog)
-            return
-    if state == "register_company":
-        if not 2 <= len(value) <= 255:
-            raise ValueError("company length")
-        dialog.data = {**dialog.data, "company": value}
-        dialog.state = "register_project"
-        await show(
-            event,
-            "Отлично, название компании записано.\n\n"
-            "Шаг 2 из 2 — ваш проект.\n"
-            "Одним сообщением укажите название и кратко расскажите, для чего хотите использовать API "
-            "(от 2 до 255 символов). Например: «Север Видео — создание роликов для интернет-магазинов».\n\n"
-            "После этого сообщения сразу активируем кабинет. "
-            "Если хотите исправить первый шаг, отправьте /cancel и заполните анкету заново.",
-        )
-        return
-    if state == "register_project":
-        if not 2 <= len(value) <= 255:
-            raise ValueError("project length")
-        app = await submit_application(
-            PartnerApplicationCreate(
-                telegram_id=user,
-                company_name=dialog.data["company"],
-                project_name=value,
-                accepted_terms=True,
-                accepted_privacy_policy=True,
-                terms_version=dialog.data["legal_version"],
-                privacy_policy_version=dialog.data["legal_version"],
-            ),
-            db,
-        )
-        result = await activate_application_and_issue_key(db, app)
-        reset(dialog)
-        if result == "existing_partner":
-            await db.commit()
-            await show(
-                event,
-                "Существующий аккаунт не изменён и новый ключ ему не выдавался. "
-                "Администратор уведомлён и проверит доступ вручную.",
-                keyboard(back=None),
-            )
-            return
-        if result == "budget":
-            await db.commit()
-            await show(
-                event,
-                "Заявка сохранена: безопасный лимит автоматических регистраций временно исчерпан. "
-                "Администратор уведомлён. Откройте /start позже — повторная заявка не нужна.",
-                keyboard(back=None),
-            )
-            return
-        if result is None:
-            await db.commit()
-            await show(
-                event,
-                "Заявка сохранена. Подключение временно недоступно, администратор уже уведомлён. "
-                "Откройте /start позже — повторная заявка не нужна.",
-                keyboard(back=None),
-            )
-            return
-        _, api_key = result
-        await db.commit()
-        await show(
-            event,
-            "Готово — кабинет активирован автоматически.\n\n"
-            "Сохраните API-ключ сейчас: повторно он не показывается.\n\n"
-            f"{api_key.api_key}\n\n"
-            "Не передавайте ключ третьим лицам. Все функции уже доступны в кабинете.",
-            keyboard(("Открыть кабинет", "main_menu"), back=None),
-        )
+        # Legacy unfinished forms: restart with the current legal documents.
+        # Do not infer consent from free-form text or require any more fields.
+        await home(event, db, dialog)
         return
     partner = await partner_for(db, user)
     if not partner and not state.startswith("admin_"):

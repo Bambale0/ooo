@@ -80,9 +80,7 @@ async def test_five_bot_signups_share_upstream_but_not_accounts_or_keys(cabinet,
     displayed = []
     for user in range(701, 706):
         await feed(user=user, text="/start")
-        await feed(user=user, callback="accept_legal")
-        await feed(user=user, text=f"Company {user}")
-        screen = (await feed(user=user, text=f"Project {user}"))[-1]
+        screen = (await feed(user=user, callback="accept_legal"))[-1]
         assert "nrn_" in screen.text
         assert "synthetic-" not in screen.text
         displayed.append(screen.text)
