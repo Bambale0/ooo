@@ -26,6 +26,7 @@ from app.payments.service import get_partner_payment, refresh_configured_invoice
 from app.support.models import SupportAttachment, SupportTicket
 from app.support.service import append_message, attachment_for, get_ticket, ticket_messages
 from app.telegram.actions import confirm_action
+from app.telegram.audit import message_command
 from app.telegram.models import BotNotification
 from app.telegram.service import is_admin, new_action, notify, partner_for
 from app.telegram.ui import format_msk, home_keyboard, keyboard, show, status_label, transaction_label
@@ -980,7 +981,7 @@ async def admin_callback(event, db, dialog, data: str) -> None:
 
 async def handle_message(event, db, dialog) -> None:
     value = (event.text or "").strip()
-    command = value.split(" ", 1)[0].split("@", 1)[0]
+    command = message_command(value)
     if command == "/start":
         parts = value.split(maxsplit=1)
         parameter = parts[1] if len(parts) == 2 else ""

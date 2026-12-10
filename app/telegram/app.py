@@ -1,6 +1,7 @@
 """Russian Telegram cabinet with PostgreSQL-backed conversations."""
 
 import logging
+from datetime import UTC, datetime
 from decimal import InvalidOperation
 from urllib.parse import urlsplit
 
@@ -25,6 +26,7 @@ from app.infrastructure.config import get_settings
 from app.infrastructure.database import SessionLocal
 from app.payments.crypto_pay import CryptoPayError
 from app.telegram import payment_methods
+from app.telegram.audit import classify_interaction
 from app.telegram.handlers import handle_callback, handle_message
 from app.telegram.lifecycle import InFlightUpdatesMiddleware
 from app.telegram.security import CabinetAccessMiddleware
@@ -109,6 +111,9 @@ class CabinetSessionMiddleware(BaseMiddleware):
         if isinstance(event, CallbackQuery):
             await event.answer()
             await highlight_pressed(event)
+        kind, action = classify_interaction(event)
+        outcome = "error"
+        first_start = False
         async with SessionLocal() as db:
             dialog_state = None
             input_details = {}
@@ -131,10 +136,15 @@ class CabinetSessionMiddleware(BaseMiddleware):
                             event = event.model_copy(update={"text": normalized})
                 dialog.telegram_username = (event.from_user.username or "").lower() or None
                 data.update(db=db, dialog=dialog)
+                if action == "start" and kind == "command" and dialog.first_start_at is None:
+                    dialog.first_start_at = datetime.now(UTC)
+                    first_start = dialog.first_seen_at is not None
                 result = await handler(event, data)
                 await db.commit()
+                outcome = "handled"
                 return result
             except HTTPException as exc:
+                outcome = "rejected" if exc.status_code < 500 else "error"
                 await db.rollback()
                 detail = str(exc.detail)
                 markup = (
@@ -151,6 +161,7 @@ class CabinetSessionMiddleware(BaseMiddleware):
                 await db.rollback()
                 invalid_amount = dialog_state == "topup" and type(exc) is ValueError and str(exc) == "amount"
                 internal_topup_error = dialog_state == "topup" and not invalid_amount
+                outcome = "error" if internal_topup_error else "rejected"
                 details = {
                     "dialog_state": dialog_state,
                     "telegram_update_id": getattr(data.get("event_update"), "update_id", None),
@@ -172,12 +183,20 @@ class CabinetSessionMiddleware(BaseMiddleware):
             except CryptoPayError:
                 await db.rollback()
                 await show(event, "Платёжный сервис временно недоступен. Повторите проверку позже.")
-            except Exception:
+            except Exception as exc:
                 await db.rollback()
-                logger.exception("cabinet_update_failed")
+                logger.error("cabinet_update_failed", extra=_safe_validation_details(exc))
                 await show(
                     event, "Не удалось завершить действие. Откройте меню /start и проверьте результат перед повтором."
                 )
+            finally:
+                logger.info("cabinet_interaction", extra={
+                    "telegram_update_id": getattr(data.get("event_update"), "update_id", None),
+                    "interaction_kind": kind,
+                    "interaction_action": action,
+                    "interaction_outcome": outcome,
+                    "first_start": first_start and outcome == "handled",
+                })
         return None
 
 
