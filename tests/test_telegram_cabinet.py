@@ -207,9 +207,7 @@ async def test_registration_survives_restart_and_records_consents(cabinet, db_se
     monkeypatch.setattr(get_settings(), "terms_url", "https://example.org/terms")
     monkeypatch.setattr(get_settings(), "privacy_policy_url", "https://example.org/privacy")
     await feed(callback="register")
-    await feed(callback="accept_legal")
-    await feed(text="Компания")
-    methods = await feed(text="Проект API")
+    methods = await feed(callback="accept_legal")
     assert "активирован автоматически" in methods[-1].text
     assert "nrn_" in methods[-1].text
     row = (await db_session.execute(select(PartnerApplication))).scalar_one()

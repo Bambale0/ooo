@@ -340,9 +340,7 @@ async def test_empty_pool_keeps_application_pending_and_retry_uses_same_applicat
     monkeypatch.setattr(get_settings(), "terms_url", "https://example.org/terms")
     monkeypatch.setattr(get_settings(), "privacy_policy_url", "https://example.org/privacy")
     await feed(callback="register")
-    await feed(callback="accept_legal")
-    await feed(text="Компания")
-    screen = (await feed(text="Проект"))[-1]
+    screen = (await feed(callback="accept_legal"))[-1]
 
     application = await db_session.scalar(select(PartnerApplication))
     assert application.status == "pending"

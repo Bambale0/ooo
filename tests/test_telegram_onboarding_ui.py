@@ -16,7 +16,7 @@ from tests.test_telegram_cabinet import cabinet as cabinet
 from tests.test_telegram_cabinet import partner
 
 
-async def test_start_shows_documents_before_collecting_application(cabinet, db_session, monkeypatch):
+async def test_start_then_consent_activates_without_registration_fields(cabinet, db_session, monkeypatch):
     feed, _ = cabinet
     settings = get_settings()
     monkeypatch.setattr(settings, "terms_url", "https://example.org/terms")
@@ -31,33 +31,54 @@ async def test_start_shows_documents_before_collecting_application(cabinet, db_s
     assert (await db_session.get(BotDialog, "123")).state == "consent"
     await feed(text="Компания без согласия")
     assert (await db_session.execute(select(func.count()).select_from(PartnerApplication))).scalar() == 0
-    await feed(callback="accept_legal")
-    assert (await db_session.get(BotDialog, "123")).state == "register_company"
-    await feed(text="Компания")
-    await feed(text="Проект")
+    activated = (await feed(callback="accept_legal"))[-1]
+    assert "nrn_" in activated.text
+    assert any(button.callback_data == "balance" for row in activated.reply_markup.inline_keyboard for button in row)
+    assert (await db_session.get(BotDialog, "123")).state == "menu"
     assert (await db_session.execute(select(func.count()).select_from(PartnerApplication))).scalar() == 1
     assert (await db_session.execute(select(func.count()).select_from(ConsentAcceptance))).scalar() == 2
     application = (await db_session.execute(select(PartnerApplication))).scalar_one()
     assert application.status == "approved"
+    assert application.company_name == "Telegram 123"
+    assert application.project_name == "Личный проект"
     assert (await db_session.execute(select(func.count()).select_from(Partner))).scalar() == 1
     assert (await db_session.execute(select(func.count()).select_from(ApiKey))).scalar() == 1
     cabinet_screen = (await feed(text="/start"))[-1]
     assert "Рады видеть" in cabinet_screen.text
     assert all(button.callback_data not in {"register", "accept_legal"}
                for row in cabinet_screen.reply_markup.inline_keyboard for button in row)
+    await feed(callback="accept_legal")  # replay of old button
+    assert (await db_session.execute(select(func.count()).select_from(PartnerApplication))).scalar() == 1
+    assert (await db_session.execute(select(func.count()).select_from(ApiKey))).scalar() == 1
+    assert (await db_session.execute(select(func.count()).select_from(ConsentAcceptance))).scalar() == 2
 
 
 async def test_documents_changed_during_application_require_new_acceptance(cabinet, db_session, monkeypatch):
     feed, _ = cabinet
     monkeypatch.setattr(get_settings(), "terms_url", "https://example.org/terms")
     monkeypatch.setattr(get_settings(), "privacy_policy_url", "https://example.org/privacy")
-    await feed(callback="register")
-    await feed(callback="accept_legal")
-    await feed(text="Компания")
+    await feed(text="/start")
     monkeypatch.setattr(get_settings(), "legal_document_version", "new-version")
-    await feed(text="Проект")
+    await feed(callback="accept_legal")
     assert (await db_session.execute(select(func.count()).select_from(PartnerApplication))).scalar() == 0
+    await feed(text="/start")
     assert (await db_session.get(BotDialog, "123")).state == "consent"
+    await feed(callback="accept_legal")
+    assert (await db_session.execute(select(func.count()).select_from(PartnerApplication))).scalar() == 1
+    assert {row.document_version for row in (await db_session.scalars(select(ConsentAcceptance))).all()} == {"new-version"}
+
+
+@pytest.mark.parametrize("legacy_state", ["register_company", "register_project"])
+async def test_unfinished_legacy_form_returns_to_consent(cabinet, db_session, monkeypatch, legacy_state):
+    feed, _ = cabinet
+    monkeypatch.setattr(get_settings(), "terms_url", "https://example.org/terms")
+    monkeypatch.setattr(get_settings(), "privacy_policy_url", "https://example.org/privacy")
+    db_session.add(BotDialog(telegram_id="123", state=legacy_state, data={"company": "Old"}))
+    await db_session.commit()
+    await feed(text="/start")
+    await feed(callback="accept_legal")
+    assert (await db_session.get(BotDialog, "123")).state == "menu"
+    assert (await db_session.execute(select(func.count()).select_from(Partner))).scalar() == 1
 
 
 async def test_existing_pending_application_is_auto_activated_on_start(cabinet, db_session):
