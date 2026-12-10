@@ -65,7 +65,9 @@ async def test_documents_changed_during_application_require_new_acceptance(cabin
     assert (await db_session.get(BotDialog, "123")).state == "consent"
     await feed(callback="accept_legal")
     assert (await db_session.execute(select(func.count()).select_from(PartnerApplication))).scalar() == 1
-    assert {row.document_version for row in (await db_session.scalars(select(ConsentAcceptance))).all()} == {"new-version"}
+    assert {row.document_version for row in (await db_session.scalars(select(ConsentAcceptance))).all()} == (
+        {"new-version"}
+    )
 
 
 @pytest.mark.parametrize("legacy_state", ["register_company", "register_project"])
