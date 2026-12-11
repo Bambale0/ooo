@@ -71,8 +71,7 @@ async def registration_documents(event, dialog) -> None:
         "условия использования и политику конфиденциальности. "
         f"Версия документов: {settings.legal_document_version}.\n\n"
         "Нажимая «Принимаю оба документа», вы подтверждаете согласие с этой версией. "
-        "Затем попросим название компании и краткое описание проекта — это два шага анкеты. "
-        "После второго шага кабинет активируется автоматически.",
+        "Затем можно заполнить короткую анкету или пропустить её.",
         keyboard(
             ("Условия использования", settings.terms_url),
             ("Политика конфиденциальности", settings.privacy_policy_url),
@@ -167,6 +166,69 @@ async def activate_application_and_issue_key(db, application: PartnerApplication
         f"application-auto-approved:{application_id}",
     )
     return partner, api_key
+
+
+async def registration_consent_is_current(event, dialog) -> bool:
+    settings = get_settings()
+    if (dialog.data.get("legal_version") != settings.legal_document_version
+            or not settings.terms_url or not settings.privacy_policy_url):
+        await registration_documents(event, dialog)
+        return False
+    return True
+
+
+async def finish_registration(event, db, dialog, *, company: str, project: str) -> None:
+    app = await submit_application(
+        PartnerApplicationCreate(
+            telegram_id=actor(event),
+            company_name=company,
+            project_name=project,
+            accepted_terms=True,
+            accepted_privacy_policy=True,
+            terms_version=dialog.data["legal_version"],
+            privacy_policy_version=dialog.data["legal_version"],
+        ),
+        db,
+    )
+    result = await activate_application_and_issue_key(db, app)
+    reset(dialog)
+    if result == "existing_partner":
+        await db.commit()
+        await show(
+            event,
+            "Существующий аккаунт не изменён и новый ключ ему не выдавался. "
+            "Администратор уведомлён и проверит доступ вручную.",
+            keyboard(back=None),
+        )
+        return
+    if result == "budget":
+        await db.commit()
+        await show(
+            event,
+            "Заявка сохранена: безопасный лимит автоматических регистраций временно исчерпан. "
+            "Администратор уведомлён. Откройте /start позже — повторная заявка не нужна.",
+            keyboard(back=None),
+        )
+        return
+    if result is None:
+        await db.commit()
+        await show(
+            event,
+            "Заявка сохранена. Подключение временно недоступно, администратор уже уведомлён. "
+            "Откройте /start позже — повторная заявка не нужна.",
+            keyboard(back=None),
+        )
+        return
+    _, api_key = result
+    await db.commit()
+    await show(
+        event,
+        "Готово — кабинет активирован автоматически.\n\n"
+        "Сохраните API-ключ сейчас: повторно он не показывается.\n\n"
+        f"{api_key.api_key}\n\n"
+        "Не передавайте ключ третьим лицам. Все функции уже доступны в кабинете.",
+        keyboard(("Открыть кабинет", "main_menu"), back=None),
+    )
 
 
 async def home(event, db, dialog) -> None:
@@ -269,16 +331,26 @@ async def handle_callback(event, db, dialog) -> None:
     if data == "register":
         await home(event, db, dialog)
         return
+    if data == "registration_skip":
+        if dialog.state not in {"register_company", "register_project"}:
+            # Stale/repeated taps must not edit a screen that just revealed a key.
+            return
+        if not await registration_consent_is_current(event, dialog):
+            return
+        company = dialog.data["company"] if dialog.state == "register_project" else "Не указано"
+        await finish_registration(event, db, dialog, company=company, project="Не указано")
+        return
     if data == "accept_legal":
         if dialog.state != "consent" or dialog.data.get("legal_version") != get_settings().legal_document_version:
             raise HTTPException(409, "consent_required")
         dialog.state = "register_company"
         await show(
             event,
-            "Спасибо! Переходим к заявке на подключение.\n\n"
+            "Спасибо! Анкета необязательна.\n\n"
             "Шаг 1 из 2 — название компании.\n"
             "Отправьте его одним сообщением, от 2 до 255 символов. Например: «Студия Север».\n\n"
-            "Чтобы начать заново или вернуться к документам, нажмите «Назад» или отправьте /cancel.",
+            "Чтобы подключиться без анкеты, нажмите «Пропустить анкету».",
+            keyboard(("Пропустить анкету", "registration_skip")),
         )
         return
     if data.startswith("admin_"):
@@ -1008,12 +1080,8 @@ async def handle_message(event, db, dialog) -> None:
 
         await development_message(event, db, dialog, value)
         return
-    if state in {"register_company", "register_project"}:
-        settings = get_settings()
-        if (dialog.data.get("legal_version") != settings.legal_document_version
-                or not settings.terms_url or not settings.privacy_policy_url):
-            await registration_documents(event, dialog)
-            return
+    if state in {"register_company", "register_project"} and not await registration_consent_is_current(event, dialog):
+        return
     if state == "register_company":
         if not 2 <= len(value) <= 255:
             raise ValueError("company length")
@@ -1025,64 +1093,14 @@ async def handle_message(event, db, dialog) -> None:
             "Шаг 2 из 2 — ваш проект.\n"
             "Одним сообщением укажите название и кратко расскажите, для чего хотите использовать API "
             "(от 2 до 255 символов). Например: «Север Видео — создание роликов для интернет-магазинов».\n\n"
-            "После этого сообщения сразу активируем кабинет. "
-            "Если хотите исправить первый шаг, отправьте /cancel и заполните анкету заново.",
+            "Описание можно пропустить. Если хотите исправить первый шаг, отправьте /cancel.",
+            keyboard(("Пропустить описание", "registration_skip")),
         )
         return
     if state == "register_project":
         if not 2 <= len(value) <= 255:
             raise ValueError("project length")
-        app = await submit_application(
-            PartnerApplicationCreate(
-                telegram_id=user,
-                company_name=dialog.data["company"],
-                project_name=value,
-                accepted_terms=True,
-                accepted_privacy_policy=True,
-                terms_version=dialog.data["legal_version"],
-                privacy_policy_version=dialog.data["legal_version"],
-            ),
-            db,
-        )
-        result = await activate_application_and_issue_key(db, app)
-        reset(dialog)
-        if result == "existing_partner":
-            await db.commit()
-            await show(
-                event,
-                "Существующий аккаунт не изменён и новый ключ ему не выдавался. "
-                "Администратор уведомлён и проверит доступ вручную.",
-                keyboard(back=None),
-            )
-            return
-        if result == "budget":
-            await db.commit()
-            await show(
-                event,
-                "Заявка сохранена: безопасный лимит автоматических регистраций временно исчерпан. "
-                "Администратор уведомлён. Откройте /start позже — повторная заявка не нужна.",
-                keyboard(back=None),
-            )
-            return
-        if result is None:
-            await db.commit()
-            await show(
-                event,
-                "Заявка сохранена. Подключение временно недоступно, администратор уже уведомлён. "
-                "Откройте /start позже — повторная заявка не нужна.",
-                keyboard(back=None),
-            )
-            return
-        _, api_key = result
-        await db.commit()
-        await show(
-            event,
-            "Готово — кабинет активирован автоматически.\n\n"
-            "Сохраните API-ключ сейчас: повторно он не показывается.\n\n"
-            f"{api_key.api_key}\n\n"
-            "Не передавайте ключ третьим лицам. Все функции уже доступны в кабинете.",
-            keyboard(("Открыть кабинет", "main_menu"), back=None),
-        )
+        await finish_registration(event, db, dialog, company=dialog.data["company"], project=value)
         return
     partner = await partner_for(db, user)
     if not partner and not state.startswith("admin_"):
