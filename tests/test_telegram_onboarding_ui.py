@@ -200,3 +200,75 @@ async def test_click_feedback_handles_incoming_markup_bound_to_live_bot(monkeypa
         assert all(b.style == "primary" for row in event.message.reply_markup.inline_keyboard for b in row)
     finally:
         await bot.session.close()
+
+
+@pytest.mark.parametrize("company", [None, "Студия Север"])
+async def test_questionnaire_can_be_skipped_after_consent(cabinet, db_session, monkeypatch, company):
+    feed, _ = cabinet
+    settings = get_settings()
+    monkeypatch.setattr(settings, "terms_url", "https://example.org/terms")
+    monkeypatch.setattr(settings, "privacy_policy_url", "https://example.org/privacy")
+    await feed(text="/start")
+    await feed(callback="registration_skip")
+    assert await db_session.scalar(select(func.count()).select_from(PartnerApplication)) == 0
+    assert await db_session.scalar(select(func.count()).select_from(ConsentAcceptance)) == 0
+
+    result = await feed(callback="accept_legal")
+    if company:
+        result = await feed(text=company)
+    expected_label = "Пропустить описание" if company else "Пропустить анкету"
+    assert any(b.text == expected_label and b.callback_data == "registration_skip"
+               for row in result[-1].reply_markup.inline_keyboard for b in row)
+    assert await db_session.scalar(select(func.count()).select_from(ApiKey)) == 0
+
+    screen = (await feed(callback="registration_skip"))[-1]
+    assert "активирован автоматически" in screen.text and "nrn_" in screen.text
+    repeated = await feed(callback="registration_skip")
+    assert [method.__api_method__ for method in repeated] == ["answerCallbackQuery"]
+    application = (await db_session.scalars(select(PartnerApplication))).one()
+    assert application.status == "approved"
+    assert application.company_name == (company or "Не указано")
+    assert application.project_name == "Не указано"
+    records = (await db_session.scalars(select(ConsentAcceptance))).all()
+    assert {(c.document_type, c.document_version) for c in records} == {
+        ("terms", settings.legal_document_version), ("privacy_policy", settings.legal_document_version)
+    }
+    assert len(records) == 2
+    assert await db_session.scalar(select(func.count()).select_from(Partner)) == 1
+    assert await db_session.scalar(select(func.count()).select_from(ApiKey)) == 1
+
+
+async def test_skip_requires_current_consent_and_same_telegram_account(cabinet, db_session, monkeypatch):
+    feed, _ = cabinet
+    settings = get_settings()
+    monkeypatch.setattr(settings, "terms_url", "https://example.org/terms")
+    monkeypatch.setattr(settings, "privacy_policy_url", "https://example.org/privacy")
+    await feed(text="/start")
+    await feed(callback="accept_legal")
+    await feed(user=456, callback="registration_skip")
+    monkeypatch.setattr(settings, "legal_document_version", "new-version")
+    screen = (await feed(callback="registration_skip"))[-1]
+    assert "new-version" in screen.text
+    assert (await db_session.get(BotDialog, "123")).state == "consent"
+    assert await db_session.scalar(select(func.count()).select_from(PartnerApplication)) == 0
+    assert await db_session.scalar(select(func.count()).select_from(ApiKey)) == 0
+
+
+async def test_skipping_preserves_automatic_registration_budget(cabinet, db_session, monkeypatch):
+    from fastapi import HTTPException
+
+    feed, _ = cabinet
+    monkeypatch.setattr(get_settings(), "terms_url", "https://example.org/terms")
+    monkeypatch.setattr(get_settings(), "privacy_policy_url", "https://example.org/privacy")
+    budget_check = AsyncMock(side_effect=HTTPException(409, "provider_key_registration_budget_exhausted"))
+    monkeypatch.setattr("app.telegram.handlers.auto_activate_application", budget_check)
+    await feed(text="/start")
+    await feed(callback="accept_legal")
+    screen = (await feed(callback="registration_skip"))[-1]
+    await feed(callback="registration_skip")
+    assert "лимит" in screen.text and "nrn_" not in screen.text
+    application = (await db_session.scalars(select(PartnerApplication))).one()
+    assert application.status == "pending"
+    budget_check.assert_awaited_once()
+    assert await db_session.scalar(select(func.count()).select_from(ApiKey)) == 0
+    assert await db_session.scalar(select(func.count()).select_from(Partner)) == 0
