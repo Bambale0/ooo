@@ -10,6 +10,8 @@ NEW = '2' * 40
 OLD_IMAGE = 'sha256:' + 'a' * 64
 NEW_IMAGE = 'sha256:' + 'b' * 64
 TARGET = 'ghcr.io/bambale0/ooo:' + NEW
+DIGEST = 'sha256:' + 'c' * 64
+PINNED = TARGET.rsplit(':', 1)[0] + '@' + DIGEST
 SERVICES = ('app', 'worker', 'webhook_worker', 'telegram')
 
 
@@ -20,16 +22,28 @@ class FakeDocker:
         self.revision = OLD
         self.fail = None
         self.failed = False
+        self.local = False
+        self.pulls = 0
 
     def __call__(self, args, *, env=None, timeout=60):
         args = list(args)
         self.calls.append((args, dict(env or {})))
         desired = (env or {}).get('APP_REVISION', OLD)
         if args[:2] == ['docker', 'pull']:
+            assert args[-1] == PINNED
+            self.pulls += 1
             if self.fail == 'pull':
                 raise deploy.DeployError('pull failed')
+            self.local = True
+            if self.fail == 'pull_after_download':
+                raise deploy.DeployError('pull failed after download')
             return ''
         if args[:3] == ['docker', 'image', 'inspect']:
+            assert args[-1] == PINNED
+            if not self.local:
+                raise deploy.DeployError('image missing')
+            if 'RepoDigests' in args[4]:
+                return json.dumps([PINNED if self.fail != 'digest' else TARGET])
             if 'org.opencontainers.image.revision' in args[4]:
                 return OLD if self.fail == 'label' else NEW
             return NEW_IMAGE
@@ -99,7 +113,7 @@ def test_env_duplicate_keys_rejected():
 
 def test_host_release_preserves_topology_and_persists_revision(fixture, capsys):
     root, original, fake = fixture
-    deploy.HostRelease(root, NEW, TARGET, attempts=2).execute()
+    deploy.HostRelease(root, NEW, TARGET, DIGEST, attempts=2).execute()
     assert (root / 'REVISION').read_text().strip() == NEW
     assert (root / 'current').readlink() == Path('releases') / NEW
     assert (root / '.env').read_bytes() == deploy.updated_env(original, NEW_IMAGE, NEW)
@@ -114,12 +128,12 @@ def test_host_release_preserves_topology_and_persists_revision(fixture, capsys):
     assert 'private-value-never-log' not in capsys.readouterr().out
 
 
-@pytest.mark.parametrize('stage', ['pull', 'label', 'schema', 'up', 'health'])
+@pytest.mark.parametrize('stage', ['pull', 'label', 'digest', 'schema', 'up', 'health'])
 def test_failed_release_never_publishes_new_revision(fixture, stage):
     root, original, fake = fixture
     fake.fail = stage
     with pytest.raises(deploy.DeployError):
-        deploy.HostRelease(root, NEW, TARGET, attempts=2).execute()
+        deploy.HostRelease(root, NEW, TARGET, DIGEST, attempts=2).execute()
     assert (root / 'REVISION').read_text().strip() == OLD
     assert (root / '.env').read_bytes() == original
     assert (root / 'current').readlink() == Path('releases') / OLD
@@ -133,15 +147,15 @@ def test_missing_host_override_fails_without_docker_side_effects(fixture):
     root, _, fake = fixture
     (root / 'compose.host.yml').unlink()
     with pytest.raises(deploy.DeployError):
-        deploy.HostRelease(root, NEW, TARGET).execute()
+        deploy.HostRelease(root, NEW, TARGET, DIGEST).execute()
     assert not fake.calls
 
 
 def test_idempotent_release_does_not_restart_services(fixture):
     root, _, fake = fixture
-    deploy.HostRelease(root, NEW, TARGET).execute()
+    deploy.HostRelease(root, NEW, TARGET, DIGEST).execute()
     fake.calls.clear()
-    deploy.HostRelease(root, NEW, TARGET).execute()
+    deploy.HostRelease(root, NEW, TARGET, DIGEST).execute()
     assert not any('up' in args or 'pull' in args or 'run' in args for args, _ in fake.calls)
 
 
@@ -156,14 +170,14 @@ def test_missing_runtime_process_blocks_release(fixture):
 
     deploy.command = missing
     with pytest.raises(deploy.DeployError):
-        deploy.HostRelease(root, NEW, TARGET).execute()
+        deploy.HostRelease(root, NEW, TARGET, DIGEST).execute()
     assert not any('pull' in args or 'up' in args for args, _ in fake.calls)
 
 
 def test_bad_revision_rejected_before_any_docker_call(fixture):
     root, _, fake = fixture
     with pytest.raises(deploy.DeployError):
-        deploy.HostRelease(root, '../escape', TARGET).execute()
+        deploy.HostRelease(root, '../escape', TARGET, DIGEST).execute()
     assert not fake.calls
 
 
@@ -180,7 +194,7 @@ def test_multiple_pollers_are_rejected_before_pull(fixture, monkeypatch):
 
     monkeypatch.setattr(deploy, 'command', scaled)
     with pytest.raises(deploy.DeployError):
-        deploy.HostRelease(root, NEW, TARGET).execute()
+        deploy.HostRelease(root, NEW, TARGET, DIGEST).execute()
     assert not any('up' in args or 'pull' in args for args, _ in fake.calls)
 
 
@@ -198,8 +212,37 @@ def test_persistence_failure_rolls_back_partial_release(fixture, monkeypatch):
 
     monkeypatch.setattr(deploy, 'atomic_write', fail_once)
     with pytest.raises(OSError):
-        deploy.HostRelease(root, NEW, TARGET).execute()
+        deploy.HostRelease(root, NEW, TARGET, DIGEST).execute()
     assert fake.image == OLD_IMAGE
     assert (root / '.env').read_bytes() == original
     assert (root / 'REVISION').read_text().strip() == OLD
     assert (root / 'current').readlink() == Path('releases') / OLD
+
+
+@pytest.mark.parametrize('local', [True, False])
+def test_verified_cached_image_recovers_registry_failure(fixture, local):
+    root, _, fake = fixture
+    fake.local = local
+    fake.fail = 'pull' if local else 'pull_after_download'
+    deploy.HostRelease(root, NEW, TARGET, DIGEST).execute()
+    assert fake.pulls == (0 if local else 1)
+    assert (root / 'REVISION').read_text().strip() == NEW
+
+
+@pytest.mark.parametrize('stage', ['label', 'digest'])
+def test_invalid_cached_image_fails_closed(fixture, stage):
+    root, original, fake = fixture
+    fake.local = True
+    fake.fail = stage
+    with pytest.raises(deploy.DeployError):
+        deploy.HostRelease(root, NEW, TARGET, DIGEST).execute()
+    assert fake.pulls == 0
+    assert (root / '.env').read_bytes() == original
+    assert not any('up' in args or 'run' in args for args, _ in fake.calls)
+
+
+def test_invalid_digest_rejected_before_docker(fixture):
+    root, _, fake = fixture
+    with pytest.raises(deploy.DeployError):
+        deploy.HostRelease(root, NEW, TARGET, 'bad').execute()
+    assert not fake.calls
