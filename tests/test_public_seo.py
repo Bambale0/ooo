@@ -150,3 +150,37 @@ async def test_new_publication_refreshes_price_docs_detail_and_sitemap(client, d
     assert selected.status_code == 200 and slug in selected.text
     prices = (await client.get("/api/v1/catalog/pricing")).json()
     assert any(p["model_slug"] == slug and p["mode"] == "input_tokens" for p in prices)
+
+
+async def test_nano_banana_3_8k_uses_existing_canonical_and_live_tariff(client, db_session, monkeypatch):
+    from app.contracts.registry import MODELS
+
+    slug = "nano-banana-3"
+    image = MODELS[slug]["image"]
+    monkeypatch.setitem(image, "resolutions", list(dict.fromkeys([*image["resolutions"], "8k"])))
+    model = Model(slug=slug, name="Nano Banana 3", modality="image", status="production")
+    db_session.add(model)
+    await db_session.flush()
+
+    def add_price(resolution, rub):
+        db_session.add(PartnerPrice(
+            model_id=model.id, mode="default", resolution=resolution,
+            price_rub=Decimal(rub), billing_unit="generation", provider_cost_usdt=Decimal("0.000001"),
+        ))
+
+    add_price("4K", "3.02")
+    await db_session.flush()
+    path = "/models/" + slug
+    before = await client.get(path)
+    assert before.status_code == 200 and "изображений в 8K" not in before.text
+    add_price("8K", "4.37")
+    await db_session.flush()
+
+    result = await client.get(path)
+    canonical = get_settings().public_api_base_url.rstrip("/") + path
+    assert result.status_code == 200
+    assert f'<link rel="canonical" href="{canonical}">' in result.text
+    assert "изображений в 8K" in result.text
+    assert "4.37 ₽" in result.text
+    assert "0.000001" not in result.text
+    assert (await client.get("/sitemap.xml")).text.count(f"<loc>{canonical}</loc>") == 1

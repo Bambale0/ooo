@@ -1567,6 +1567,10 @@
           {
             "label": "4K",
             "price": 0.025
+          },
+          {
+            "label": "8K",
+            "price": 0.03
           }
         ]
       },
@@ -1575,7 +1579,8 @@
         "resolutions": [
           "1k",
           "2k",
-          "4k"
+          "4k",
+          "8k"
         ],
         "default_resolution": "1k",
         "aspect_ratios": [
@@ -1615,7 +1620,7 @@
         "output_format": "JPEG",
         "provider_selected_dimensions": true
       },
-      "checked_at": "2026-12-09",
+      "checked_at": "2026-12-12",
       "source": "https://argolink.io/en/models/nano-banana-3"
     },
     "nano-banana-pro": {
