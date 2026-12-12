@@ -1092,7 +1092,7 @@ async def _settle_provider_cost_reserve(
             generation.public_error_code = "usage_reconciliation_required"
         return
     if refund > 0:
-        partner = await lock_partner_for_update(db, generation.partner_id)
+        partner = await lock_partner_for_update(db, generation.partner_id, allow_key_share=True)
         await apply_cost_coverage_change(
             db=db,
             partner=partner,
