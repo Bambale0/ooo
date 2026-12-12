@@ -105,13 +105,6 @@ PUBLIC_TEXT_MODELS: dict[str, dict[str, Any]] = {
         "images": True,
         "efforts": ["low","medium","high","xhigh","max"],
     },
-    "gpt-6.3-astra": {
-        "context_tokens": 1050000,
-        "max_input_tokens": 922000,
-        "max_output_tokens": 128000,
-        "images": True,
-        "efforts": ["low", "medium", "high", "xhigh", "max"],
-    },
     "gpt-6.2-astra": {
         "context_tokens": 1050000,
         "max_input_tokens": 922000,

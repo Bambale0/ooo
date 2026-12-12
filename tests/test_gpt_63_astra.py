@@ -1,16 +1,27 @@
+import json
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
+from fastapi import HTTPException
+from sqlalchemy import func, select
+from test_native_inference import setup
 
 from app.api.model_explorer import _rate
 from app.api.model_integration import model_document
+from app.billing.models import LedgerEntry
 from app.catalog import gpt_63_astra
+from app.catalog.models import Model, PartnerPrice
+from app.catalog.router import ensure_model_can_be_enabled
 from app.catalog.video_edit_pricing import retail_rate
 from app.contracts.registry import GPT_63_ASTRA, MODELS, validate_request
+from app.generations.models import Generation
 from app.inference.accounting import MILLION, charges, token_usage
 from app.inference.service import quote
+from app.infrastructure.config import get_settings
+from app.providers.models import ProviderModelCapability
 
 
 def test_native_astra_routes_preserve_function_tools_and_deny_unpriced_inputs():
@@ -95,3 +106,69 @@ async def test_supplier_price_drift_blocks_staging(monkeypatch):
     with pytest.raises(ValueError, match="astra_supplier_tariff_changed"):
         await gpt_63_astra.verify_supplier_catalog()
     client.get.assert_awaited_once()
+
+
+async def test_staging_is_idempotent_and_cannot_attest_smoke(client, db_session, monkeypatch):
+    fx = Decimal("84.50")
+    monkeypatch.setattr(gpt_63_astra, "verify_supplier_catalog", AsyncMock(return_value="fixture"))
+    monkeypatch.setattr(gpt_63_astra, "current_fx", AsyncMock(return_value={"rate": fx}))
+    monkeypatch.setattr(get_settings(), "rub_per_usdt", fx)
+    dry = await gpt_63_astra.stage(db_session)
+    assert dry["applied"] is False
+    assert await db_session.scalar(select(func.count()).select_from(Model)) == 0
+    applied = await gpt_63_astra.stage(db_session, apply=True)
+    again = await gpt_63_astra.stage(db_session, apply=True)
+    assert applied == again and again["smoke_confirmed"] is False
+    model = await db_session.scalar(select(Model).where(Model.slug == GPT_63_ASTRA))
+    assert model.status == "draft" and model.has_successful_smoke is False
+    assert await db_session.scalar(select(func.count()).select_from(PartnerPrice)) == 4
+    assert await db_session.scalar(select(func.count()).select_from(ProviderModelCapability)) == 4
+    with pytest.raises(HTTPException, match="smoke_gate_missing"):
+        await ensure_model_can_be_enabled(db_session, model)
+    for path in ("/v1/models", "/api/v1/catalog/pricing", "/guide", "/docs", "/models"):
+        response = await client.get(path)
+        assert response.status_code == 200, path
+        assert GPT_63_ASTRA not in response.text, path
+    assert (await client.get(f"/models/{GPT_63_ASTRA}")).status_code == 404
+
+
+async def test_gateway_settles_exact_tokens_and_replays_without_second_charge(client, db_session, monkeypatch):
+    fx = Decimal("84.50")
+    monkeypatch.setattr(get_settings(), "rub_per_usdt", fx)
+    calls = []
+
+    def handler(request):
+        calls.append(json.loads(request.content))
+        return httpx.Response(200, json={
+            "id": "fixture-upstream-id", "model": GPT_63_ASTRA, "status": "completed",
+            "output": [{"type": "message", "content": [{"type": "output_text", "text": "OK"}]}],
+            "usage": {
+                "input_tokens": 300000,
+                "input_tokens_details": {"cached_tokens": 100000, "cache_write_tokens": 50000},
+                "output_tokens": 1000, "output_tokens_details": {"reasoning_tokens": 600}, "total_tokens": 301000,
+            },
+        })
+
+    prices = [
+        (p.mode, p.resolution, p.billing_unit, p.price_rub, p.provider_cost_usdt)
+        for p in gpt_63_astra.price_plan(fx)
+    ]
+    partner, headers, upstream = await setup(db_session, monkeypatch, handler, model=GPT_63_ASTRA, rates=prices)
+    body = {"model": GPT_63_ASTRA, "input": "fixture", "service_tier": "priority", "max_output_tokens": 1000}
+    try:
+        result = await client.post("/v1/responses", json=body, headers=headers)
+        assert result.status_code == 200, result.text
+        monkeypatch.setattr(get_settings(), "rub_per_usdt", Decimal("99.50"))
+        replay = await client.post("/v1/responses", json=body, headers=headers)
+        assert replay.status_code == 200 and result.json() == replay.json()
+        assert calls == [body]
+        generation = await db_session.scalar(select(Generation))
+        assert generation.actual_provider_cost_usdt == Decimal("1.77")
+        assert generation.actual_charge_rub == Decimal("257.88")
+        assert generation.rub_per_usdt_snapshot == fx
+        assert generation.usage_snapshot["cache_write_tokens"] == 50000
+        assert await db_session.scalar(select(func.count()).select_from(LedgerEntry)) == 1
+        await db_session.refresh(partner)
+        assert partner.balance_rub == Decimal("999742.12")
+    finally:
+        await upstream.aclose()

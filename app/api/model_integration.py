@@ -101,6 +101,8 @@ def _details(slug, entry):
         lines = tuple(f"{label}: {_display(profile[key])}" for key, label in TEXT_FIELDS.items() if key in profile)
         if slug == "gpt-6.3-astra":
             lines += (
+                "Контекст: 1 050 000 токенов; вход до 922 000; выход до 128 000.",
+                "Вход: текст и изображения. Выход: текст. Уровни: low, medium, high, xhigh, max.",
                 "Responses: поддерживаются пользовательские функции. Chat Completions: только без инструментов.",
                 "Рассуждения учитываются в выходных токенах. При priority (fast) тариф каждого токена удваивается.",
                 "Свыше 272 000 входных токенов: вход и кэш ×2, выход ×1,5; коэффициенты перемножаются.",
