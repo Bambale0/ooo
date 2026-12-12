@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import MagneticButton from "./MagneticButton";
 import RevealText from "./RevealText";
+import BroadcastPopup from "./BroadcastPopup";
 import { navigateCabinet } from "./studioNavigation";
 import Workspace, { WORKSPACE_SECTIONS, workspaceHref, type WorkspaceData, type WorkspaceSection } from "./Workspace";
 
@@ -350,6 +351,7 @@ export default function DashboardPage({ onSettled }: { onSettled?: () => void } 
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [classic, setClassic] = useState(CLASSIC);
+  const [dismissedPopup, setDismissedPopup] = useState<string>();
   useEffect(() => {
     const controller = new AbortController();
     const search = new URLSearchParams(window.location.search);
@@ -426,6 +428,7 @@ export default function DashboardPage({ onSettled }: { onSettled?: () => void } 
 
   const { data } = load;
   const section = "section" in data ? data.section : "integration";
+  const popup = "section" in data && data.section === "overview" ? data.broadcastPopup : null;
   return <div className={(onSettled ? "studio-dashboard " : "") + "min-h-screen bg-cult-black font-sans text-cult-text"}>
     <a href="#main-content" className="fixed left-4 top-4 z-[110] -translate-y-32 bg-acid px-4 py-3 text-cult-black focus:translate-y-0">К содержимому</a>
     <Sidebar data={data} section={section} studio={Boolean(onSettled)} />
@@ -441,5 +444,10 @@ export default function DashboardPage({ onSettled }: { onSettled?: () => void } 
       </div>
     </main>
     {onSettled && <StudioBottomNav section={section} />}
+    {popup && popup.id !== dismissedPopup && <BroadcastPopup key={popup.id} message={popup}
+      onClose={() => setDismissedPopup(popup.id)}
+      onRead={() => setLoad(current => current.status === "ready" && current.data === data
+        ? { ...current, data: { ...data, unreadCount: Math.max(0, (data.unreadCount ?? 0) - 1) } }
+        : current)} />}
   </div>;
 }

@@ -6,6 +6,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import RevealText from "./RevealText";
 import PlaygroundView from "./PlaygroundView";
 import { navigateCabinet } from "./studioNavigation";
+import { BroadcastContent, type BroadcastMessage, type BroadcastPopupData } from "./BroadcastPopup";
 
 export type WorkspaceSection = "overview" | "activity" | "logs" | "ledger" | "models" | "keys" | "settings" | "credits" | "invoices" | "referrals" | "notifications" | "playground";
 type Generation = { id: string; model: string; status: string; amount: string | null; createdAt: string };
@@ -32,12 +33,10 @@ type CreditsData = Shared & MutationData & { section: "credits"; creditLimit: st
 type InvoicesData = Shared & MutationData & Paged & { section: "invoices"; status: string; rows: Invoice[] };
 type ReferralsData = Shared & Paged & { section:"referrals"; code:string; link:string; invited:number; earned:string;
   topupRate:string; developmentRate:string; rows:{id:string;createdAt:string;kind:string;base:string;rate:string;amount:string;adjustment:boolean}[] };
-type Notification = {id:string;title:string;parts:{text:string;url?:string}[];publishedAt:string;read:boolean;test:boolean;
-  button:{label:string;url:string}|null;attachments:{id:string;name:string;contentType:string}[]};
-type NotificationsData = Shared & Paged & {section:"notifications";csrf:string;rows:Notification[]};
+type NotificationsData = Shared & Paged & {section:"notifications";csrf:string;rows:BroadcastMessage[]};
 type PlaygroundData = Shared & {section:"playground";csrf:string;modelId:string;generationId:string;scope:string};
 export type WorkspaceData = Shared & (
-  { section: "overview"; usage: Usage; availableBalance: string; activeKeys: number; recent: Generation[]; keys: KeySummary[] }
+  { section: "overview"; broadcastPopup?: BroadcastPopupData | null; usage: Usage; availableBalance: string; activeKeys: number; recent: Generation[]; keys: KeySummary[] }
   | { section: "activity"; usage: Usage }
   | { section: "models"; models: TariffModel[]; search: string }
   | (Paged & { section: "logs"; rows: Generation[]; detail: Detail | null; status: string; model: string })
@@ -316,11 +315,7 @@ function NotificationsView({data}:{data:NotificationsData}) {
     {data.rows.length?data.rows.map(message=><article key={message.id} className="min-w-0 space-y-4 rounded-2xl border border-cult-border bg-cult-panel p-5 sm:p-7">
       <div className="flex flex-wrap items-center gap-3 text-xs text-cult-muted"><span className={message.read?"":"text-acid"}>{message.read?"Прочитано":"Новое"}</span><span>{date(message.publishedAt)} UTC</span>{message.test&&<span>Тестовая публикация</span>}</div>
       <h2 className="break-words font-serif text-3xl">{message.title}</h2>
-      <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{message.parts.map((part,index)=>part.url?<a key={index} href={part.url} className="break-all text-acid underline" target="_blank" rel="noopener noreferrer">{part.text}</a>:<span key={index}>{part.text}</span>)}</p>
-      {!!message.attachments.length&&<div className="grid gap-3 sm:grid-cols-2">{message.attachments.map(item=>{
-        const url="/cabinet/broadcast-files/"+encodeURIComponent(item.id);
-        return <div key={item.id} className="min-w-0 overflow-hidden rounded-xl border border-cult-border p-3">{item.contentType.startsWith("image/")?<a href={url}><img src={url} alt={item.name} loading="lazy" className="max-h-96 w-full object-contain"/></a>:item.contentType==="video/mp4"?<video controls preload="none" aria-label={item.name} src={url} className="w-full"/>:<a href={url} className="inline-flex items-center gap-2 break-all text-sm text-acid"><ArrowDownToLine size={16}/>{item.name}</a>}</div>;
-      })}</div>}
+      <BroadcastContent message={message} />
       <div className="flex flex-wrap gap-3">{message.button&&<a href={message.button.url} className={primaryButton} target="_blank" rel="noopener noreferrer">{message.button.label}</a>}
         {!message.read&&<form method="post" action={"/cabinet/broadcast-read/"+encodeURIComponent(message.id)}><input type="hidden" name="csrf" value={data.csrf}/><button className={button}>Отметить прочитанным</button></form>}</div>
     </article>):<Panel title="Входящие"><Empty>Пока нет уведомлений.</Empty></Panel>}

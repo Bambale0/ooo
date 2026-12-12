@@ -1,6 +1,14 @@
 "use strict";
 // Progressive enhancement only. Payments/keys always submit to authenticated BFF.
 (() => {
+  const popup = document.querySelector("[data-dashboard-broadcast]");
+  if (popup instanceof HTMLDialogElement) {
+    popup.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      popup.querySelector("form")?.requestSubmit();
+    });
+    popup.showModal();
+  }
   const sidebar = document.getElementById("portal-sidebar");
   const toggle = document.getElementById("menu-toggle");
   const backdrop = document.getElementById("menu-backdrop");
