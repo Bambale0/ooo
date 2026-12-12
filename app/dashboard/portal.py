@@ -243,7 +243,7 @@ async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
 
     if section not in REACT_WORKSPACE_SECTIONS:
         return JSONResponse({"detail": "section_not_available"}, status_code=404, headers=headers)
-    from app.broadcasts.web import operator, unread_count
+    from app.broadcasts.web import dashboard_popup_projection, operator, unread_count
 
     data = {
         "section": section, "balanceDisplay": _money(partner.balance_rub), "docsUrl": docs_href(),
@@ -254,6 +254,11 @@ async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
         usage = await _usage(db, partner.id, 30 if section == "overview" else _period(request))
         data["usage"] = _workspace_usage(usage)
         if section == "overview":
+            from app.dashboard.web import _csrf_for_session
+
+            data["broadcastPopup"] = await dashboard_popup_projection(
+                db, partner.id, _csrf_for_session(session_id, get_settings().telegram_bot_token or ""),
+            )
             recent = (await db.execute(
                 select(Generation).where(Generation.partner_id == partner.id)
                 .order_by(Generation.created_at.desc()).limit(7)
@@ -465,7 +470,7 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
     current_page = _int_value(request.query_params.get("page"), default=1, minimum=1, maximum=100000)
     notice = request.query_params.get("notice", "")[:40]
     period = _period(request)
-    from app.broadcasts.web import render_inbox, unread_count
+    from app.broadcasts.web import render_dashboard_popup, render_inbox, unread_count
 
     if section == "notifications":
         body = await render_inbox(db, partner, csrf, current_page)
@@ -507,6 +512,7 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
             )
         ).scalars().all()
         body = overview_view(partner, usage, recent, active_keys, recent_keys)
+        body += await render_dashboard_popup(db, partner.id, csrf)
     elif section == "activity":
         usage = await _usage(db, partner.id, period)
         body = activity_view(usage)

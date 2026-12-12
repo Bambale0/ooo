@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.infrastructure.database import Base
@@ -20,6 +20,7 @@ class Broadcast(Base):
     button_url: Mapped[str | None] = mapped_column(String(2048))
     created_at: Mapped[object] = utc_created_at()
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    show_on_dashboard: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
     test_of: Mapped[str | None] = mapped_column(ForeignKey("broadcasts.id"))
     test_fingerprint: Mapped[str | None] = mapped_column(String(64))
 
