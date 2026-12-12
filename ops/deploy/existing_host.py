@@ -158,25 +158,25 @@ class HostRelease:
                 time.sleep(5)
 
     def verified_image(self, reference: str) -> str | None:
+        # Keep all identity fields in one daemon snapshot: separate CLI calls
+        # can fail after the image has already been stored successfully.
+        fields = (
+            '{{json .Id}}{{println}}'
+            '{{json (index .Config.Labels "org.opencontainers.image.revision")}}{{println}}'
+            '{{json .RepoDigests}}'
+        )
         try:
-            image_id = command(["docker", "image", "inspect", "--format", "{{.Id}}", reference])
+            metadata = command(["docker", "image", "inspect", "--format", fields, reference])
         except DeployError:
             return None
-        if not re.fullmatch(r"sha256:[0-9a-f]{64}", image_id):
+        try:
+            image_id, label, digests = map(json.loads, metadata.splitlines())
+        except ValueError:
+            raise DeployError("Invalid local image identity metadata") from None
+        if not isinstance(image_id, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", image_id):
             raise DeployError("Invalid pulled image identity")
-        label = command([
-            "docker", "image", "inspect", "--format",
-            '{{index .Config.Labels "org.opencontainers.image.revision"}}', reference,
-        ])
         if label != self.revision:
             raise DeployError("Pulled image revision label does not match verified CI revision")
-        raw_digests = command([
-            "docker", "image", "inspect", "--format", "{{json .RepoDigests}}", reference,
-        ])
-        try:
-            digests = json.loads(raw_digests)
-        except ValueError:
-            raise DeployError("Invalid local image digest metadata") from None
         if not isinstance(digests, list) or reference not in digests:
             raise DeployError("Local image digest does not match verified CI digest")
         return image_id
@@ -202,9 +202,12 @@ class HostRelease:
                 time.sleep(5 * attempt)
                 continue
             image_id = self.verified_image(reference)
-            if image_id is None:
-                raise DeployError("Image missing after successful digest pull")
-            return image_id
+            if image_id is not None:
+                print("DEPLOY_IMAGE_DIGEST_VERIFIED", flush=True)
+                return image_id
+            print(f"DEPLOY_IMAGE_INSPECT_UNAVAILABLE attempt={attempt}", flush=True)
+            if attempt < 3:
+                time.sleep(5 * attempt)
         raise DeployError("Image preparation failed")
 
     def execute(self) -> None:
@@ -250,7 +253,11 @@ class HostRelease:
         self.env.update(NEIRONYCH_IMAGE=image_id, APP_REVISION=self.revision)
         # Host backups/PITR differ from standalone deployment. Never invent a
         # migration/backup procedure: stop before replacing containers if needed.
-        self.compose("run", "--rm", "--no-deps", "app", "alembic", "current", "--check-heads", timeout=120)
+        print("DEPLOY_SCHEMA_PREFLIGHT", flush=True)
+        try:
+            self.compose("run", "--rm", "--no-deps", "app", "alembic", "current", "--check-heads", timeout=120)
+        except DeployError as error:
+            raise DeployError("DEPLOY_SCHEMA_PREFLIGHT_FAILED: " + str(error)) from None
         parent = self.root / "release-backups"
         parent.mkdir(mode=0o700, exist_ok=True)
         backup = Path(tempfile.mkdtemp(prefix=self.revision[:12] + "-", dir=parent))

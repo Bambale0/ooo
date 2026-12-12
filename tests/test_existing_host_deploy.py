@@ -42,11 +42,10 @@ class FakeDocker:
             assert args[-1] == PINNED
             if not self.local:
                 raise deploy.DeployError('image missing')
-            if 'RepoDigests' in args[4]:
-                return json.dumps([PINNED if self.fail != 'digest' else TARGET])
-            if 'org.opencontainers.image.revision' in args[4]:
-                return OLD if self.fail == 'label' else NEW
-            return NEW_IMAGE
+            assert all(field in args[4] for field in ('.Id', 'org.opencontainers.image.revision', '.RepoDigests'))
+            label = OLD if self.fail == 'label' else NEW
+            digests = [PINNED if self.fail != 'digest' else TARGET]
+            return "\n".join(map(json.dumps, (NEW_IMAGE, label, digests)))
         if args[:2] == ['docker', 'inspect']:
             return self.image + ' true'
         if 'config' in args:
@@ -246,3 +245,27 @@ def test_invalid_digest_rejected_before_docker(fixture):
     with pytest.raises(deploy.DeployError):
         deploy.HostRelease(root, NEW, TARGET, 'bad').execute()
     assert not fake.calls
+
+
+def test_digest_inspection_is_atomic_after_docker_pull(fixture, monkeypatch, capsys):
+    root, _, fake = fixture
+    inspect_calls = []
+
+    def production_like(args, **kwargs):
+        if args[:3] == ["docker", "image", "inspect"]:
+            inspect_calls.append(args)
+            if not fake.local:
+                raise deploy.DeployError("not found")
+            template = args[4]
+            if all(field in template for field in (".Id", "org.opencontainers.image.revision", ".RepoDigests")):
+                return "\n".join(map(json.dumps, (NEW_IMAGE, NEW, [PINNED])))
+            if template == "{{.Id}}":
+                return NEW_IMAGE
+            raise deploy.DeployError("Command failed with exit 255; inspect the host privately")
+        return fake(args, **kwargs)
+
+    monkeypatch.setattr(deploy, "command", production_like)
+    deploy.HostRelease(root, NEW, TARGET, DIGEST).execute()
+    assert len(inspect_calls) == 2 and fake.pulls == 1
+    assert (root / "REVISION").read_text().strip() == NEW
+    assert "DEPLOY_IMAGE_DIGEST_VERIFIED" in capsys.readouterr().out
