@@ -40,6 +40,8 @@ def test_native_astra_routes_preserve_function_tools_and_deny_unpriced_inputs():
         ("reasoning", {"effort": "none"}, "unsupported_reasoning_effort"),
         ("max_output_tokens", 128001, "invalid_max_output_tokens"),
         ("background", True, "background_unavailable"),
+        ("conversation", "shared-provider-resource", "unscoped_provider_resource"),
+        ("tool_choice", {"type": "web_search"}, "unsupported_tool_type"),
         ("input", [{"type": "input_video"}], "video_input_unavailable"),
     ]:
         with pytest.raises(ValueError, match=error):

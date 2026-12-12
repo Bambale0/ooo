@@ -117,19 +117,28 @@ def _validate_gpt_63_astra(protocol: str, body: dict[str, Any], required: str) -
         raise ValueError("video_input_unavailable")
     if body.get("background", False) is not False:
         raise ValueError("background_unavailable")
+    if any(key in body for key in ("conversation", "container")):
+        raise ValueError("unscoped_provider_resource")
     if protocol == "chat/completions":
         if any(key in body for key in ("tools", "tool_choice", "functions", "function_call")):
             raise ValueError("tools_require_responses")
         if "n" in body:
             integer(body["n"], "n", 1, 1)
-    elif "tools" in body:
-        tools = body["tools"]
+    else:
+        tools = body.get("tools", [])
         # Hosted tools can have separate upstream billing; only client-run
         # functions are covered by this model's published token rates.
         if not isinstance(tools, list) or any(
             not isinstance(tool, dict) or tool.get("type") != "function" for tool in tools
         ):
             raise ValueError("unsupported_tool_type")
+        if "tool_choice" in body:
+            choice = body["tool_choice"]
+            is_local = isinstance(choice, dict) and choice.get("type") == "function" and any(
+                choice.get("name") == tool.get("name") for tool in tools
+            )
+            if choice not in ("auto", "none", "required") and not is_local:
+                raise ValueError("unsupported_tool_type")
     efforts = ("low", "medium", "high", "xhigh", "max")
     if "reasoning_effort" in body and body["reasoning_effort"] not in efforts:
         raise ValueError("unsupported_reasoning_effort")
