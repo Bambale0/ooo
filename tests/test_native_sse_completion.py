@@ -163,7 +163,8 @@ async def test_terminal_is_withheld_until_persistence_and_failure_replay_omits_i
     monkeypatch.setattr("app.inference.router.finish", finish)
     monkeypatch.setattr("app.inference.router.fail", fail)
     response = httpx.Response(200, content=CONTENT + FINAL_USAGE + DONE)
-    stream = stream_result(None, Generation(id="public-id", model_slug=BODY["model"]), SimpleNamespace(), response, "chat/completions")
+    generation = Generation(id="public-id", model_slug=BODY["model"])
+    stream = stream_result(None, generation, SimpleNamespace(), response, "chat/completions")
     delivered = []
     async for frame in stream:
         if "[DONE]" in frame:
@@ -190,7 +191,8 @@ async def test_cancelled_consumer_closes_provider_without_settlement(monkeypatch
 
     monkeypatch.setattr("app.inference.router.finish", unexpected_finish)
     response = httpx.Response(200, content=EARLY + CONTENT + FINAL_USAGE + DONE)
-    stream = stream_result(None, Generation(id="public-id", model_slug=BODY["model"]), SimpleNamespace(), response, "chat/completions")
+    generation = Generation(id="public-id", model_slug=BODY["model"])
+    stream = stream_result(None, generation, SimpleNamespace(), response, "chat/completions")
     assert "usage" in await anext(stream)
     await stream.aclose()
     assert response.is_closed
