@@ -103,6 +103,7 @@ jobs:
         run: echo "IMAGE_REPOSITORY=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
 
       - name: Build and push immutable production image
+        id: production_image
         uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5
         with:
           context: .
@@ -161,6 +162,7 @@ jobs:
 
       - name: Deploy verified revision with automatic rollback
         env:
+          IMAGE_DIGEST: ${{ steps.production_image.outputs.digest }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -170,12 +172,13 @@ jobs:
           [[ "$DEPLOY_BUNDLE_DIR" =~ ^/tmp/neironych-[0-9a-f]{40}\.[a-zA-Z0-9]{6,}$ ]]
           [[ "$DEPLOY_BUNDLE_SHA256" =~ ^[0-9a-f]{64}$ ]]
           [[ "$DEPLOY_AUTH_DIR" =~ ^/dev/shm/neironych-ghcr-[0-9a-f]{40}\.[a-zA-Z0-9]{6,}$ ]]
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
           remote=(env)
           if [[ "$DEPLOY_USE_SUDO" == true ]]; then remote=(sudo -n env); fi
           ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 \
             -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
             -p "$DEPLOY_SSH_PORT" -i ~/.ssh/deploy_key "$DEPLOY_SSH_USER@$DEPLOY_HOST" \
-            "${remote[*]} RELEASE_SHA='${RELEASE_SHA}' REPOSITORY='${GITHUB_REPOSITORY}' DEPLOY_ROOT='${DEPLOY_ROOT}' DEPLOY_BUNDLE_DIR='${DEPLOY_BUNDLE_DIR}' DEPLOY_BUNDLE_SHA256='${DEPLOY_BUNDLE_SHA256}' DOCKER_CONFIG='${DEPLOY_AUTH_DIR}' bash -s" <<'SSH'
+            "${remote[*]} RELEASE_SHA='${RELEASE_SHA}' IMAGE_DIGEST='${IMAGE_DIGEST}' REPOSITORY='${GITHUB_REPOSITORY}' DEPLOY_ROOT='${DEPLOY_ROOT}' DEPLOY_BUNDLE_DIR='${DEPLOY_BUNDLE_DIR}' DEPLOY_BUNDLE_SHA256='${DEPLOY_BUNDLE_SHA256}' DOCKER_CONFIG='${DEPLOY_AUTH_DIR}' bash -s" <<'SSH'
           set -euo pipefail
           [[ "$DOCKER_CONFIG" =~ ^/dev/shm/neironych-ghcr-[0-9a-f]{40}\.[a-zA-Z0-9]{6,}$ ]]
           cleanup_registry_auth() {
@@ -204,7 +207,7 @@ jobs:
             mkdir -p "${RELEASE_DIR}"
             tar -xzf "${BUNDLE}" -C "${RELEASE_DIR}"
             python3 "${RELEASE_DIR}/ops/deploy/existing_host.py" \
-              --root "${ROOT}" --revision "${TAG}" --image "${REPO}:${TAG}"
+              --root "${ROOT}" --revision "${TAG}" --image "${REPO}:${TAG}" --digest "${IMAGE_DIGEST}"
             rm -f "${BUNDLE}"
             rmdir "${DEPLOY_BUNDLE_DIR}"
             exit 0
