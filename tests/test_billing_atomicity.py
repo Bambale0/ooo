@@ -192,3 +192,74 @@ async def test_postgres_serializes_concurrent_generation_reserves():
                     await cleanup_session.delete(partner)
                 await cleanup_session.commit()
         await engine.dispose()
+
+
+@pytest.mark.integration
+async def test_postgres_concurrent_fk_key_share_then_partner_settlement():
+    """A child-row FK lock must not deadlock two independent settlements."""
+    database_url = os.getenv("TEST_POSTGRES_DATABASE_URL")
+    if not database_url:
+        pytest.skip("TEST_POSTGRES_DATABASE_URL is not configured")
+
+    engine = create_async_engine(database_url, pool_size=4, max_overflow=0)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    partner_id = None
+    try:
+        async with factory() as db:
+            partner = Partner(
+                telegram_id=f"lock-upgrade-{uuid4()}",
+                company_name="Test",
+                project_name="Lock upgrade",
+                balance_rub=Decimal("100.00"),
+            )
+            db.add(partner)
+            await db.commit()
+            partner_id = partner.id
+
+        ready = 0
+        both_locked = asyncio.Event()
+
+        async def settle(key: str):
+            nonlocal ready
+            async with factory() as db:
+                # Match the KEY SHARE row lock taken by a PostgreSQL FK check.
+                partner = await db.scalar(
+                    select(Partner).where(Partner.id == partner_id)
+                    .with_for_update(read=True, key_share=True)
+                )
+                assert partner is not None
+                ready += 1
+                if ready == 2:
+                    both_locked.set()
+                await both_locked.wait()
+                await apply_partner_balance_change(
+                    db, partner, Decimal("-10.00"), "manual_adjustment", key,
+                )
+                await db.commit()
+
+        results = await asyncio.wait_for(
+            asyncio.gather(
+                settle(f"lock-upgrade-a:{partner_id}"),
+                settle(f"lock-upgrade-b:{partner_id}"),
+                return_exceptions=True,
+            ),
+            timeout=20,
+        )
+        assert results == [None, None]
+        async with factory() as db:
+            partner = await db.get(Partner, partner_id)
+            assert partner.balance_rub == Decimal("80.00")
+            entries = (await db.scalars(
+                select(LedgerEntry).where(LedgerEntry.partner_id == partner_id)
+            )).all()
+            assert len(entries) == 2
+            assert sorted(entry.balance_after_rub for entry in entries) == [
+                Decimal("80.00"), Decimal("90.00"),
+            ]
+    finally:
+        if partner_id is not None:
+            async with factory() as db:
+                await db.execute(delete(LedgerEntry).where(LedgerEntry.partner_id == partner_id))
+                await db.execute(delete(Partner).where(Partner.id == partner_id))
+                await db.commit()
+        await engine.dispose()
