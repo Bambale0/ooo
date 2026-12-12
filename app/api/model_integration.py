@@ -98,7 +98,17 @@ def _details(slug, entry):
     category = entry["category"]
     if category == "chat":
         profile = PUBLIC_TEXT_MODELS.get(slug, {})
-        return tuple(f"{label}: {_display(profile[key])}" for key, label in TEXT_FIELDS.items() if key in profile)
+        lines = tuple(f"{label}: {_display(profile[key])}" for key, label in TEXT_FIELDS.items() if key in profile)
+        if slug == "gpt-6.3-astra":
+            lines += (
+                "Контекст: 1 050 000 токенов; вход до 922 000; выход до 128 000.",
+                "Вход: текст и изображения. Выход: текст. Уровни: low, medium, high, xhigh, max.",
+                "Responses: только stream: true (SSE), поддерживаются клиентские функции.",
+                "Chat Completions: без стриминга и инструментов; лимит задаётся max_completion_tokens.",
+                "Рассуждения учитываются в выходных токенах. При priority (fast) тариф каждого токена удваивается.",
+                "Свыше 272 000 входных токенов: вход и кэш ×2, выход ×1,5; коэффициенты перемножаются.",
+            )
+        return lines
     if category == "image":
         profile = entry.get("image", {})
         lines = [f"{label}: {_display(profile[key])}" for key, label in IMAGE_FIELDS.items() if key in profile]
@@ -153,6 +163,12 @@ def _examples(slug, entry):
         if endpoint == "messages":
             minimal["max_tokens"] = 512
         candidates = [(endpoint, minimal)]
+        if slug == "gpt-6.3-astra":
+            minimal.update(stream=True, max_output_tokens=64, reasoning={"effort": "low"})
+            candidates.append(("chat/completions", {
+                "model": slug, "messages": [{"role": "user", "content": prompt}],
+                "max_completion_tokens": 128,
+            }))
         candidates += [(ex["protocol"], ex["body"]) for ex in TEXT_EXAMPLES
                        if ex["body"].get("model") == slug and ex["protocol"] == endpoint]
     else:
@@ -206,6 +222,13 @@ def _result_instructions(doc):
         return ("HTTP 200: обработайте candidates[].content.parts[] и usageMetadata. "
                 "Кешированные токены включены в promptTokenCount, thoughtsTokenCount оплачивается как выход. "
                 "Текущий маршрут — синхронный JSON без SSE.")
+    if doc.slug == "gpt-6.3-astra":
+        return (
+            "Responses: HTTP 200 text/event-stream. Сохраняйте границы SSE-событий и аргументы "
+            "клиентских функций; статус и usage берите из response.completed или response.incomplete. "
+            "Если пришла ошибка или поток прервался, не отправляйте новую генерацию автоматически. "
+            "Chat Completions: HTTP 200 application/json; обработайте choices[].message и usage."
+        )
     if doc.endpoint.endswith("/responses"):
         return "HTTP 200: извлеките output_text из блоков output[].content[]. Проверьте status и usage."
     if doc.endpoint.endswith("/messages"):
@@ -291,6 +314,52 @@ def render_model_pdf(doc):
     return _pdf_cached(doc.name, manual_markdown(doc))
 
 
+def _astra_openapi(doc):
+    paths = {}
+    for method, example in doc.examples:
+        streaming = method == "responses"
+        cap = "max_output_tokens" if streaming else "max_completion_tokens"
+        required = ["model", "input", "stream"] if streaming else ["model", "messages"]
+        schema = {
+            "type": "object", "required": required,
+            "properties": {
+                "model": {"const": doc.slug}, "stream": {"const": streaming},
+                cap: {"type": "integer", "minimum": 1, "maximum": 128000},
+            },
+        }
+        if streaming:
+            schema["properties"]["input"] = {"oneOf": [{"type": "string"}, {"type": "array"}]}
+            schema["properties"]["tools"] = {
+                "type": "array", "items": {"type": "object", "required": ["type", "name"],
+                                          "properties": {"type": {"const": "function"}, "name": {"type": "string"}}},
+            }
+        else:
+            schema["properties"]["messages"] = {"type": "array"}
+            schema["not"] = {"anyOf": [{"required": [name]} for name in
+                                       ("tools", "tool_choice", "functions", "function_call")]}
+        media_type = "text/event-stream" if streaming else "application/json"
+        paths[f"/v1/{method}"] = {"post": {
+            "summary": f"{doc.name}: {'native SSE' if streaming else 'non-streaming JSON, no tools'}",
+            "parameters": [{"name": "Idempotency-Key", "in": "header", "required": True,
+                            "schema": {"type": "string", "minLength": 8, "maxLength": 160}}],
+            "requestBody": {"required": True, "content": {"application/json": {
+                "schema": schema, "example": example,
+            }}},
+            "responses": {
+                "200": {"description": "Native response", "content": {media_type: {
+                    "schema": {"type": "string" if streaming else "object"},
+                }}},
+                "422": {"description": "Request failed validation"},
+            },
+        }}
+    return {
+        "openapi": "3.1.0", "info": {"title": doc.name, "version": "1.0.0"},
+        "servers": [{"url": doc.base_url}], "paths": paths,
+        "components": {"securitySchemes": {"bearerAuth": {"type": "http", "scheme": "bearer"}}},
+        "security": [{"bearerAuth": []}],
+    }
+
+
 async def model_download(rows, slug, base_url, output):
     selected = next((row for row in rows if row.slug == slug), None)
     if selected is None:
@@ -302,6 +371,9 @@ async def model_download(rows, slug, base_url, output):
     elif output == "agent":
         data = agent_instructions(doc).encode("utf-8")
         extension, media_type = "agent.md", "text/markdown"
+    elif output == "openapi" and doc.slug == "gpt-6.3-astra":
+        data = json.dumps(_astra_openapi(doc), ensure_ascii=False, indent=2).encode("utf-8")
+        extension, media_type = "openapi.json", "application/json"
     else:
         raise HTTPException(400, "invalid_document_format")
     return Response(
@@ -339,11 +411,15 @@ def render_model_selection(rows, base_url, root, slug="", *, lang="ru"):
     doc = model_document(selected.slug, selected.name, base_url)
     pdf_url = escape(model_link(root, slug, format="pdf"), quote=True)
     agent_url = escape(model_link(root, slug, format="agent"), quote=True)
+    openapi = ""
+    if slug == "gpt-6.3-astra":
+        url = escape(model_link(root, slug, format="openapi"), quote=True)
+        openapi = f' <a class="button button-secondary" href="{url}">OpenAPI JSON</a>'
     return (
         f'<section id="integrations"><a href="{escape(root, quote=True)}#integrations">← Все модели</a>'
         f'<h2>{escape(doc.name)}</h2><p>Model ID: <code>{escape(doc.slug)}</code></p>'
         '<h3>Ручная интеграция</h3><p>API-контракт, примеры запросов и правила обработки ответов.</p>'
-        f'<p><a class="button button-secondary" href="{pdf_url}">Скачать PDF</a></p>'
+        f'<p><a class="button button-secondary" href="{pdf_url}">Скачать PDF</a>{openapi}</p>'
         '<h3>Интеграция через ИИ</h3><p>Скопируйте инструкцию в своего агента или скачайте Markdown.</p>'
         '<p><button class="copy-button" type="button" data-copy-target="model-agent-instructions">'
         'Скопировать инструкцию для ИИ</button> '

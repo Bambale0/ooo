@@ -23,6 +23,7 @@ from app.catalog.procurement import supports_free_rate
 from app.catalog.video_edit_pricing import edit_markup, retail_rate, video_input_cost, video_pricing_mode
 from app.contracts.registry import (
     GEMINI_PROTOCOL,
+    GPT_63_ASTRA,
     MODELS,
     OBSERVATIONS,
     OPERATOR_BLOCKLIST,
@@ -248,7 +249,9 @@ async def reserve(
     if model.slug == HAPPYWAN_MODEL:
         round_charge_up = partner.id != get_settings().happywan_only_tm_partner_id and trial_telegram_id is None
     else:
-        round_charge_up = bool(partner.minimum_gross_margin) and trial_telegram_id is None
+        round_charge_up = (
+            (model.slug == GPT_63_ASTRA or bool(partner.minimum_gross_margin)) and trial_telegram_id is None
+        )
     charge, cost = charges(
         rates, units, divisor=divisor, long_context=long_context, reserve=True, round_charge_up=round_charge_up,
     )

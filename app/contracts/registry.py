@@ -19,6 +19,7 @@ TEXT_BILLING_PROTOCOLS = TEXT_PROTOCOLS | {GEMINI_PROTOCOL}
 IMAGE_PROTOCOLS = {"images/generations", "images/edits"}
 VIDEO_PROTOCOL = "videos/generations"
 HAPPYWAN_MODEL = "happywan"
+GPT_63_ASTRA = "gpt-6.3-astra"
 PROTOCOLS = TEXT_BILLING_PROTOCOLS | IMAGE_PROTOCOLS | {VIDEO_PROTOCOL}
 MODELS = CATALOG["models"]
 OPERATOR_BLOCKLIST = frozenset(CATALOG.get("operator_blocklist", ()))
@@ -109,6 +110,53 @@ def _contains_video_input(value: Any) -> bool:
     return any(_contains_video_input(item) for item in value.values())
 
 
+def _validate_gpt_63_astra(protocol: str, body: dict[str, Any], required: str) -> None:
+    if "service_tier" in body and body["service_tier"] not in ("default", "priority", "fast"):
+        raise ValueError("unsupported_service_tier")
+    if _contains_video_input(body[required]):
+        raise ValueError("video_input_unavailable")
+    if body.get("background", False) is not False:
+        raise ValueError("background_unavailable")
+    if any(key in body for key in ("conversation", "container")):
+        raise ValueError("unscoped_provider_resource")
+    if protocol == "chat/completions":
+        if body.get("stream", False) is not False:
+            raise ValueError("astra_chat_nonstream_only")
+        if "max_tokens" in body or "max_output_tokens" in body:
+            raise ValueError("astra_use_max_completion_tokens")
+        if any(key in body for key in ("tools", "tool_choice", "functions", "function_call")):
+            raise ValueError("tools_require_responses")
+        if "n" in body:
+            integer(body["n"], "n", 1, 1)
+    else:
+        if body.get("stream") is not True:
+            raise ValueError("astra_responses_requires_stream")
+        if "max_tokens" in body or "max_completion_tokens" in body:
+            raise ValueError("astra_use_max_output_tokens")
+        tools = body.get("tools", [])
+        # Hosted tools can have separate upstream billing; only client-run
+        # functions are covered by this model's published token rates.
+        if not isinstance(tools, list) or any(
+            not isinstance(tool, dict) or tool.get("type") != "function"
+            or not isinstance(tool.get("name"), str) or not tool["name"] for tool in tools
+        ):
+            raise ValueError("unsupported_tool_type")
+        if "tool_choice" in body:
+            choice = body["tool_choice"]
+            is_local = isinstance(choice, dict) and choice.get("type") == "function" and any(
+                choice.get("name") == tool.get("name") for tool in tools
+            )
+            if choice not in ("auto", "none", "required") and not is_local:
+                raise ValueError("unsupported_tool_type")
+    efforts = ("low", "medium", "high", "xhigh", "max")
+    if "reasoning_effort" in body and body["reasoning_effort"] not in efforts:
+        raise ValueError("unsupported_reasoning_effort")
+    if "reasoning" in body:
+        reasoning = body["reasoning"]
+        if not isinstance(reasoning, dict) or ("effort" in reasoning and reasoning["effort"] not in efforts):
+            raise ValueError("unsupported_reasoning_effort")
+
+
 def validate_request(protocol: str, original: dict[str, Any], *, multipart: bool = False) -> dict[str, Any]:
     """Return a copy without dropping or injecting provider request controls."""
     body = copy.deepcopy(original)
@@ -125,6 +173,8 @@ def validate_request(protocol: str, original: dict[str, Any], *, multipart: bool
         required = "input" if protocol == "responses" else "messages"
         if required not in body:
             raise ValueError(f"{required}_required")
+        if model == GPT_63_ASTRA:
+            _validate_gpt_63_astra(protocol, body, required)
         # Alibaba Qwen3.8-Max can parse video natively, but the reviewed
         # ArgoLink route rejects official type=video_url/fps requests with
         # HTTP 400 ("model does not support capability: video"), 2026-10-15.
