@@ -15,7 +15,8 @@ from app.accounts.models import ApiKey, Partner
 from app.billing.models import LedgerEntry
 from app.catalog.happywan_pricing import MODEL as HAPPYWAN_MODEL
 from app.catalog.happywan_pricing import happywan_rate
-from app.catalog.video_edit_pricing import EDIT_MODE, EDIT_MODEL, edit_markup, retail_rate
+from app.catalog.video_edit_pricing import EDIT_MODE, EDIT_MODEL, LIVE_FX_MODELS, astra_rate, edit_markup, retail_rate
+from app.contracts.registry import GPT_63_ASTRA
 from app.generations.models import Generation
 from app.infrastructure.config import get_settings
 from app.infrastructure.urls import docs_href
@@ -440,7 +441,7 @@ async def catalog_tariffs(
 ) -> list[dict]:
     """Only public retail display values; shared with classic HTML rendering."""
     needs_live_fx = any(
-        model.slug == HAPPYWAN_MODEL or (
+        model.slug in LIVE_FX_MODELS or (
             not minimum_margin and model.slug == EDIT_MODEL and rate.mode == EDIT_MODE
             and snapshot is None and edit_markup(model.slug) is not None
         )
@@ -471,6 +472,11 @@ async def catalog_tariffs(
             price = (
                 _rub(happywan_rate(rate.provider_cost_usdt, fx, only_tm=partner_id == preferred_partner))
                 if preferred_partner and fx > 0 else "По запросу"
+            )
+        elif model.slug == GPT_63_ASTRA:
+            price = (
+                _rub(astra_rate(snapshot.price_rub, rate.provider_cost_usdt, fx))
+                if snapshot is not None and fx > 0 else "По запросу"
             )
         elif minimum_margin:
             price = _rub(snapshot.price_rub) if snapshot is not None else "По запросу"

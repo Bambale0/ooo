@@ -98,7 +98,14 @@ def _details(slug, entry):
     category = entry["category"]
     if category == "chat":
         profile = PUBLIC_TEXT_MODELS.get(slug, {})
-        return tuple(f"{label}: {_display(profile[key])}" for key, label in TEXT_FIELDS.items() if key in profile)
+        lines = tuple(f"{label}: {_display(profile[key])}" for key, label in TEXT_FIELDS.items() if key in profile)
+        if slug == "gpt-6.3-astra":
+            lines += (
+                "Responses: поддерживаются пользовательские функции. Chat Completions: только без инструментов.",
+                "Рассуждения учитываются в выходных токенах. При priority (fast) тариф каждого токена удваивается.",
+                "Свыше 272 000 входных токенов: вход и кэш ×2, выход ×1,5; коэффициенты перемножаются.",
+            )
+        return lines
     if category == "image":
         profile = entry.get("image", {})
         lines = [f"{label}: {_display(profile[key])}" for key, label in IMAGE_FIELDS.items() if key in profile]
@@ -153,6 +160,11 @@ def _examples(slug, entry):
         if endpoint == "messages":
             minimal["max_tokens"] = 512
         candidates = [(endpoint, minimal)]
+        if slug == "gpt-6.3-astra":
+            candidates.append(("chat/completions", {
+                "model": slug, "messages": [{"role": "user", "content": prompt}],
+                "max_completion_tokens": 256,
+            }))
         candidates += [(ex["protocol"], ex["body"]) for ex in TEXT_EXAMPLES
                        if ex["body"].get("model") == slug and ex["protocol"] == endpoint]
     else:

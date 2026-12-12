@@ -17,7 +17,14 @@ from app.billing.service import require_sufficient_balance
 from app.catalog.access import RESTRICTED_STATUS, has_model_grant
 from app.catalog.models import Model, PartnerPrice
 from app.catalog.pricing import effective_partner_prices
-from app.contracts.registry import MODELS, TEXT_BILLING_PROTOCOLS, TEXT_PROTOCOLS, VIDEO_PROTOCOL, validate_request
+from app.contracts.registry import (
+    GPT_63_ASTRA,
+    MODELS,
+    TEXT_BILLING_PROTOCOLS,
+    TEXT_PROTOCOLS,
+    VIDEO_PROTOCOL,
+    validate_request,
+)
 from app.dashboard.playground_controls import playground_controls
 from app.dashboard.portal import _check_write, _signed_in
 from app.generations.models import Generation
@@ -95,9 +102,11 @@ async def _estimate(db, partner, payload) -> str:
     token_billing = payload.protocol in TEXT_BILLING_PROTOCOLS or MODELS[model.slug].get("token_image") is True
     amount, _ = charges(
         rates, units, divisor=Decimal(1000000) if token_billing else Decimal(1),
+        long_context=MODELS[model.slug].get("long_context") if model.slug == GPT_63_ASTRA else None,
+        reserve=True,
         round_charge_up=(
             partner.id != get_settings().happywan_only_tm_partner_id
-            if model.slug == "happywan" else bool(partner.minimum_gross_margin)
+            if model.slug == "happywan" else model.slug == GPT_63_ASTRA or bool(partner.minimum_gross_margin)
         ),
     )
     return str(amount.quantize(Decimal('.01'), rounding=ROUND_HALF_UP))
