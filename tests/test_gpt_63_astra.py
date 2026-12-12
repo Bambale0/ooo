@@ -119,6 +119,9 @@ async def test_supplier_price_drift_blocks_staging(monkeypatch):
 
 async def test_staging_is_idempotent_and_cannot_attest_smoke(client, db_session, monkeypatch):
     fx = Decimal("84.50")
+    monkeypatch.setattr("app.dashboard.playground._signed_in", AsyncMock(
+        return_value=(SimpleNamespace(id="fixture-partner"), "fixture-session"),
+    ))
     monkeypatch.setattr(gpt_63_astra, "verify_supplier_catalog", AsyncMock(return_value="fixture"))
     monkeypatch.setattr(gpt_63_astra, "current_fx", AsyncMock(return_value={"rate": fx}))
     monkeypatch.setattr(get_settings(), "rub_per_usdt", fx)
@@ -138,6 +141,8 @@ async def test_staging_is_idempotent_and_cannot_attest_smoke(client, db_session,
         response = await client.get(path)
         assert response.status_code == 200, path
         assert GPT_63_ASTRA not in response.text, path
+    playground = "/cabinet/playground/catalog"
+    assert (await client.get(playground)).json()["models"] == []
     model_path = f"/models/{GPT_63_ASTRA}"
     download = f"/docs?lang=en&model={GPT_63_ASTRA}&format=openapi"
     assert (await client.get(download)).status_code == 404
@@ -160,6 +165,10 @@ async def test_staging_is_idempotent_and_cannot_attest_smoke(client, db_session,
     assert api["paths"]["/v1/chat/completions"]["post"]["requestBody"]["content"]["application/json"][
         "example"
     ]["max_completion_tokens"] == 128
+    offered, = (await client.get(playground)).json()["models"]
+    assert offered["id"] == GPT_63_ASTRA and offered["protocols"] == ["chat/completions"]
+    assert offered["default_protocol"] == "chat/completions"
+    assert offered["controls"] == {"max_tokens": 128000, "chat_token_field": "max_completion_tokens"}
     opened = await client.get("/api/v1/catalog/pricing")
     assert opened.status_code == 200 and GPT_63_ASTRA in opened.text
 
@@ -169,6 +178,7 @@ async def test_gateway_settles_exact_tokens_and_replays_without_second_charge(cl
     monkeypatch.setattr(get_settings(), "rub_per_usdt", fx)
     calls = []
     omit_terminal_usage = False
+    incomplete = False
 
     def handler(request):
         calls.append((request.url.path, json.loads(request.content)))
@@ -189,9 +199,11 @@ async def test_gateway_settles_exact_tokens_and_replays_without_second_charge(cl
         final = dict(result)
         if omit_terminal_usage:
             final.pop("usage")
+        if incomplete:
+            final.update(status="incomplete", output=[], incomplete_details={"reason": "max_output_tokens"})
         frames = [
             {"type": "response.function_call_arguments.delta", "delta": "{}", "usage": result["usage"]},
-            {"type": "response.completed", "response": final},
+            {"type": f"response.{final['status']}", "response": final},
         ]
         return httpx.Response(200, headers={"content-type": "text/event-stream"}, text="".join(
             f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in frames
@@ -246,5 +258,15 @@ async def test_gateway_settles_exact_tokens_and_replays_without_second_charge(cl
             select(func.count()).select_from(Generation).where(Generation.actual_charge_rub > 0),
         )
         assert charged == 2
+
+        incomplete, omit_terminal_usage = True, False
+        cutoff_headers = {**headers, "Idempotency-Key": "astra-incomplete-fixture"}
+        cutoff = await client.post("/v1/responses", json=body, headers=cutoff_headers)
+        assert "response.incomplete" in cutoff.text and "max_output_tokens" in cutoff.text
+        assert "stream_interrupted" not in cutoff.text
+        charged = await db_session.scalar(
+            select(func.count()).select_from(Generation).where(Generation.actual_charge_rub > 0),
+        )
+        assert charged == 3
     finally:
         await upstream.aclose()

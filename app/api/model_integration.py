@@ -225,7 +225,7 @@ def _result_instructions(doc):
     if doc.slug == "gpt-6.3-astra":
         return (
             "Responses: HTTP 200 text/event-stream. Сохраняйте границы SSE-событий и аргументы "
-            "клиентских функций; окончательный статус и usage берите из response.completed. "
+            "клиентских функций; статус и usage берите из response.completed или response.incomplete. "
             "Если пришла ошибка или поток прервался, не отправляйте новую генерацию автоматически. "
             "Chat Completions: HTTP 200 application/json; обработайте choices[].message и usage."
         )

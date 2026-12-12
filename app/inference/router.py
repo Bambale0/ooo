@@ -736,7 +736,8 @@ async def fail(db, generation, attempt, code, *, definitive, public_status=503, 
 
 
 async def stream_result(db, generation, attempt, response, protocol, *, deadline=None):
-    decoder, usage = SSEDecoder(), UsageCollector(protocol)
+    astra_responses = generation.model_slug == GPT_63_ASTRA and protocol == "responses"
+    decoder, usage = SSEDecoder(), UsageCollector(protocol, bill_incomplete_responses=astra_responses)
     output = []
     terminal_pending = False
     size = 0
@@ -762,14 +763,14 @@ async def stream_result(db, generation, attempt, response, protocol, *, deadline
                     raise ValueError("stream_frame_too_large")
                 for event in decoder.feed(chunk):
                     value = event_data(event)
-                    if (
-                        generation.model_slug == GPT_63_ASTRA and protocol == "responses"
-                        and isinstance(value, dict) and value.get("type") == "response.completed"
-                    ):
+                    kind = value.get("type") if isinstance(value, dict) else None
+                    if astra_responses and kind in ("response.completed", "response.incomplete"):
                         terminal = value.get("response")
+                        expected = kind.removeprefix("response.")
                         if (
-                            not isinstance(terminal, dict) or terminal.get("status") != "completed"
-                            or not isinstance(terminal.get("output"), list) or not terminal["output"]
+                            not isinstance(terminal, dict) or terminal.get("status") != expected
+                            or not isinstance(terminal.get("output"), list)
+                            or (expected == "completed" and not terminal["output"])
                             or not isinstance(terminal.get("usage"), dict)
                         ):
                             raise ValueError("invalid_astra_terminal_event")
