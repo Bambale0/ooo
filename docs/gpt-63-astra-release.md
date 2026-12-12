@@ -1,6 +1,6 @@
 # GPT-6.3 Astra rollout
 
-- API requests use model `gpt-6.3-astra` on `/v1/responses` (client-run function tools permitted) or `/v1/chat/completions` (no tools). No provider-hosted tools or unpriced background mode.
+- API requests use model `gpt-6.3-astra` on `/v1/responses` with `stream: true` (native SSE and client-run function tools) or `/v1/chat/completions` without streaming or tools. Set the token cap with `max_output_tokens` (Responses) or `max_completion_tokens` (Chat). Both Playground clients use non-streaming Chat. Do not retry the same prompt on another endpoint after an ambiguous charge. No provider-hosted tools or unpriced background mode.
 - Four explicit token buckets. Procurement policy applies priority ×2; after 272,000 total input tokens, input/cache ×2 and output ×1.5. The multipliers stack. Reasoning is included in output billing.
 - Standard RUB rates use the existing FX policy and protect a 42% minimum gross margin; authenticated higher custom rates are preserved. Accepted requests retain their original rate/FX snapshot. No historical repricing.
 - After protected deploy, from the deployed image run `python -m app.catalog.gpt_63_astra` to verify the supplier catalog and preview standard rates. If approved, `--apply` stages the model, rates and routing capabilities as draft and does not send any inference.

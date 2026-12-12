@@ -26,11 +26,18 @@ from app.providers.models import ProviderModelCapability
 
 def test_native_astra_routes_preserve_function_tools_and_deny_unpriced_inputs():
     function = {"type": "function", "name": "check_status", "parameters": {"type": "object"}}
-    responses = {"model": GPT_63_ASTRA, "input": "fixture",
+    responses = {"model": GPT_63_ASTRA, "input": "fixture", "stream": True,
                  "tools": [function], "reasoning": {"effort": "low"}, "max_output_tokens": 128000}
     assert validate_request("responses", responses) == responses
     chat = {"model": GPT_63_ASTRA, "messages": [{"role": "user", "content": "fixture"}]}
     assert validate_request("chat/completions", chat) == chat
+    for stream in (False, None, 1, "true"):
+        with pytest.raises(ValueError, match="astra_responses_requires_stream"):
+            validate_request("responses", {**responses, "stream": stream})
+    with pytest.raises(ValueError, match="astra_chat_nonstream_only"):
+        validate_request("chat/completions", {**chat, "stream": True})
+    with pytest.raises(ValueError, match="astra_use_max_completion_tokens"):
+        validate_request("chat/completions", {**chat, "max_tokens": 128})
     with pytest.raises(ValueError, match="tools_require_responses"):
         validate_request("chat/completions", {**chat, "tools": [function]})
     with pytest.raises(ValueError, match="unsupported_tool_type"):
@@ -127,43 +134,92 @@ async def test_staging_is_idempotent_and_cannot_attest_smoke(client, db_session,
     assert await db_session.scalar(select(func.count()).select_from(ProviderModelCapability)) == 4
     with pytest.raises(HTTPException, match="smoke_gate_missing"):
         await ensure_model_can_be_enabled(db_session, model)
-    for path in ("/v1/models", "/api/v1/catalog/pricing", "/guide", "/docs", "/models"):
+    for path in ("/v1/models", "/api/v1/catalog/pricing", "/guide", "/docs", "/models", "/sitemap.xml"):
         response = await client.get(path)
         assert response.status_code == 200, path
         assert GPT_63_ASTRA not in response.text, path
-    assert (await client.get(f"/models/{GPT_63_ASTRA}")).status_code == 404
+    model_path = f"/models/{GPT_63_ASTRA}"
+    download = f"/docs?lang=en&model={GPT_63_ASTRA}&format=openapi"
+    assert (await client.get(download)).status_code == 404
+    assert (await client.get(model_path)).status_code == 404
+    await db_session.refresh(model)
+    model.has_successful_smoke = True  # Fixture only, no real provider call.
+    await ensure_model_can_be_enabled(db_session, model)
+    model.status = "production"
+    await db_session.commit()
+    public = await client.get(model_path)
+    assert public.status_code == 200 and model_path in public.text
+    assert 'rel="canonical"' in public.text and "application/ld+json" in public.text
+    assert 'stream' in public.text and 'max_completion_tokens' in public.text
+    assert model_path in (await client.get("/sitemap.xml")).text
+    response = await client.get(download)
+    assert response.status_code == 200 and "openapi.json" in response.headers["Content-Disposition"]
+    api = response.json()
+    assert set(api["paths"]) == {"/v1/responses", "/v1/chat/completions"}
+    assert "text/event-stream" in api["paths"]["/v1/responses"]["post"]["responses"]["200"]["content"]
+    assert api["paths"]["/v1/chat/completions"]["post"]["requestBody"]["content"]["application/json"][
+        "example"
+    ]["max_completion_tokens"] == 128
+    opened = await client.get("/api/v1/catalog/pricing")
+    assert opened.status_code == 200 and GPT_63_ASTRA in opened.text
 
 
 async def test_gateway_settles_exact_tokens_and_replays_without_second_charge(client, db_session, monkeypatch):
     fx = Decimal("84.50")
     monkeypatch.setattr(get_settings(), "rub_per_usdt", fx)
     calls = []
+    omit_terminal_usage = False
 
     def handler(request):
-        calls.append(json.loads(request.content))
-        return httpx.Response(200, json={
+        calls.append((request.url.path, json.loads(request.content)))
+        if request.url.path.endswith("/chat/completions"):
+            return httpx.Response(200, json={
+                "id": "upstream-chat", "choices": [{"message": {"role": "assistant", "content": "OK"}}],
+                "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8},
+            })
+        result = {
             "id": "fixture-upstream-id", "model": GPT_63_ASTRA, "status": "completed",
-            "output": [{"type": "message", "content": [{"type": "output_text", "text": "OK"}]}],
+            "output": [{"type": "function_call", "name": "check_status", "arguments": "{}"}],
             "usage": {
                 "input_tokens": 300000,
                 "input_tokens_details": {"cached_tokens": 100000, "cache_write_tokens": 50000},
                 "output_tokens": 1000, "output_tokens_details": {"reasoning_tokens": 600}, "total_tokens": 301000,
             },
-        })
+        }
+        final = dict(result)
+        if omit_terminal_usage:
+            final.pop("usage")
+        frames = [
+            {"type": "response.function_call_arguments.delta", "delta": "{}", "usage": result["usage"]},
+            {"type": "response.completed", "response": final},
+        ]
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, text="".join(
+            f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in frames
+        ))
 
     prices = [
         (p.mode, p.resolution, p.billing_unit, p.price_rub, p.provider_cost_usdt)
         for p in gpt_63_astra.price_plan(fx)
     ]
     partner, headers, upstream = await setup(db_session, monkeypatch, handler, model=GPT_63_ASTRA, rates=prices)
-    body = {"model": GPT_63_ASTRA, "input": "fixture", "service_tier": "priority", "max_output_tokens": 1000}
+    body = {
+        "model": GPT_63_ASTRA, "input": "fixture", "service_tier": "priority", "max_output_tokens": 1000,
+        "stream": True, "tools": [{"type": "function", "name": "check_status"}],
+    }
     try:
+        blocked = await client.post("/v1/responses", json={**body, "stream": False}, headers=headers)
+        assert blocked.status_code == 422
+        assert blocked.headers["X-Validation-Error"] == "astra_responses_requires_stream"
+        assert not calls and await db_session.scalar(select(func.count()).select_from(Generation)) == 0
         result = await client.post("/v1/responses", json=body, headers=headers)
         assert result.status_code == 200, result.text
         monkeypatch.setattr(get_settings(), "rub_per_usdt", Decimal("99.50"))
         replay = await client.post("/v1/responses", json=body, headers=headers)
-        assert replay.status_code == 200 and result.json() == replay.json()
-        assert calls == [body]
+        assert result.headers["content-type"].startswith("text/event-stream")
+        assert "response.function_call_arguments.delta" in result.text and "response.completed" in result.text
+        assert "check_status" in result.text and "fixture-upstream-id" not in result.text
+        assert replay.status_code == 200 and result.text == replay.text
+        assert calls == [("/v1/responses", body)]
         generation = await db_session.scalar(select(Generation))
         assert generation.actual_provider_cost_usdt == Decimal("1.77")
         assert generation.actual_charge_rub == Decimal("257.88")
@@ -172,5 +228,23 @@ async def test_gateway_settles_exact_tokens_and_replays_without_second_charge(cl
         assert await db_session.scalar(select(func.count()).select_from(LedgerEntry)) == 1
         await db_session.refresh(partner)
         assert partner.balance_rub == Decimal("999742.12")
+        chat_body = {
+            "model": GPT_63_ASTRA, "messages": [{"role": "user", "content": "fixture"}],
+            "max_completion_tokens": 128,
+        }
+        chat_headers = {**headers, "Idempotency-Key": "astra-chat-fixture"}
+        chat = await client.post("/v1/chat/completions", json=chat_body, headers=chat_headers)
+        assert chat.status_code == 200 and chat.json()["usage"]["total_tokens"] == 8
+        assert calls[-1] == ("/v1/chat/completions", chat_body)
+        assert await db_session.scalar(select(func.count()).select_from(LedgerEntry)) == 2
+
+        omit_terminal_usage = True
+        bad_headers = {**headers, "Idempotency-Key": "astra-missing-usage-fixture"}
+        bad = await client.post("/v1/responses", json=body, headers=bad_headers)
+        assert "stream_interrupted" in bad.text and "response.completed" not in bad.text
+        charged = await db_session.scalar(
+            select(func.count()).select_from(Generation).where(Generation.actual_charge_rub > 0),
+        )
+        assert charged == 2
     finally:
         await upstream.aclose()

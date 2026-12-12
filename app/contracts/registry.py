@@ -120,16 +120,25 @@ def _validate_gpt_63_astra(protocol: str, body: dict[str, Any], required: str) -
     if any(key in body for key in ("conversation", "container")):
         raise ValueError("unscoped_provider_resource")
     if protocol == "chat/completions":
+        if body.get("stream", False) is not False:
+            raise ValueError("astra_chat_nonstream_only")
+        if "max_tokens" in body or "max_output_tokens" in body:
+            raise ValueError("astra_use_max_completion_tokens")
         if any(key in body for key in ("tools", "tool_choice", "functions", "function_call")):
             raise ValueError("tools_require_responses")
         if "n" in body:
             integer(body["n"], "n", 1, 1)
     else:
+        if body.get("stream") is not True:
+            raise ValueError("astra_responses_requires_stream")
+        if "max_tokens" in body or "max_completion_tokens" in body:
+            raise ValueError("astra_use_max_output_tokens")
         tools = body.get("tools", [])
         # Hosted tools can have separate upstream billing; only client-run
         # functions are covered by this model's published token rates.
         if not isinstance(tools, list) or any(
-            not isinstance(tool, dict) or tool.get("type") != "function" for tool in tools
+            not isinstance(tool, dict) or tool.get("type") != "function"
+            or not isinstance(tool.get("name"), str) or not tool["name"] for tool in tools
         ):
             raise ValueError("unsupported_tool_type")
         if "tool_choice" in body:

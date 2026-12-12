@@ -103,7 +103,10 @@ def test_every_catalog_model_has_valid_native_request_and_decimal_procurement(mo
                 else {"model": model, "max_tokens": 128, "messages": [{"role": "user", "content": "hello"}]}
             )
             if model == GPT_63_ASTRA:
+                if protocol == "chat/completions":
+                    body["max_completion_tokens"] = body.pop("max_tokens")
                 if protocol == "responses":
+                    body["stream"] = True
                     body["max_output_tokens"] = body.pop("max_tokens")
                     body["tools"] = [{"type": "function", "name": "lookup", "parameters": {"type": "object"}}]
             else:

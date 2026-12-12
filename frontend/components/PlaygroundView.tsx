@@ -5,7 +5,7 @@ import { ArrowDownToLine, ArrowUpRight, Plus, Trash2 } from "lucide-react";
 import RevealText from "./RevealText";
 
 type Controls = {
-  max_tokens?: number; resolutions?: string[]; default_resolution?: string;
+  max_tokens?: number; chat_token_field?: "max_completion_tokens"; resolutions?: string[]; default_resolution?: string;
   duration?: {min:number;max:number}; n?: {max:number};
   aspect_ratios?: string[]; default_aspect_ratio?: string; reference_aspect_ratios?: string[];
   frame_aspect_ratios?: string[]; frame?: string; quality?: string[]; default_quality?: string;
@@ -69,7 +69,7 @@ function parameters(model:Model,protocol:string):Field[]{
   const c=model.controls, fields:Field[]=[];
   if(model.category==="chat"){
     const max=c.max_tokens??1024;
-    return [{id:protocol==="responses"?"max_output_tokens":protocol==="gemini/generateContent"?"maxOutputTokens":"max_tokens",label:"Максимум токенов ответа",value:String(Math.min(1024,max)),bounds:{min:1,max}}];
+    return [{id:protocol==="responses"?"max_output_tokens":protocol==="gemini/generateContent"?"maxOutputTokens":protocol==="chat/completions"?(c.chat_token_field??"max_tokens"):"max_tokens",label:"Максимум токенов ответа",value:String(Math.min(1024,max)),bounds:{min:1,max}}];
   }
   if(c.resolutions?.length)fields.push({id:"resolution",label:"Разрешение",options:c.resolutions,value:c.default_resolution&&c.resolutions.includes(c.default_resolution)?c.default_resolution:c.resolutions[0]});
   if(c.duration)fields.push({id:"duration",label:"Длительность, сек.",value:String(Math.max(c.duration.min,Math.min(5,c.duration.max))),bounds:c.duration});

@@ -149,7 +149,7 @@ async def docs(
     db: DbSession,
     lang: str = Query(default="ru", pattern="^(ru|en)$"),
     model: str = Query(default="", max_length=80),
-    format: str = Query(default="", pattern="^(|pdf|agent)$"),
+    format: str = Query(default="", pattern="^(|pdf|agent|openapi)$"),
 ):
     return await _public_connection_guide(db, lang, model, format)
 
@@ -159,7 +159,7 @@ async def guide(
     db: DbSession,
     lang: str = Query(default="ru", pattern="^(ru|en)$"),
     model: str = Query(default="", max_length=80),
-    format: str = Query(default="", pattern="^(|pdf|agent)$"),
+    format: str = Query(default="", pattern="^(|pdf|agent|openapi)$"),
 ):
     return await _public_connection_guide(db, lang, model, format)
 
@@ -234,6 +234,12 @@ async def model_detail(slug: str, db: DbSession, request: Request):
         heading = f"{name} API — {capability}"
         description = (f"{name} через API Нейроныч: {capability}, актуальные тарифы в рублях, "
                        "поддерживаемые конфигурации и документация для разработчиков.")
+        if slug == "gpt-6.3-astra":
+            heading = f"{name} API — Responses и Chat Completions"
+            description = (
+                f"{name} через API Нейроныч: потоковый Responses API с клиентскими функциями, "
+                "Chat Completions без стриминга, цены за токены в рублях и примеры запросов."
+            )
     docs = escape(docs_href(), quote=True)
     content = (
         '<nav class="model-breadcrumb" aria-label="Хлебные крошки">'

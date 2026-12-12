@@ -165,6 +165,11 @@ async def catalog(request: Request, db: DbSession):
         if entry.get('allowed_protocols'):
             protocols = [protocol for protocol in entry['allowed_protocols'] if protocol in TEXT_BILLING_PROTOCOLS
                          or protocol in protocols]
+        default_protocol = entry.get('public_endpoint', entry['endpoint']).removeprefix('/v1/')
+        if model.slug == GPT_63_ASTRA:
+            # Both Playground clients expect JSON. Native Responses SSE remains available via the API.
+            protocols = ["chat/completions"]
+            default_protocol = protocols[0]
         controls = playground_controls(model.slug)
         if entry['category'] == 'video':
             available = video_tiers.get(model.id, set())
@@ -176,7 +181,7 @@ async def catalog(request: Request, db: DbSession):
         models.append({
             'id': model.slug, 'name': model.name, 'category': entry['category'],
             'protocols': protocols,
-            'default_protocol': entry.get('public_endpoint', entry['endpoint']).removeprefix('/v1/'),
+            'default_protocol': default_protocol,
             'controls': controls,
         })
     keys = (await db.scalars(select(ApiKey).where(

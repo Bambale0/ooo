@@ -16,6 +16,7 @@ from app.catalog.happywan_pricing import happywan_smoke_allowed
 from app.catalog.models import Model
 from app.contracts.registry import (
     GEMINI_PROTOCOL,
+    GPT_63_ASTRA,
     HAPPYWAN_MODEL,
     MODELS,
     PROTOCOLS,
@@ -572,7 +573,12 @@ async def inference(protocol: str, request: Request, db: DbSession, auth: Partne
             generation_id=generation.id,
             headers={"Retry-After": retry} if retry else None,
         )
-    if "text/event-stream" in response.headers.get("content-type", ""):
+    is_sse = "text/event-stream" in response.headers.get("content-type", "").lower()
+    if generation.model_slug == GPT_63_ASTRA and protocol == "responses" and not is_sse:
+        await response.aclose()
+        await fail(db, generation, attempt, "provider_response_invalid", definitive=False)
+        return public_error("provider_response_invalid", generation_id=generation.id)
+    if is_sse:
         if not body.get("stream"):
             await response.aclose()
             await fail(db, generation, attempt, "unexpected_provider_stream", definitive=False)
@@ -756,6 +762,17 @@ async def stream_result(db, generation, attempt, response, protocol, *, deadline
                     raise ValueError("stream_frame_too_large")
                 for event in decoder.feed(chunk):
                     value = event_data(event)
+                    if (
+                        generation.model_slug == GPT_63_ASTRA and protocol == "responses"
+                        and isinstance(value, dict) and value.get("type") == "response.completed"
+                    ):
+                        terminal = value.get("response")
+                        if (
+                            not isinstance(terminal, dict) or terminal.get("status") != "completed"
+                            or not isinstance(terminal.get("output"), list) or not terminal["output"]
+                            or not isinstance(terminal.get("usage"), dict)
+                        ):
+                            raise ValueError("invalid_astra_terminal_event")
                     usage.accept(value)
                     if value is None or value is SSE_DONE:
                         frame = event + "\n\n"
