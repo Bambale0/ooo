@@ -260,6 +260,21 @@ def table(headers, rows):
     )
 
 
+def nano3_resolutions() -> tuple[str, ...]:
+    from app.contracts.registry import MODELS
+
+    return tuple(MODELS["nano-banana-3"]["image"]["resolutions"])
+
+
+def nano3_8k_examples():
+    if "8k" not in nano3_resolutions():
+        return ()
+    return tuple(
+        (protocol, {**body, "resolution": "8k", "response_format": "url"})
+        for protocol, body in (EXAMPLES["image-nano-3"], EXAMPLES["image-nano-3-edit"])
+    )
+
+
 def render_reference(base_url: str, lang: str, *, video_models: set[str] | None = None) -> str:
     def t(ru, en):
         return ru if lang == "ru" else en
@@ -508,17 +523,30 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
     body += example("image") + example("image-edit")
     body += "<h3>Nano Banana 2 · 4K</h3>" + example("image-nano-2")
     body += "<h3>Nano Banana Pro · 4K</h3>" + example("image-nano-pro")
-    body += "<h3>Nano Banana 3</h3>" + example("image-nano-3") + example("image-nano-3-edit")
+    body += '<h3 id="nano-banana-3">Nano Banana 3</h3>' + example("image-nano-3") + example("image-nano-3-edit")
+    nano3_sizes = "/".join(nano3_resolutions())
     body += p(
-        "Nano Banana 3: 1k/2k/4k, 14 пропорций, до 14 референсов, n=1–4, JPEG. "
+        f"Nano Banana 3: {nano3_sizes}, 14 пропорций, до 14 референсов, n=1–4, JPEG. "
         "Оплата за каждое возвращённое изображение. Без фото используйте images/generations, "
         "с фото — images/edits. JSON images или multipart image[]. До 48 MiB суммарно по контракту. "
         "Доступность проверяйте через GET /v1/models, тарифы — /price.",
-        "Nano Banana 3: 1k/2k/4k, 14 aspect ratios, up to 14 references, n=1–4, JPEG. "
+        f"Nano Banana 3: {nano3_sizes}, 14 aspect ratios, up to 14 references, n=1–4, JPEG. "
         "Each returned image is billed. Without references use images/generations; with references use images/edits. "
         "JSON images or multipart image[]. Up to 48 MiB total under the model contract. "
         "Check GET /v1/models for availability and /price for rates.",
     )
+    if examples := nano3_8k_examples():
+        body += "<h4>" + t("Генерация и редактирование в 8K", "Generate and edit in 8K") + "</h4>"
+        body += p(
+            "Если 8K доступно по вашему тарифу, укажите resolution: 8k. Провайдер обычно оценивает "
+            "обработку в 3–4 минуты; время не гарантируется. Проверяйте размеры полученного файла. "
+            "При таймауте не отправляйте новый запрос автоматически.",
+            "If 8K is available on your plan, set resolution: 8k. The provider estimates roughly "
+            "3–4 minutes; timing is not guaranteed. Inspect the returned file for its pixel dimensions. "
+            "Do not automatically submit a new request after a timeout.",
+        )
+        for protocol, payload in examples:
+            body += code(f"POST /v1/{protocol}") + code(payload)
     body += "<h3>Seedream 5.5</h3>" + example("image-seedream55") + example("image-seedream55-edit")
     body += p(
         "Seedream 5.5: 1k/2k, n=1, PNG, 11 пропорций. До 8 изображений-референсов в одном запросе; "

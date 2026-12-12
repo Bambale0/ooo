@@ -100,3 +100,26 @@ def test_nano_banana_3_agent_manual_includes_generation_and_edit():
         assert '"image_url"' in content
         assert "48" in content
         assert "b64_json" in content and "url" in content
+
+
+def test_nano_banana_3_8k_manual_covers_both_compatible_image_endpoints(monkeypatch):
+    from app.api.model_integration import manual_markdown
+    from app.api.partner_reference import render_reference
+    from app.contracts.registry import MODELS
+
+    image = MODELS["nano-banana-3"]["image"]
+    monkeypatch.setitem(image, "resolutions", list(dict.fromkeys([*image["resolutions"], "8k"])))
+    procurement = MODELS["nano-banana-3"]["procurement"]
+    if not any(tier["label"] == "8K" for tier in procurement["tiers"]):
+        monkeypatch.setitem(procurement, "tiers", [*procurement["tiers"], {"label": "8K", "price": 0.01}])
+
+
+    doc = model_document("nano-banana-3", "Nano Banana 3", "https://api.example.com")
+    assert {
+        endpoint for endpoint, body in doc.examples if body.get("resolution") == "8k"
+    } == {"images/generations", "images/edits"}
+    assert "3–4 минут" in manual_markdown(doc)
+    for lang in ("ru", "en"):
+        reference = render_reference("https://api.example.com", lang)
+        assert reference.count("&quot;resolution&quot;: &quot;8k&quot;") == 2
+        assert 'id="nano-banana-3"' in reference
