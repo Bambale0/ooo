@@ -36,11 +36,17 @@ def command(args: list[str], *, env: dict | None = None, timeout: int = 60) -> s
             categories = (
                 ("registry authentication", ("unauthorized", "denied", "authentication required", "credentials")),
                 ("registry rate limit", ("toomanyrequests", "too many requests", "429")),
-                ("registry network/TLS", ("timeout", "connection reset", "connection refused", "tls", "no such host", "unexpected eof")),
+                (
+                    "registry network/TLS",
+                    ("timeout", "connection reset", "connection refused", "tls", "no such host", "unexpected eof"),
+                ),
                 ("disk capacity", ("no space left",)),
                 ("manifest unavailable", ("manifest unknown", "not found")),
             )
-            category = next((name for name, patterns in categories if any(p in stderr for p in patterns)), "unclassified")
+            category = next(
+                (name for name, patterns in categories if any(p in stderr for p in patterns)),
+                "unclassified",
+            )
             raise DeployError(f"Docker pull failed: {category}; exit {result.returncode}")
         raise DeployError(f"Command failed with exit {result.returncode}; inspect the host privately")
     return result.stdout.strip()
