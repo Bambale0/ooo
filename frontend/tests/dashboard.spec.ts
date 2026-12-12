@@ -279,3 +279,54 @@ test("Image playground automatically selects edit with references and returns to
   await mode.selectOption("images/edits");
   await expect(page.locator("input[type=file]")).toBeVisible();
 });
+
+
+test("overview popup plays inline on a phone, dismisses once and keeps inbox history", async ({page})=>{
+  await page.setViewportSize({width:375,height:667});
+  const message={id:"popup-recipient",title:"Новая модель",publishedAt:"2026-12-01T10:00:00Z",
+    read:false,test:false,parts:[{text:"<script>alert(1)</script>"}],button:null,
+    attachments:[{id:"popup-video",name:"model.mp4",contentType:"video/mp4"}]};
+  let reads=0, videoRequests=0;
+  await page.route("**/cabinet/broadcast-files/popup-video",route=>{
+    videoRequests++;
+    return route.fulfill({status:200,contentType:"video/mp4",body:"fixture"});
+  });
+  await page.route("**/cabinet/broadcast-read/popup-recipient",route=>{
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers().accept).toBe("application/json");
+    expect(new URLSearchParams(route.request().postData()||"").get("csrf")).toBe("session-csrf");
+    reads++;
+    return route.fulfill({json:{ok:true}});
+  });
+  await page.route("**/cabinet/workspace-data*",route=>{
+    const section=new URL(route.request().url()).searchParams.get("section");
+    const shared={docsUrl:"/docs",balanceDisplay:"0 ₽",unreadCount:reads?0:1,section};
+    if(section==="notifications")return route.fulfill({json:{...shared,csrf:"session-csrf",
+      page:1,pageSize:25,total:1,rows:[{...message,read:Boolean(reads)}]}});
+    return route.fulfill({json:{...shared,usage:{days:30,requests:0,completed:0,failed:0,spent:"0 ₽",daily:[],models:[]},
+      availableBalance:"0 ₽",activeKeys:0,recent:[],keys:[],
+      broadcastPopup:reads?null:{...message,csrf:"session-csrf"}}});
+  });
+  await page.goto("/cabinet-ui/?section=overview");
+  const dialog=page.getByRole("dialog",{name:"Новая модель"});
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("<script>alert(1)</script>",{exact:true})).toBeVisible();
+  const video=dialog.locator("video");
+  await expect(video).toHaveAttribute("src","/cabinet/broadcast-files/popup-video");
+  await expect(video).toHaveAttribute("preload","none");
+  await expect(video).toHaveAttribute("playsinline","");
+  const viewport=await dialog.boundingBox();
+  expect(viewport?.width).toBeLessThanOrEqual(375);
+  expect(viewport?.height).toBeLessThanOrEqual(667);
+  expect(videoRequests).toBe(0);
+  expect(reads).toBe(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog).not.toBeVisible();
+  await expect.poll(()=>reads).toBe(1);
+  await page.reload();
+  await expect(dialog).not.toBeVisible();
+  await page.goto("/cabinet-ui/?section=notifications");
+  await expect(page.getByRole("heading",{name:"Новая модель"})).toBeVisible();
+  await expect(page.getByText("Прочитано",{exact:true})).toBeVisible();
+  expect(reads).toBe(1);
+});

@@ -35,7 +35,7 @@ async def draft_for(db, campaign_id: str, actor_id: str, *, lock: bool = False) 
 
 async def publish(
     db, campaign_id: str, actor_id: str, partner_ids: list[str] | None = None,
-    *, scheduled_at: datetime | None = None,
+    *, scheduled_at: datetime | None = None, show_on_dashboard: bool = False,
 ) -> Broadcast:
     campaign = await draft_for(db, campaign_id, actor_id, lock=True)
     if campaign.published_at is not None:
@@ -56,6 +56,7 @@ async def publish(
             telegram_id=telegram_id if valid_chat else None,
             telegram_status="pending" if valid_chat else "skipped",
         ))
+    campaign.show_on_dashboard = show_on_dashboard and campaign.test_of is None
     campaign.published_at = scheduled_at or datetime.now(UTC)
     await db.flush()
     return campaign

@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from html import escape
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from sqlalchemy import func, select, update
 from starlette.background import BackgroundTask
 
@@ -106,7 +106,7 @@ async def unread_count(db, partner_id):
     )).scalar_one()
 
 
-def _message(campaign, files):
+def _message(campaign, files, *, title_id=None):
     media = []
     for item in files:
         url = f"/cabinet/broadcast-files/{_e(item.id)}"
@@ -114,7 +114,7 @@ def _message(campaign, files):
             media.append(f'<a href="{url}"><img src="{url}" loading="lazy" alt="{_e(item.file_name)}"></a>')
         elif item.content_type == "video/mp4":
             media.append(
-                f'<video controls preload="none" aria-label="{_e(item.file_name)}" src="{url}"></video>'
+                f'<video controls playsinline preload="none" aria-label="{_e(item.file_name)}" src="{url}"></video>'
             )
         else:
             media.append(f'<a class="button button-secondary" href="{url}">↓ {_e(item.file_name)}</a>')
@@ -124,8 +124,9 @@ def _message(campaign, files):
             f'<a class="button button-primary" href="{_e(campaign.button_url)}" '
             f'target="_blank" rel="noopener noreferrer">{_e(campaign.button_label)}</a>'
         )
+    title_attr = f' id="{_e(title_id)}"' if title_id else ''
     return (
-        f'<h2>{_e(campaign.title)}</h2><div class="broadcast-copy">{_linkified(campaign.body)}</div>'
+        f'<h2{title_attr}>{_e(campaign.title)}</h2><div class="broadcast-copy">{_linkified(campaign.body)}</div>'
         f'<div class="broadcast-media">{"".join(media)}</div>{button}'
     )
 
@@ -150,24 +151,66 @@ async def _inbox_rows(db, partner, page):
     return rows, grouped, total
 
 
+def _projection(campaign, recipient, files):
+    button = None
+    if campaign.button_url:
+        try:
+            button = {"label": campaign.button_label, "url": validate_link(campaign.button_url)}
+        except ValueError:
+            pass
+    return {
+        "id": recipient.id, "title": campaign.title, "parts": _message_parts(campaign.body),
+        "publishedAt": campaign.published_at.isoformat(), "read": recipient.read_at is not None,
+        "test": bool(campaign.test_of), "button": button,
+        "attachments": [{
+            "id": item.id, "name": item.file_name, "contentType": item.content_type,
+        } for item in files],
+    }
+
+
+async def _dashboard_popup(db, partner_id):
+    row = (await db.execute(
+        select(Broadcast, Recipient)
+        .join(Recipient, Recipient.broadcast_id == Broadcast.id)
+        .where(
+            Recipient.partner_id == partner_id, Recipient.read_at.is_(None),
+            Broadcast.show_on_dashboard.is_(True), Broadcast.test_of.is_(None), _visible(datetime.now(UTC)),
+        )
+        .order_by(Broadcast.published_at.desc(), Broadcast.id)
+        .limit(1)
+    )).first()
+    if row is None:
+        return None
+    campaign, recipient = row
+    files = (await db.execute(
+        select(Attachment).where(Attachment.broadcast_id == campaign.id).order_by(Attachment.position, Attachment.id)
+    )).scalars().all()
+    return campaign, recipient, files
+
+
+async def dashboard_popup_projection(db, partner_id, csrf):
+    popup = await _dashboard_popup(db, partner_id)
+    return {**_projection(*popup), "csrf": csrf} if popup is not None else None
+
+
+async def render_dashboard_popup(db, partner_id, csrf):
+    popup = await _dashboard_popup(db, partner_id)
+    if popup is None:
+        return ""
+    campaign, recipient, files = popup
+    return (
+        '<dialog class="dashboard-broadcast-popup" data-dashboard-broadcast aria-labelledby="broadcast-popup-title">'
+        '<p class="eyebrow">НОВОЕ В НЕЙРОНЫЧЕ</p>'
+        f'{_message(campaign, files, title_id="broadcast-popup-title")}'
+        f'<form method="post" action="/cabinet/broadcast-read/{_e(recipient.id)}">'
+        f'{_hidden(csrf)}<input type="hidden" name="overview" value="true">'
+        '<button class="button button-primary" type="submit" autofocus>Понятно</button></form></dialog>'
+    )
+
+
 async def inbox_projection(db, partner, page):
     rows, grouped, total = await _inbox_rows(db, partner, page)
-    messages = []
-    for campaign, recipient in rows:
-        button = None
-        if campaign.button_url:
-            try:
-                button = {"label": campaign.button_label, "url": validate_link(campaign.button_url)}
-            except ValueError:
-                pass
-        messages.append({
-            "id": recipient.id, "title": campaign.title, "parts": _message_parts(campaign.body),
-            "publishedAt": campaign.published_at.isoformat(), "read": recipient.read_at is not None,
-            "test": bool(campaign.test_of), "button": button,
-            "attachments": [{
-                "id": item.id, "name": item.file_name, "contentType": item.content_type,
-            } for item in grouped[campaign.id]],
-        })
+    messages = [_projection(campaign, recipient, grouped[campaign.id]) for campaign, recipient in rows]
     return {"rows": messages, "total": total, "page": page, "pageSize": 25}
 
 
@@ -195,7 +238,9 @@ async def render_inbox(db, partner, csrf, page):
 
 
 @router.post("/cabinet/broadcast-read/{recipient_id}")
-async def read_notification(recipient_id: str, request: Request, db: DbSession, csrf: str = Form(...)):
+async def read_notification(
+    recipient_id: str, request: Request, db: DbSession, csrf: str = Form(...), overview: bool = Form(False),
+):
     partner, session = await _signed_in(request, db)
     _check_write(request, session, csrf)
     now = datetime.now(UTC)
@@ -207,7 +252,10 @@ async def read_notification(recipient_id: str, request: Request, db: DbSession, 
     )
     if not result.rowcount:
         raise HTTPException(404, "notification_not_found")
-    return RedirectResponse("/cabinet?section=notifications", status_code=303)
+    if request.headers.get("Accept") == "application/json":
+        return JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
+    section = "overview&ui=classic" if overview else "notifications"
+    return RedirectResponse("/cabinet?section=" + section, status_code=303)
 
 
 def _content_form(campaign=None):
@@ -284,7 +332,9 @@ async def admin_detail(campaign_id: str, request: Request, db: DbSession):
         stats = "".join(f'<li>{_e(labels.get(status, status))}: {count}</li>' for status, count, _ in counts)
         content += (
             f'<section class="panel broadcast-card"><h2>Статистика</h2><p>Публикация (UTC): '
-            f'{_e(campaign.published_at)}</p><p>Получателей на сайте: {sum(c for _, c, _ in counts)} · '
+            f'{_e(campaign.published_at)}</p>'
+            f'<p>Показ на главной: {"включён" if campaign.show_on_dashboard else "выключен"}.</p>'
+            f'<p>Получателей на сайте: {sum(c for _, c, _ in counts)} · '
             f'Прочитано: {sum(c for _, _, c in counts)}</p><h3>Telegram</h3><ul>{stats}</ul></section>'
         )
     else:
@@ -324,6 +374,8 @@ async def admin_detail(campaign_id: str, request: Request, db: DbSession):
             '<option value="selected">Выбранные партнёры</option></select></label>'
             f'<label>Выбор партнёров<select name="recipient_ids" multiple size="6">{options}</select></label>'
             '<label>Запланировать (UTC, необязательно)<input type="datetime-local" name="scheduled_at"></label>'
+            '<label><input type="checkbox" name="show_on_dashboard" value="true">'
+            ' Показать всплывающее объявление на главной кабинета</label>'
             '<p>Каналы: сайт и Telegram (если подключён). Только сервисные уведомления. Публикация необратима.</p>'
             '<label><input type="checkbox" name="confirm" value="yes" required> Подтверждаю отправку</label>'
             '<button class="button button-primary">Опубликовать рассылку</button></form></section>'
@@ -434,7 +486,7 @@ async def send_test(campaign_id: str, request: Request, db: DbSession, csrf: str
 async def publish_draft(
     campaign_id: str, request: Request, db: DbSession, csrf: str = Form(...),
     confirm: str = Form(""), audience: str = Form(""), recipient_ids: list[str] | None = Form(None),
-    scheduled_at: str = Form(""),
+    scheduled_at: str = Form(""), show_on_dashboard: bool = Form(False),
 ):
     admin, session = await _admin(request, db)
     _check_write(request, session, csrf)
@@ -456,7 +508,10 @@ async def publish_draft(
                 raise ValueError
         except ValueError as exc:
             raise HTTPException(422, "broadcast_invalid_schedule") from exc
-    await publish(db, campaign_id, admin.id, recipient_ids if audience == "selected" else None, scheduled_at=planned)
+    await publish(
+        db, campaign_id, admin.id, recipient_ids if audience == "selected" else None,
+        scheduled_at=planned, show_on_dashboard=show_on_dashboard,
+    )
     return _redirect(campaign_id)
 
 

@@ -136,7 +136,13 @@ async def test_delivery_retry_and_uncertain_outcome_do_not_replay(db_session):
     assert bot.calls == 2
 
 
-async def test_delivery_uses_native_attachment_and_progress(db_session, monkeypatch, tmp_path):
+@pytest.mark.parametrize(("filename", "content_type", "raw", "method"), [
+    ("test.pdf", "application/pdf", b"%PDF-1.7", "document"),
+    ("test.mp4", "video/mp4", b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00", "video"),
+])
+async def test_delivery_uses_native_attachment_and_progress(
+    db_session, monkeypatch, tmp_path, filename, content_type, raw, method,
+):
     import io
     from contextlib import asynccontextmanager
     from datetime import UTC, datetime, timedelta
@@ -144,7 +150,7 @@ async def test_delivery_uses_native_attachment_and_progress(db_session, monkeypa
     from app.broadcasts.delivery import deliver_one
     from app.broadcasts.models import Attachment, Broadcast, Recipient
     from app.broadcasts.service import publish
-    from app.broadcasts.storage import store
+    from app.broadcasts.storage import inspect_file, store
     from app.infrastructure.config import get_settings
 
     monkeypatch.setattr(get_settings(), "broadcast_storage_dir", str(tmp_path))
@@ -154,10 +160,11 @@ async def test_delivery_uses_native_attachment_and_progress(db_session, monkeypa
     campaign = Broadcast(created_by=partner.id, title="News", body="Hello")
     db_session.add(campaign)
     await db_session.flush()
-    file = Attachment(broadcast_id=campaign.id, file_name="test.pdf", content_type="application/pdf", size_bytes=9)
+    assert inspect_file(io.BytesIO(raw), filename, max_bytes=1024) == (filename, content_type, len(raw))
+    file = Attachment(broadcast_id=campaign.id, file_name=filename, content_type=content_type, size_bytes=len(raw))
     db_session.add(file)
     await db_session.flush()
-    await store(file.id, io.BytesIO(b"%PDF-1.7"), file.content_type)
+    await store(file.id, io.BytesIO(raw), file.content_type)
     await publish(db_session, campaign.id, partner.id)
     row = (await db_session.execute(select(Recipient))).scalar_one()
     await db_session.commit()
@@ -175,6 +182,10 @@ async def test_delivery_uses_native_attachment_and_progress(db_session, monkeypa
         async def send_document(self, chat_id, document):
             self.calls.append(("document", document.filename))
 
+        async def send_video(self, chat_id, video, *, supports_streaming):
+            assert supports_streaming is True
+            self.calls.append(("video", video.filename))
+
     bot = Bot()
     assert await deliver_one(bot, session_factory=factory)
     assert row.next_part == 1 and row.telegram_status == "pending"
@@ -183,7 +194,7 @@ async def test_delivery_uses_native_attachment_and_progress(db_session, monkeypa
     assert await deliver_one(bot, session_factory=factory)
     assert row.next_part == 2 and row.telegram_status == "sent"
     assert not await deliver_one(bot, session_factory=factory)
-    assert bot.calls == [("message", "News\n\nHello"), ("document", "test.pdf")]
+    assert bot.calls == [("message", "News\n\nHello"), (method, filename)]
 
 
 async def test_test_publication_is_immutable_and_only_for_operator(db_session):
@@ -212,3 +223,75 @@ async def test_test_publication_is_immutable_and_only_for_operator(db_session):
     draft.title = "Updated"
     third = await test_publication(db_session, draft.id, admin.id)
     assert third.id != first.id and first.title == "Original"
+
+
+async def test_dashboard_popup_is_opt_in_recipient_scoped_and_dismissible(client, db_session, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from app.broadcasts.models import Attachment, Broadcast, Recipient
+    from app.broadcasts.service import publish, test_publication
+    from app.dashboard.web import _csrf_for_session
+    from app.infrastructure.config import get_settings
+
+    admin = Partner(telegram_id="1", company_name="Admin", project_name="Admin")
+    client_partner = Partner(telegram_id="2", company_name="Client", project_name="Client")
+    stranger = Partner(telegram_id="3", company_name="Other", project_name="Other")
+    db_session.add_all([admin, client_partner, stranger])
+    await db_session.flush()
+    campaign = Broadcast(created_by=admin.id, title="Video news", body="<script>raw</script>")
+    routine = Broadcast(created_by=admin.id, title="Routine update", body="Text")
+    future = Broadcast(created_by=admin.id, title="Scheduled", body="Later")
+    db_session.add_all([campaign, routine, future])
+    await db_session.flush()
+    video = Attachment(broadcast_id=campaign.id, file_name="model.mp4", content_type="video/mp4", size_bytes=123)
+    db_session.add(video)
+    test = await test_publication(db_session, campaign.id, admin.id)
+    assert not test.show_on_dashboard
+    await publish(db_session, campaign.id, admin.id, [client_partner.id], show_on_dashboard=True)
+    await publish(db_session, routine.id, admin.id, [client_partner.id])
+    await publish(
+        db_session, future.id, admin.id, [client_partner.id],
+        scheduled_at=datetime.now(UTC) + timedelta(days=1), show_on_dashboard=True,
+    )
+    popup_id = (await db_session.execute(
+        select(Recipient.id).where(Recipient.broadcast_id == campaign.id),
+    )).scalar_one()
+
+    admin_id, client_id, stranger_id = admin.id, client_partner.id, stranger.id
+    actor, session_id = client_id, "session-fixture"
+
+    async def signed_in(_request, _db):
+        return await _db.get(Partner, actor), session_id
+
+    monkeypatch.setattr("app.dashboard.web._partner_from_cookie", signed_in)
+    origin = get_settings().public_api_base_url.rstrip("/")
+    csrf = _csrf_for_session(session_id, get_settings().telegram_bot_token or "")
+    overview = "/cabinet/workspace-data?section=overview"
+    read = f"/cabinet/broadcast-read/{popup_id}"
+    headers = {"origin": origin, "accept": "application/json"}
+
+    response = await client.get(overview)
+    assert response.status_code == 200 and response.headers["Vary"] == "Cookie"
+    popup = response.json()["broadcastPopup"]
+    assert popup["id"] == popup_id and popup["title"] == "Video news" and popup["csrf"] == csrf
+    assert popup["attachments"] == [{"id": video.id, "name": "model.mp4", "contentType": "video/mp4"}]
+    classic = await client.get("/cabinet?section=overview&ui=classic")
+    assert classic.status_code == 200
+    assert "data-dashboard-broadcast" in classic.text and "playsinline" in classic.text
+    assert "&lt;script&gt;raw&lt;/script&gt;" in classic.text and "<script>raw</script>" not in classic.text
+
+    actor = stranger_id
+    assert (await client.get(overview)).json()["broadcastPopup"] is None
+    assert (await client.post(read, data={"csrf": csrf}, headers=headers)).status_code == 404
+    actor = admin_id
+    assert (await client.get(overview)).json()["broadcastPopup"] is None  # Test copy is never a popup.
+    actor = client_id
+    assert (await client.post(read, data={"csrf": "wrong"}, headers=headers)).status_code == 403
+    assert (await client.get(overview)).json()["broadcastPopup"]["id"] == popup_id
+
+    for _ in range(2):
+        response = await client.post(read, data={"csrf": csrf}, headers=headers)
+        assert response.status_code == 200 and response.json() == {"ok": True}
+    assert (await client.get(overview)).json()["broadcastPopup"] is None
+    inbox = (await client.get("/cabinet/workspace-data?section=notifications")).json()
+    assert {row["title"]: row["read"] for row in inbox["rows"]} == {"Video news": True, "Routine update": False}
