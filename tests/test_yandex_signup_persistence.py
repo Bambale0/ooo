@@ -57,10 +57,11 @@ async def test_concurrent_yandex_signup_preserves_account_and_key_ownership(monk
     engine = create_async_engine(url, pool_size=4, connect_args={"server_settings": {"search_path": schema}})
     factory = async_sessionmaker(engine, expire_on_commit=False)
     settings = get_settings()
-    monkeypatch.setattr(settings, "public_api_base_url", "https://testserver")
+    origin = "https://api.xn--e1aikcel5c5a.online"
+    monkeypatch.setattr(settings, "public_api_base_url", origin)
     monkeypatch.setattr(settings, "yandex_client_id", "test-client")
     monkeypatch.setattr(settings, "yandex_client_secret", SecretStr("test-client-secret"))
-    monkeypatch.setattr(settings, "yandex_callback_url", "https://testserver/cabinet/yandex/callback")
+    monkeypatch.setattr(settings, "yandex_callback_url", f"{origin}/cabinet/yandex/callback")
     monkeypatch.setattr(settings, "terms_url", "https://testserver/terms")
     monkeypatch.setattr(settings, "privacy_policy_url", "https://testserver/privacy")
     monkeypatch.setattr(settings, "argolink_registration_shared_pool_item_id", None)
@@ -104,7 +105,7 @@ async def test_concurrent_yandex_signup_preserves_account_and_key_ownership(monk
         async def signup(index):
             request = Request({
                 "type": "http", "method": "POST", "path": "/cabinet/yandex/register",
-                "headers": [(b"origin", b"https://testserver"),
+                "headers": [(b"origin", origin.encode()),
                             (b"cookie", f"{yandex_signup._COOKIE}={tokens[index]}".encode())],
             })
             async with factory() as db:
@@ -112,11 +113,12 @@ async def test_concurrent_yandex_signup_preserves_account_and_key_ownership(monk
                     request, db, csrf="csrf", company_name="Independent", project_name="Parallel",
                     accepted_terms="yes", accepted_privacy="yes",
                 )
-                return response.status_code
+                return response.status_code, b'id="registration-success" data-counter="114887214"' in response.body
 
         results = await asyncio.wait_for(asyncio.gather(signup(0), signup(1)), timeout=30)
-        assert sorted(results) == ([200, 403] if kind == "same_proof" else [200, 200])
+        assert sorted(status for status, _ in results) == ([200, 403] if kind == "same_proof" else [200, 200])
         owners = 2 if kind == "different_subjects" else 1
+        assert sum(event for _, event in results) == owners
         assert len(set(issued)) == owners
         async with factory() as check:
             for model in (Partner, PartnerApplication, PartnerIdentity):

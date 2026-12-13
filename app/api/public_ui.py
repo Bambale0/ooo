@@ -26,8 +26,15 @@ def _telegram_icon() -> str:
     )
 
 
+def site_analytics_counter(api_origin: str, policy_url: str | None) -> int | None:
+    if urlsplit(api_origin).hostname == "api.xn--e1aikcel5c5a.online" and policy_url:
+        return 114887214
+    return None
+
+
 def _analytics_controls(api_origin: str, policy_url: str | None, ru: bool) -> str:
-    if urlsplit(api_origin).hostname != "api.xn--e1aikcel5c5a.online" or not policy_url:
+    counter = site_analytics_counter(api_origin, policy_url)
+    if not counter or not policy_url:
         return ""
     policy = escape(policy_url, quote=True)
     if ru:
@@ -41,7 +48,7 @@ def _analytics_controls(api_origin: str, policy_url: str | None, ru: bool) -> st
             "Privacy policy", "Allow analytics", "Disable analytics",
         )
     return (
-        f'<details id="site-analytics" data-counter="114887214" hidden><summary>{settings}</summary>'
+        f'<details id="site-analytics" data-counter="{counter}" hidden><summary>{settings}</summary>'
         f'<p>{explanation} <a href="{policy}">{privacy}</a></p>'
         f'<button type="button" class="button" data-analytics-choice="allow">{allow}</button> '
         f'<button type="button" class="button" data-analytics-choice="decline">{decline}</button></details>'
