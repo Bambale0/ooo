@@ -200,7 +200,7 @@ async def register(
         await db.commit()
         session = secrets.token_urlsafe(32)
         await _store_session(session, partner.id)
-        return session_response(session, model=data.get("model", ""))
+        return session_response(session, model=data.get("model", ""), registered=identity is None)
     except RedisError:
         await db.rollback()
         return _failure(503, "cabinet_session_unavailable")
