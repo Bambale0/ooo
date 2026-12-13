@@ -1,7 +1,9 @@
 """Import reviewed procurement contracts without inventing retail prices."""
 
+import json
 from decimal import ROUND_HALF_UP, Decimal
 
+import httpx
 from fastapi import HTTPException
 from sqlalchemy import select
 
@@ -37,13 +39,63 @@ def effective_procurement(entry: dict) -> dict:
     return effective
 
 
-async def check_catalog_drift():
-    response = await get_provider_http_client("argolink").get("/api/catalog/v1/models?page_size=100")
-    response.raise_for_status()
-    import json
+def _catalog_index(data: dict) -> dict:
+    """Only a complete, unambiguous single-page snapshot can drive reconciliation."""
+    if not isinstance(data, dict):
+        raise ValueError("invalid_catalog")
+    revision, items = data.get("revision"), data.get("items")
+    page, size, total = data.get("page"), data.get("page_size"), data.get("total")
+    if (
+        not isinstance(revision, str) or not revision.strip()
+        or not isinstance(items, list)
+        or type(page) is not int or page != 1
+        or type(size) is not int or type(total) is not int
+        or not 0 < total <= size or total != len(items)
+    ):
+        raise ValueError("incomplete_catalog")
+    live = {}
+    for entry in items:
+        if not isinstance(entry, dict):
+            raise ValueError("invalid_model")
+        slug, category, endpoint = entry.get("id"), entry.get("category"), entry.get("endpoint")
+        pricing = entry.get("pricing")
+        if (
+            not isinstance(slug, str) or not slug.strip() or slug in live
+            or not isinstance(category, str) or not category.strip()
+            or not isinstance(endpoint, str) or not endpoint.startswith("/") or endpoint.startswith("//")
+            or not isinstance(pricing, dict)
+            or not isinstance(pricing.get("effective"), dict)
+            or not pricing["effective"]
+            or any(
+                not isinstance(pricing["effective"].get(key), str) or not pricing["effective"][key].strip()
+                for key in ("currency", "billing_mode", "unit")
+            )
+        ):
+            raise ValueError("invalid_model")
+        # Validate model-specific normalization before exposing any snapshot.
+        effective_procurement(entry)
+        live[slug] = entry
+    return live
 
-    data = json.loads(response.text, parse_float=Decimal)
-    live = {m["id"]: m for m in data["items"]}
+
+def _reject_json_constant(value: str):
+    raise ValueError("invalid_numeric_constant")
+
+
+async def fetch_live_catalog() -> tuple[str, dict]:
+    """Fail closed on transport, schema and pagination errors without mutating state."""
+    try:
+        response = await get_provider_http_client("argolink").get("/api/catalog/v1/models?page_size=100")
+        response.raise_for_status()
+        data = json.loads(response.text, parse_float=Decimal, parse_constant=_reject_json_constant)
+        live = _catalog_index(data)
+    except (httpx.HTTPError, ValueError, TypeError, KeyError, ArithmeticError) as exc:
+        raise HTTPException(503, "provider_catalog_unavailable") from exc
+    return data["revision"], live
+
+
+async def check_catalog_drift():
+    revision, live = await fetch_live_catalog()
     changed = []
     for slug, saved in MODELS.items():
         if slug not in live:
@@ -57,7 +109,7 @@ async def check_catalog_drift():
         ):
             changed.append(slug)
     return {
-        "revision": data["revision"],
+        "revision": revision,
         "reviewed_revision": CATALOG["revision"],
         "added": sorted(live.keys() - MODELS.keys()),
         "removed": sorted(MODELS.keys() - live.keys()),
