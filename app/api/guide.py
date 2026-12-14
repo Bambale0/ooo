@@ -16,7 +16,7 @@ from app.api.model_explorer import render_catalog
 from app.api.model_integration import model_document, model_download, render_model_selection
 from app.api.motion_ui import CATEGORY_ART, MOTION_MEDIA
 from app.api.native_video_reference import REVIEWED_VIDEO_MODELS, render_native_video_reference
-from app.api.partner_reference import render_reference, table
+from app.api.partner_reference import nano3_resolutions, render_reference, table
 from app.api.public_ui import page
 from app.api.referral_marketing import referral_marketing_page
 from app.api.seo import canonical_url, model_path, sitemap_xml
@@ -237,8 +237,19 @@ async def model_detail(slug: str, db: DbSession, request: Request):
         if slug == "gpt-6.3-astra":
             heading = f"{name} API — Responses и Chat Completions"
             description = (
-                f"{name} через API Нейроныч: потоковый Responses API с клиентскими функциями, "
+                f"{name} через API Нейроныч: Responses API в JSON и SSE с клиентскими функциями, "
                 "Chat Completions без стриминга, цены за токены в рублях и примеры запросов."
+            )
+        if slug == "nano-banana-3":
+            has_8k = "8k" in nano3_resolutions() and any(
+                price.mode == "default" and price.resolution.upper() == "8K"
+                and price.billing_unit == "generation" for _, price in rows
+            )
+            suffix = " в 8K" if has_8k else ""
+            heading = f"{name} API — генерация и редактирование изображений{suffix}"
+            description = (
+                f"{name} через API Нейроныч: генерация и редактирование изображений{suffix}, "
+                "до 14 референсов, цены в рублях за изображение и примеры запросов."
             )
     docs = escape(docs_href(), quote=True)
     content = (
