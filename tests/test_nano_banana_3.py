@@ -75,8 +75,9 @@ class NanoBanana3Contract(unittest.TestCase):
             image_usage({**body, "resolution": "4k"}, square_8k)
         with self.assertRaises(ImageResultDimensionsMismatch):
             image_usage(body, jpeg(4096, 1024))
-        with self.assertRaisesRegex(ValueError, "image_result_invalid_format"):
-            image_usage(body, jpeg(8193, 512))
+        self.assertEqual(image_usage({**body, "aspect_ratio": "16:9"}, jpeg(10880, 6120)), {"8K": 1})
+        with self.assertRaisesRegex(ValueError, "image_result_too_large"):
+            image_usage(body, jpeg(16385, 512))
 
     def test_price_plan_uses_gross_margin_and_rounds_up(self):
         from app.catalog.nano_banana_3 import eight_k_price, price_plan

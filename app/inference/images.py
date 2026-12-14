@@ -29,12 +29,15 @@ def _nano_banana_3_8k(body: dict) -> bool:
     return body.get("model") == "nano-banana-3" and image_resolution(body) == "8K"
 
 
-def _valid_profile_image_bounds(body: dict, width: int, height: int) -> bool:
+def _valid_profile_image_bounds(body: dict, width: int, height: int, *, image_format: str | None = None) -> bool:
     if min(width, height) < 1:
         return False
     if _nano_banana_3_8k(body):
-        # Higher pixel budget applies to this reviewed result tier only.
-        return max(width, height) <= 8192
+        # ArgoLink's 8K tier can emit a native 10880x6120 JPEG. Keep a
+        # decoded-source pixel budget, not an artificial 8192px output cap.
+        # Other codecs cannot use libjpeg's scaled validation decode.
+        if image_format == "JPEG":
+            return width * height <= 70_000_000 and max(width, height) <= 16_384
     return width * height <= get_settings().media_image_max_pixels
 
 
@@ -60,7 +63,9 @@ def image_usage(body: dict, data: dict, *, reference_count: int | None = None) -
             format_mismatch = None
             try:
                 with Image.open(io.BytesIO(content)) as image:
-                    if not _valid_profile_image_bounds(body, image.width, image.height):
+                    if not _valid_profile_image_bounds(body, image.width, image.height, image_format=image.format):
+                        if _nano_banana_3_8k(body):
+                            raise ValueError("image_result_too_large")
                         raise ValueError("image_result_invalid_format")
                     expected_format = profile.get("output_format")
                     if expected_format and image.format != expected_format:
@@ -96,7 +101,7 @@ def image_usage(body: dict, data: dict, *, reference_count: int | None = None) -
                 with Image.open(io.BytesIO(content)) as decoded:
                     if _nano_banana_3_8k(body) and decoded.format == "JPEG":
                         # Read the complete JPEG but avoid a full 8K RGB buffer.
-                        decoded.draft("RGB", (1920, 1920))
+                        decoded.draft("RGB", (max(1, decoded.width // 4), max(1, decoded.height // 4)))
                     decoded.load()
             except Image.DecompressionBombError as exc:
                 raise ValueError("image_result_too_large") from exc
