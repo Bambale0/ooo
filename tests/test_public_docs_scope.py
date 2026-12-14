@@ -12,7 +12,7 @@ from app.api.public_ui import telegram_bot_url
 from app.api.text_reference import EXAMPLES as TEXT_EXAMPLES
 from app.api.text_reference import PUBLIC_TEXT_MODELS
 from app.catalog.models import Model
-from app.contracts.registry import MODELS, validate_request
+from app.contracts.registry import GPT_63_ASTRA, MODELS, validate_request
 from app.infrastructure.config import get_settings
 
 
@@ -166,7 +166,10 @@ def test_video_table_covers_every_published_video_model():
 
 
 def test_text_metadata_is_explicitly_public_and_covers_supported_ids():
-    assert set(PUBLIC_TEXT_MODELS) == {name for name, item in MODELS.items() if item["category"] == "chat"}
+    expected = {name for name, item in MODELS.items() if item["category"] == "chat"}
+    # The reviewed private Astra contract is staged, not public docs metadata.
+    assert GPT_63_ASTRA in expected and GPT_63_ASTRA not in PUBLIC_TEXT_MODELS
+    assert set(PUBLIC_TEXT_MODELS) == expected - {GPT_63_ASTRA}
     allowed = {
         "context_tokens",
         "max_input_tokens",

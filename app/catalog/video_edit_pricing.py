@@ -10,11 +10,14 @@ from typing import Protocol
 from fastapi import HTTPException
 
 from app.catalog.happywan_pricing import MODEL, happywan_rate
-from app.contracts.registry import MODELS
+from app.catalog.margin_policy import minimum_partner_price
+from app.contracts.registry import GPT_63_ASTRA, MODELS
 from app.infrastructure.config import get_settings
 
 EDIT_MODEL = "seedance-2.5"
 EDIT_MODE = "edit"
+LIVE_FX_MODELS = frozenset({MODEL, GPT_63_ASTRA})
+ASTRA_GROSS_MARGIN = Decimal("0.42")
 # ArgoLink Seedance 2.5: video input changes the supplier rate for *all*
 # billable seconds, including output and reference seconds.
 # This is procurement accounting, not a separate provider request mode.
@@ -75,7 +78,14 @@ def video_pricing_mode(body: dict) -> str:
     return "default"
 
 
+def astra_rate(base: Decimal, cost: Decimal, fx: Decimal) -> Decimal:
+    """Minimum retail for new quotes; accepted requests retain their snapshot."""
+    return minimum_partner_price(base, cost, fx, ASTRA_GROSS_MARGIN)
+
+
 def retail_rate(model: str, price: Price, fx: Decimal) -> Decimal:
+    if model == GPT_63_ASTRA:
+        return astra_rate(price.price_rub, price.provider_cost_usdt, fx)
     # Newly registered accounts use a fixed, published RUB snapshot even for edit.
     if getattr(price, "minimum_gross_margin", Decimal(0)):
         return price.price_rub
@@ -97,4 +107,7 @@ def published_new_partner_rate(price: Price) -> Decimal:
 def standard_partner_rate(model: str, price: Price, fx: Decimal) -> Decimal:
     if model == MODEL:
         return happywan_rate(price.provider_cost_usdt, fx)
-    return published_new_partner_rate(price)
+    nominal = published_new_partner_rate(price)
+    if model == GPT_63_ASTRA:
+        return astra_rate(nominal, price.provider_cost_usdt, fx)
+    return nominal

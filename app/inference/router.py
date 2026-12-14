@@ -16,6 +16,7 @@ from app.catalog.happywan_pricing import happywan_smoke_allowed
 from app.catalog.models import Model
 from app.contracts.registry import (
     GEMINI_PROTOCOL,
+    GPT_63_ASTRA,
     HAPPYWAN_MODEL,
     MODELS,
     PROTOCOLS,
@@ -572,7 +573,13 @@ async def inference(protocol: str, request: Request, db: DbSession, auth: Partne
             generation_id=generation.id,
             headers={"Retry-After": retry} if retry else None,
         )
-    if "text/event-stream" in response.headers.get("content-type", ""):
+    is_sse = "text/event-stream" in response.headers.get("content-type", "").lower()
+    astra_responses = generation.model_slug == GPT_63_ASTRA and protocol == "responses"
+    if astra_responses and body.get("stream") and not is_sse:
+        await response.aclose()
+        await fail(db, generation, attempt, "provider_response_invalid", definitive=False)
+        return public_error("provider_response_invalid", generation_id=generation.id)
+    if is_sse:
         if not body.get("stream"):
             await response.aclose()
             await fail(db, generation, attempt, "unexpected_provider_stream", definitive=False)
@@ -610,7 +617,19 @@ async def inference(protocol: str, request: Request, db: DbSession, auth: Partne
                 return await fail(
                     db, generation, attempt, "content_policy_violation", definitive=False, public_status=422
                 )
-            if protocol in TEXT_BILLING_PROTOCOLS:
+            if astra_responses:
+                output = data.get("output")
+                status = data.get("status")
+                if (
+                    data.get("error") or status not in ("completed", "incomplete")
+                    or not isinstance(output, list) or (status == "completed" and not output)
+                    or not isinstance(data.get("usage"), dict)
+                ):
+                    raise ValueError("provider_response_invalid")
+                units = token_usage(protocol, data["usage"])
+                if isinstance(data.get("id"), str):
+                    attempt.provider_task_id = data["id"][:255]
+            elif protocol in TEXT_BILLING_PROTOCOLS:
                 # A parsed error envelope or missing result is not a successful delivery.
                 result_ready = not data.get("error") and bool(
                     data.get("output") or data.get("choices") or data.get("content") or (
@@ -730,7 +749,8 @@ async def fail(db, generation, attempt, code, *, definitive, public_status=503, 
 
 
 async def stream_result(db, generation, attempt, response, protocol, *, deadline=None):
-    decoder, usage = SSEDecoder(), UsageCollector(protocol)
+    astra_responses = generation.model_slug == GPT_63_ASTRA and protocol == "responses"
+    decoder, usage = SSEDecoder(), UsageCollector(protocol, bill_incomplete_responses=astra_responses)
     output = []
     terminal_pending = False
     size = 0
@@ -756,6 +776,17 @@ async def stream_result(db, generation, attempt, response, protocol, *, deadline
                     raise ValueError("stream_frame_too_large")
                 for event in decoder.feed(chunk):
                     value = event_data(event)
+                    kind = value.get("type") if isinstance(value, dict) else None
+                    if astra_responses and kind in ("response.completed", "response.incomplete"):
+                        terminal = value.get("response")
+                        expected = kind.removeprefix("response.")
+                        if (
+                            not isinstance(terminal, dict) or terminal.get("status") != expected
+                            or not isinstance(terminal.get("output"), list)
+                            or (expected == "completed" and not terminal["output"])
+                            or not isinstance(terminal.get("usage"), dict)
+                        ):
+                            raise ValueError("invalid_astra_terminal_event")
                     usage.accept(value)
                     if value is None or value is SSE_DONE:
                         frame = event + "\n\n"

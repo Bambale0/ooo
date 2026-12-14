@@ -2,6 +2,9 @@
 
 VALIDATION_REASONS = frozenset(
     {
+        "astra_chat_nonstream_only",
+        "astra_use_max_completion_tokens",
+        "astra_use_max_output_tokens",
         "audio_requires_visual_reference",
         "conflicting_media_aliases",
         "conflicting_media_inputs",

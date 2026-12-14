@@ -180,7 +180,7 @@
     const controls = model.controls;
     const protocol = el('protocol').value;
     if (model.category === 'chat') {
-      const name = protocol === 'responses' ? 'max_output_tokens' : protocol === 'gemini/generateContent' ? 'maxOutputTokens' : 'max_tokens';
+      const name = protocol === 'responses' ? 'max_output_tokens' : protocol === 'gemini/generateContent' ? 'maxOutputTokens' : (protocol === 'chat/completions' ? controls.chat_token_field || 'max_tokens' : 'max_tokens');
       field(name, 'Максимум токенов ответа', null, Math.min(1024, controls.max_tokens), {max: controls.max_tokens});
     } else {
       if (controls.resolutions) field('resolution', 'Разрешение', controls.resolutions, controls.default_resolution);

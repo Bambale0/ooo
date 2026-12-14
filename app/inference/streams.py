@@ -74,8 +74,9 @@ def chat_choice_output(choice):
 
 
 class UsageCollector:
-    def __init__(self, protocol):
+    def __init__(self, protocol, *, bill_incomplete_responses=False):
         self.protocol = protocol
+        self.bill_incomplete_responses = bill_incomplete_responses
         self.usage = {}
         self.complete = False
         self.failed = False
@@ -98,7 +99,10 @@ class UsageCollector:
                     # A snapshot on this same frame is applied below, after invalidation.
                     self.usage = {}
         kind = value.get("type")
-        if kind == "error" or value.get("error") or kind in {"response.failed", "response.incomplete"}:
+        if (
+            kind == "error" or value.get("error") or kind == "response.failed"
+            or (kind == "response.incomplete" and not self.bill_incomplete_responses)
+        ):
             self.failed = True
         candidate = value.get("response", value.get("message", value))
         if isinstance(candidate, dict) and "usage" in candidate:

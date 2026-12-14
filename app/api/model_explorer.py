@@ -9,9 +9,14 @@ from decimal import Decimal
 from html import escape
 
 from app.api.seo import model_path
-from app.catalog.happywan_pricing import MODEL as HAPPYWAN_MODEL
 from app.catalog.models import Model, PartnerPrice
-from app.catalog.video_edit_pricing import EDIT_MODE, EDIT_MODEL, published_new_partner_rate, standard_partner_rate
+from app.catalog.video_edit_pricing import (
+    EDIT_MODE,
+    EDIT_MODEL,
+    LIVE_FX_MODELS,
+    published_new_partner_rate,
+    standard_partner_rate,
+)
 from app.contracts.registry import MODELS
 from app.infrastructure.urls import docs_href
 
@@ -42,7 +47,7 @@ _PRICE_UNAVAILABLE = '<span class="muted">Цена временно недост
 def _rate(slug: str, price: PartnerPrice, fx: Decimal | None) -> Decimal | None:
     if fx is not None:
         return standard_partner_rate(slug, price, fx)
-    return None if slug == HAPPYWAN_MODEL else published_new_partner_rate(price)
+    return None if slug in LIVE_FX_MODELS else published_new_partner_rate(price)
 
 
 def _model_directory(rows: list[tuple[Model, PartnerPrice]], fx: Decimal | None) -> str:

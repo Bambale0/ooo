@@ -28,7 +28,14 @@ from app.catalog.schemas import (
     PartnerPriceUpsert,
     PricingRead,
 )
-from app.catalog.video_edit_pricing import EDIT_MODE, EDIT_MODEL, edit_markup, retail_rate, standard_partner_rate
+from app.catalog.video_edit_pricing import (
+    EDIT_MODE,
+    EDIT_MODEL,
+    LIVE_FX_MODELS,
+    edit_markup,
+    retail_rate,
+    standard_partner_rate,
+)
 from app.contracts.registry import MODELS, OPERATOR_BLOCKLIST
 from app.infrastructure.config import get_settings
 
@@ -408,7 +415,7 @@ async def list_pricing(db: DbSession) -> list[PricingRead]:
         if not (model.slug == EDIT_MODEL and price.mode == EDIT_MODE and edit_markup(model.slug) is None)
     ]
     fx = Decimal(1)
-    if any(model.slug == "happywan" for model, _ in rows):
+    if any(model.slug in LIVE_FX_MODELS for model, _ in rows):
         from app.billing.fx import current_fx
 
         fx = (await current_fx(db))["rate"]

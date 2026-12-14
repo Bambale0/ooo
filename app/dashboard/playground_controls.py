@@ -1,6 +1,7 @@
 """Public form controls derived from the native inference contract."""
 
 from app.contracts.registry import (
+    GPT_63_ASTRA,
     KLING_MODELS,
     MODELS,
     TEXT_OUTPUT_LIMITS,
@@ -18,7 +19,10 @@ def playground_controls(model):
     entry = MODELS[model]
     category = entry["category"]
     if category == "chat":
-        return {"max_tokens": TEXT_OUTPUT_LIMITS.get(model, 10_000_000)}
+        controls = {"max_tokens": TEXT_OUTPUT_LIMITS.get(model, 10_000_000)}
+        if model == GPT_63_ASTRA:
+            controls["chat_token_field"] = "max_completion_tokens"
+        return controls
     tiers = [tier["label"] for tier in entry["procurement"].get("tiers", [])]
     if category == "image":
         profile = entry.get("image", {})
