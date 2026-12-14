@@ -14,20 +14,19 @@ BODY = {"model": "happywan", "resolution": "720p", "prompt": "A winter forest", 
 REFS = {"reference_videos": [{"url": "https://example.test/clip.mp4"}]}
 
 
-@pytest.mark.parametrize(("only_tm", "expected"), [(True, "46.83"), (False, "44.67")])
-def test_fractional_video_usage_is_billed_for_verified_partner_policy(only_tm, expected):
+def test_fractional_video_usage_uses_standard_rate():
     seconds = happywan_usage(
         {"output_seconds": 5, "reference_video_seconds": 3, "billed_seconds": 8, "billed_seconds_exact": "7.4"},
         reserved=50, has_video_input=True,
     )
-    rate = happywan_rate(Decimal("0.058"), Decimal("83.25"), only_tm=only_tm)
+    rate = happywan_rate(Decimal("0.058"), Decimal("83.25"))
     charge, cost = charges(
         {"seconds": {"retail": str(rate), "cost": "0.058"}},
         {"seconds": seconds},
-        round_charge_up=not only_tm,
+        round_charge_up=True,
     )
     assert seconds == "7.4"
-    assert charge == Decimal(expected)
+    assert charge == Decimal("44.67")
     assert cost == Decimal("0.4292")
 
 
@@ -65,9 +64,9 @@ def test_native_quote_reserves_input_and_output_but_not_image_or_audio():
         validate_video_request(SimpleNamespace(model_slug="happywan"))
 
 
-@pytest.mark.parametrize(("only_tm", "expected"), [(False, "45.34"), (True, "47.37")])
+@pytest.mark.parametrize("configured_partner", [False, True])
 async def test_native_happywan_settles_exact_usage_once(
-    client, db_session, monkeypatch, only_tm, expected,
+    client, db_session, monkeypatch, configured_partner,
 ):
     import httpx
     from sqlalchemy import select
@@ -92,13 +91,22 @@ async def test_native_happywan_settles_exact_usage_once(
         db_session, monkeypatch, upstream, model="happywan", category="video",
         rates=[("default", "720p", "second", Decimal("6.13"), Decimal("0.058"))],
     )
-    monkeypatch.setattr(get_settings(), "happywan_only_tm_partner_id", partner.id if only_tm else "different-id")
+    monkeypatch.setattr(
+        get_settings(), "happywan_only_tm_partner_id", partner.id if configured_partner else "different-id",
+    )
     monkeypatch.setattr(get_settings(), "rub_per_usdt", Decimal("84.50"))
+    expected = Decimal("45.34")
     monkeypatch.setattr(
         "app.generations.service.get_partner_provider_adapter",
         AsyncMock(return_value=ArgoLinkAdapter(api_key="mock-test-key", client=provider)),
     )
     try:
+        public = await client.get("/api/v1/catalog/pricing")
+        personal = await client.get("/api/v1/catalog/pricing/me", headers=headers)
+        assert public.status_code == personal.status_code == 200
+        for response in (public, personal):
+            rate = next(item for item in response.json() if item["model_slug"] == "happywan")
+            assert Decimal(rate["price_rub"]) == Decimal("6.12625")
         submitted = await client.post("/v1/videos/generations", headers=headers, json={**BODY, **REFS})
         assert submitted.status_code == 202, submitted.text
         generation = await db_session.get(Generation, submitted.json()["request_id"])
@@ -111,11 +119,11 @@ async def test_native_happywan_settles_exact_usage_once(
         await db_session.commit()
         assert generation.status == "completed"
         assert generation.usage_snapshot == {"seconds": "7.4"}
-        assert generation.actual_charge_rub == Decimal(expected)
+        assert generation.actual_charge_rub == expected
         await poll_generation_provider(db_session, generation)
         ledger = (await db_session.scalars(select(LedgerEntry).where(LedgerEntry.generation_id == generation.id))).all()
         assert [(entry.operation_type, entry.amount_rub) for entry in ledger] == [
-            ("generation_usage_charge", -Decimal(expected)),
+            ("generation_usage_charge", -expected),
         ]
     finally:
         await provider.aclose()

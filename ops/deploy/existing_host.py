@@ -30,6 +30,24 @@ def command(args: list[str], *, env: dict | None = None, timeout: int = 60) -> s
     except (OSError, subprocess.TimeoutExpired):
         raise DeployError("Command unavailable or timed out; inspect the host privately") from None
     if result.returncode:
+        # Never log raw Docker output: credentials or private URLs may appear there.
+        if args[:2] == ["docker", "pull"]:
+            stderr = result.stderr.lower()
+            categories = (
+                ("registry authentication", ("unauthorized", "denied", "authentication required", "credentials")),
+                ("registry rate limit", ("toomanyrequests", "too many requests", "429")),
+                (
+                    "registry network/TLS",
+                    ("timeout", "connection reset", "connection refused", "tls", "no such host", "unexpected eof"),
+                ),
+                ("disk capacity", ("no space left",)),
+                ("manifest unavailable", ("manifest unknown", "not found")),
+            )
+            category = next(
+                (name for name, patterns in categories if any(p in stderr for p in patterns)),
+                "unclassified",
+            )
+            raise DeployError(f"Docker pull failed: {category}; exit {result.returncode}")
         raise DeployError(f"Command failed with exit {result.returncode}; inspect the host privately")
     return result.stdout.strip()
 
@@ -94,10 +112,11 @@ def set_current(root: Path, target: str | None) -> None:
 
 
 class HostRelease:
-    def __init__(self, root: Path, revision: str, image: str, *, attempts: int = 12):
+    def __init__(self, root: Path, revision: str, image: str, digest: str, *, attempts: int = 12):
         self.root = root.resolve()
         self.revision = revision
         self.image = image
+        self.digest = digest
         self.attempts = attempts
         self.env = dict(os.environ)
         self.compose_args = [
@@ -138,9 +157,64 @@ class HostRelease:
                     raise
                 time.sleep(5)
 
+    def verified_image(self, reference: str) -> str | None:
+        # Keep all identity fields in one daemon snapshot: separate CLI calls
+        # can fail after the image has already been stored successfully.
+        fields = (
+            '{{json .Id}}{{println}}'
+            '{{json (index .Config.Labels "org.opencontainers.image.revision")}}{{println}}'
+            '{{json .RepoDigests}}'
+        )
+        try:
+            metadata = command(["docker", "image", "inspect", "--format", fields, reference])
+        except DeployError:
+            return None
+        try:
+            image_id, label, digests = map(json.loads, metadata.splitlines())
+        except ValueError:
+            raise DeployError("Invalid local image identity metadata") from None
+        if not isinstance(image_id, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", image_id):
+            raise DeployError("Invalid pulled image identity")
+        if label != self.revision:
+            raise DeployError("Pulled image revision label does not match verified CI revision")
+        if not isinstance(digests, list) or reference not in digests:
+            raise DeployError("Local image digest does not match verified CI digest")
+        return image_id
+
+    def prepare_image(self) -> str:
+        reference = self.image.rsplit(":", 1)[0] + "@" + self.digest
+        image_id = self.verified_image(reference)
+        if image_id is not None:
+            print("DEPLOY_IMAGE_CACHE_VERIFIED", flush=True)
+            return image_id
+        for attempt in range(1, 4):
+            try:
+                command(["docker", "pull", reference], timeout=600)
+            except DeployError as error:
+                print(f"DEPLOY_PULL_FAILED attempt={attempt}: {error}", flush=True)
+                # Docker can finish storing the image before its client exits unsuccessfully.
+                image_id = self.verified_image(reference)
+                if image_id is not None:
+                    print("DEPLOY_IMAGE_CACHE_VERIFIED", flush=True)
+                    return image_id
+                if attempt == 3:
+                    raise
+                time.sleep(5 * attempt)
+                continue
+            image_id = self.verified_image(reference)
+            if image_id is not None:
+                print("DEPLOY_IMAGE_DIGEST_VERIFIED", flush=True)
+                return image_id
+            print(f"DEPLOY_IMAGE_INSPECT_UNAVAILABLE attempt={attempt}", flush=True)
+            if attempt < 3:
+                time.sleep(5 * attempt)
+        raise DeployError("Image preparation failed")
+
     def execute(self) -> None:
         if not re.fullmatch(r"[0-9a-f]{40}", self.revision) or not self.image.endswith(":" + self.revision):
             raise DeployError("A full commit SHA and its image tag are required")
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", self.digest):
+            raise DeployError("A verified CI image digest is required")
         if not 1 <= self.attempts <= 60:
             raise DeployError("Readiness attempts must be between 1 and 60")
         for name in (".env", "REVISION", "docker-compose.prod.yml", "compose.host.yml"):
@@ -175,20 +249,15 @@ class HostRelease:
             return
 
         print("DEPLOY_PREPARE " + self.revision, flush=True)
-        command(["docker", "pull", self.image], timeout=600)
-        image_id = command(["docker", "image", "inspect", "--format", "{{.Id}}", self.image])
-        if not re.fullmatch(r"sha256:[0-9a-f]{64}", image_id):
-            raise DeployError("Invalid pulled image identity")
-        label = command([
-            "docker", "image", "inspect", "--format",
-            '{{index .Config.Labels "org.opencontainers.image.revision"}}', self.image,
-        ])
-        if label != self.revision:
-            raise DeployError("Pulled image revision label does not match verified CI revision")
+        image_id = self.prepare_image()
         self.env.update(NEIRONYCH_IMAGE=image_id, APP_REVISION=self.revision)
         # Host backups/PITR differ from standalone deployment. Never invent a
         # migration/backup procedure: stop before replacing containers if needed.
-        self.compose("run", "--rm", "--no-deps", "app", "alembic", "current", "--check-heads", timeout=120)
+        print("DEPLOY_SCHEMA_PREFLIGHT", flush=True)
+        try:
+            self.compose("run", "--rm", "--no-deps", "app", "alembic", "current", "--check-heads", timeout=120)
+        except DeployError as error:
+            raise DeployError("DEPLOY_SCHEMA_PREFLIGHT_FAILED: " + str(error)) from None
         parent = self.root / "release-backups"
         parent.mkdir(mode=0o700, exist_ok=True)
         backup = Path(tempfile.mkdtemp(prefix=self.revision[:12] + "-", dir=parent))
@@ -230,11 +299,12 @@ def main() -> None:
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--image", required=True)
+    parser.add_argument("--digest", required=True)
     args = parser.parse_args()
     try:
         with (args.root / ".deploy.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            HostRelease(args.root, args.revision, args.image).execute()
+            HostRelease(args.root, args.revision, args.image, args.digest).execute()
     except (DeployError, OSError) as error:
         # File errors can include sensitive local paths; report only the safe domain error.
         message = str(error) if isinstance(error, DeployError) else "Host access/lock failure"

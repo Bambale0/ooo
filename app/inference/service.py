@@ -246,7 +246,7 @@ async def reserve(
         # JSON snapshots must retain exact, serialization-safe multiplier values.
         long_context = {key: int(value) if key == "threshold" else str(value) for key, value in long_context.items()}
     if model.slug == HAPPYWAN_MODEL:
-        round_charge_up = partner.id != get_settings().happywan_only_tm_partner_id and trial_telegram_id is None
+        round_charge_up = trial_telegram_id is None
     else:
         round_charge_up = bool(partner.minimum_gross_margin) and trial_telegram_id is None
     charge, cost = charges(

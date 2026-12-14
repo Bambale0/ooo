@@ -315,22 +315,28 @@ async def callback(request: Request, db: DbSession):
     return session_response(token, model=flow.get("model", ""))
 
 
-def session_response(token: str, *, model: str = "") -> HTMLResponse:
+def session_response(token: str, *, model: str = "", registered: bool = False) -> HTMLResponse:
+    from app.api.public_ui import site_analytics_counter
     from app.dashboard.playground_ui import playground_return
     from app.dashboard.web import _HEADERS, _LOGIN_COOKIE, _SESSION_COOKIE, _SESSION_TTL
 
     target = escape(playground_return(model), quote=True)
+    settings = get_settings()
+    counter = site_analytics_counter(settings.public_api_base_url, settings.privacy_policy_url) if registered else None
+    title = "Регистрация завершена" if registered else "Вход выполнен"
+    analytics_script = '<script src="/ui/metrika.js?v=2" defer></script>' if counter else ""
+    event_link = f' id="registration-success" data-counter="{counter}"' if counter else ""
     # A same-origin document starts a fresh navigation so Strict session cookies work
     # even in browsers that retain a cross-site redirect chain after OAuth.
     response = HTMLResponse(
         '<!doctype html><html lang="ru"><head><meta charset="utf-8">'
-        f'<meta http-equiv="refresh" content="0;url={target}">'
+        f'<meta http-equiv="refresh" content="{3 if counter else 0};url={target}">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<link rel="stylesheet" href="/ui/cabinet.css?v=4">'
         '<link rel="stylesheet" href="/ui/cult.css?v=1">'
-        '<title>Вход выполнен</title></head><body class="cult-auth">'
-        '<main class="workspace"><section class="login-card"><h1>Вход выполнен</h1>'
-        f'<a class="primary" href="{target}">Открыть личный кабинет</a></section></main></body></html>',
+        f'{analytics_script}<title>{title}</title></head><body class="cult-auth">'
+        f'<main class="workspace"><section class="login-card"><h1>{title}</h1>'
+        f'<a class="primary"{event_link} href="{target}">Открыть личный кабинет</a></section></main></body></html>',
         headers=_HEADERS,
     )
     response.set_cookie(

@@ -85,7 +85,7 @@ async def effective_partner_prices(
         return [
             EffectivePartnerPrice(
                 id=p.id, model_id=p.model_id, mode=p.mode, resolution=p.resolution,
-                price_rub=happywan_rate(p.provider_cost_usdt, fx, only_tm=partner.id == configured_partner),
+                price_rub=happywan_rate(p.provider_cost_usdt, fx),
                 provider_cost_usdt=p.provider_cost_usdt, billing_unit=p.billing_unit,
             )
             for p in prices
