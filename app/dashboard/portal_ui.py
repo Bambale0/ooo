@@ -467,10 +467,10 @@ async def catalog_tariffs(
     }
     for model, rate, snapshot in tariff_rows:
         if model.slug == HAPPYWAN_MODEL:
-            preferred_partner = get_settings().happywan_only_tm_partner_id
+            happywan_configured = bool(get_settings().happywan_only_tm_partner_id)
             price = (
-                _rub(happywan_rate(rate.provider_cost_usdt, fx, only_tm=partner_id == preferred_partner))
-                if preferred_partner and fx > 0 else "По запросу"
+                _rub(happywan_rate(rate.provider_cost_usdt, fx))
+                if happywan_configured and fx > 0 else "По запросу"
             )
         elif minimum_margin:
             price = _rub(snapshot.price_rub) if snapshot is not None else "По запросу"

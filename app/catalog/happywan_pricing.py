@@ -3,7 +3,6 @@
 from decimal import Decimal, InvalidOperation
 
 MODEL = "happywan"
-MARKUP = Decimal("1.50")
 COST_SHARE = Decimal("0.80")
 
 
@@ -19,11 +18,10 @@ def happywan_smoke_allowed(partner, settings) -> bool:
     )
 
 
-def happywan_rate(cost: Decimal, fx: Decimal, *, only_tm: bool = False) -> Decimal:
+def happywan_rate(cost: Decimal, fx: Decimal) -> Decimal:
     if not cost.is_finite() or not fx.is_finite() or cost <= 0 or fx <= 0:
         raise ValueError("invalid_happywan_procurement")
-    cost_rub = cost * fx
-    return cost_rub + MARKUP if only_tm else cost_rub / COST_SHARE
+    return cost * fx / COST_SHARE
 
 
 def _seconds(value: object) -> Decimal:
