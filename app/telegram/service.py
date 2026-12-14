@@ -19,7 +19,7 @@ async def lock_dialog(db, telegram_id: str) -> BotDialog:
         await db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": "bot:" + telegram_id})
     dialog = await db.get(BotDialog, telegram_id, with_for_update=True)
     if dialog is None:
-        dialog = BotDialog(telegram_id=telegram_id, state="menu", data={})
+        dialog = BotDialog(telegram_id=telegram_id, state="menu", data={}, first_seen_at=datetime.now(UTC))
         db.add(dialog)
         await db.flush()
     return dialog
