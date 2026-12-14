@@ -25,6 +25,19 @@ class ImageResultFormatMismatch(ValueError):
         self.expected = expected
 
 
+def _nano_banana_3_8k(body: dict) -> bool:
+    return body.get("model") == "nano-banana-3" and image_resolution(body) == "8K"
+
+
+def _valid_profile_image_bounds(body: dict, width: int, height: int) -> bool:
+    if min(width, height) < 1:
+        return False
+    if _nano_banana_3_8k(body):
+        # Higher pixel budget applies to this reviewed result tier only.
+        return max(width, height) <= 8192
+    return width * height <= get_settings().media_image_max_pixels
+
+
 def image_usage(body: dict, data: dict, *, reference_count: int | None = None) -> dict[str, int]:
     images = data.get("data")
     if not isinstance(images, list) or not images or len(images) > body.get("n", 1):
@@ -47,7 +60,7 @@ def image_usage(body: dict, data: dict, *, reference_count: int | None = None) -
             format_mismatch = None
             try:
                 with Image.open(io.BytesIO(content)) as image:
-                    if image.width * image.height > get_settings().media_image_max_pixels:
+                    if not _valid_profile_image_bounds(body, image.width, image.height):
                         raise ValueError("image_result_invalid_format")
                     expected_format = profile.get("output_format")
                     if expected_format and image.format != expected_format:
@@ -75,10 +88,15 @@ def image_usage(body: dict, data: dict, *, reference_count: int | None = None) -
                         expected = tuple(int(side) for side in dimensions.split("x"))
                         if image.size != expected:
                             dimension_mismatch = ImageResultDimensionsMismatch(image.size, expected)
+                    if _nano_banana_3_8k(body) and max(image.size) < 7680:
+                        dimension_mismatch = ImageResultDimensionsMismatch(image.size, (7680, 7680))
                     image.verify()
                 # verify() checks structure, not pixels. Reopen only after the
                 # configured byte/pixel limits and exact dimensions are checked.
                 with Image.open(io.BytesIO(content)) as decoded:
+                    if _nano_banana_3_8k(body) and decoded.format == "JPEG":
+                        # Read the complete JPEG but avoid a full 8K RGB buffer.
+                        decoded.draft("RGB", (1920, 1920))
                     decoded.load()
             except Image.DecompressionBombError as exc:
                 raise ValueError("image_result_too_large") from exc
@@ -119,7 +137,7 @@ def recoverable_profile_image_dimensions(body: dict, mismatch: ImageResultDimens
     if not profile or profile.get("frame") not in {"aspect_ratio", "size"}:
         return False
     width, height = mismatch.actual
-    return width > 0 and height > 0 and width * height <= get_settings().media_image_max_pixels
+    return _valid_profile_image_bounds(body, width, height)
 
 
 def recoverable_profile_image_format(body: dict, mismatch: ImageResultFormatMismatch) -> bool:

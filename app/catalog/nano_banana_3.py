@@ -1,4 +1,4 @@
-"""Scoped draft registration and pricing for Nano Banana 3."""
+"""Scoped draft registration and the approved 8K tariff for Nano Banana 3."""
 
 import argparse
 import asyncio
@@ -21,6 +21,20 @@ from app.providers.router import upsert_provider_capability
 from app.providers.schemas import ProviderCapabilityUpsert
 
 MODEL = "nano-banana-3"
+EIGHT_K = "8K"
+EIGHT_K_RETAIL = Decimal("4.00")
+
+
+def eight_k_price(fx, margin):
+    mode, tier, unit, cost = next(
+        row for row in variants(MODELS[MODEL]) if row[1] == EIGHT_K
+    )
+    if minimum_partner_price(EIGHT_K_RETAIL, cost, fx, margin) != EIGHT_K_RETAIL:
+        raise ValueError("reviewed_8k_price_below_margin")
+    return PartnerPriceUpsert(
+        model_slug=MODEL, mode=mode, resolution=tier, billing_unit=unit,
+        provider_cost_usdt=cost, price_rub=EIGHT_K_RETAIL,
+    )
 
 
 def price_plan(fx, margin):
@@ -29,8 +43,8 @@ def price_plan(fx, margin):
             model_slug=MODEL, mode=mode, resolution=tier, billing_unit=unit,
             provider_cost_usdt=cost, price_rub=minimum_partner_price(Decimal(0), cost, fx, margin),
         )
-        for mode, tier, unit, cost in variants(MODELS[MODEL])
-    ]
+        for mode, tier, unit, cost in variants(MODELS[MODEL]) if tier != EIGHT_K
+    ] + [eight_k_price(fx, margin)]
 
 
 def check_live_contract(live):
@@ -119,7 +133,69 @@ async def run(*, apply=False):
         await engine.dispose()
 
 
+async def register_production_8k(db, payload):
+    """Prepare just the approved 8K tier; leave every pre-existing rate alone."""
+    model = await db.scalar(select(Model).where(Model.slug == MODEL).with_for_update())
+    if model is None or model.modality != "image" or model.status != "production":
+        raise ValueError("existing_production_nano_banana_3_required")
+    price = await db.scalar(select(PartnerPrice).where(
+        PartnerPrice.model_id == model.id,
+        PartnerPrice.mode == payload.mode,
+        PartnerPrice.resolution == EIGHT_K,
+    ).with_for_update())
+    if price is not None and (
+        price.price_rub, price.new_partner_price_rub, price.provider_cost_usdt, price.billing_unit,
+    ) != (payload.price_rub, payload.price_rub, payload.provider_cost_usdt, payload.billing_unit):
+        raise ValueError("existing_8k_rate_requires_review")
+    cap = await db.scalar(select(ProviderModelCapability).where(
+        ProviderModelCapability.model_id == model.id,
+        ProviderModelCapability.provider == "argolink",
+        ProviderModelCapability.mode == payload.mode,
+        ProviderModelCapability.resolution == EIGHT_K,
+    ).with_for_update())
+    if cap is not None and (
+        not cap.is_active
+        or cap.billing_unit not in (None, payload.billing_unit)
+        or cap.provider_cost_ceiling_usdt not in (None, payload.provider_cost_usdt)
+    ):
+        raise ValueError("existing_8k_capability_requires_review")
+    if price is None:
+        await upsert_price(payload, db)
+        created = await db.scalar(select(PartnerPrice).where(
+            PartnerPrice.model_id == model.id,
+            PartnerPrice.mode == payload.mode,
+            PartnerPrice.resolution == EIGHT_K,
+        ))
+        if created is None or created.new_partner_price_rub != EIGHT_K_RETAIL:
+            raise ValueError("published_8k_rate_requires_review")
+    if cap is None:
+        await upsert_provider_capability(ProviderCapabilityUpsert(
+            provider="argolink", model_slug=MODEL, mode=payload.mode, resolution=EIGHT_K,
+            is_active=True, billing_unit=payload.billing_unit,
+            provider_cost_ceiling_usdt=payload.provider_cost_usdt,
+        ), db)
+
+
+async def run_production_8k(*, apply=False):
+    from app.infrastructure.database import SessionLocal, engine
+
+    try:
+        async with SessionLocal() as db:
+            fx = (await current_fx(db))["rate"]
+            payload = eight_k_price(fx, get_settings().new_partner_min_gross_margin)
+            await register_production_8k(db, payload)
+            if apply:
+                await db.commit()
+            else:
+                await db.rollback()
+        print(json.dumps({"applied": apply, "price": payload.model_dump(mode="json")}))
+    finally:
+        await engine.dispose()
+
+
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Register reviewed Nano Banana 3 draft; never enables it.")
+    parser = argparse.ArgumentParser(description="Register a draft model or the approved production 8K tier.")
     parser.add_argument("--apply", action="store_true")
-    asyncio.run(run(apply=parser.parse_args().apply))
+    parser.add_argument("--production-8k", action="store_true", help="Prepare the 8K tier on a live model only.")
+    args = parser.parse_args()
+    asyncio.run((run_production_8k if args.production_8k else run)(apply=args.apply))

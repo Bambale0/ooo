@@ -13,7 +13,7 @@ from sqlalchemy import and_, or_, select
 from app.api.native_video_reference import EXAMPLES as NATIVE_VIDEO_EXAMPLES
 from app.api.native_video_reference import LIMITS as NATIVE_VIDEO_LIMITS
 from app.api.partner_reference import EXAMPLES as MEDIA_EXAMPLES
-from app.api.partner_reference import VIDEO_LIMITS
+from app.api.partner_reference import VIDEO_LIMITS, nano3_8k_examples
 from app.api.text_reference import EXAMPLES as TEXT_EXAMPLES
 from app.api.text_reference import PUBLIC_TEXT_MODELS
 from app.catalog.models import Model, PartnerModelGrant
@@ -117,6 +117,12 @@ def _details(slug, entry):
             else:
                 lines.append("Параметр resolution; response_format: b64_json или url.")
             lines.append("Для редактирования используйте /v1/images/edits и сверяйте ограничения режима.")
+        if slug == "nano-banana-3" and nano3_8k_examples():
+            lines.append(
+                "8K: укажите resolution: 8k в генерации или редактировании, если режим есть в тарифах. "
+                "Оценка провайдера: около 3–4 минут, не гарантия. "
+                "Оплата за каждое возвращённое изображение; проверьте размеры файла после получения."
+            )
         for size in profile.get("output_sizes", profile.get("sizes", [])):
             lines.append(f"{size['aspect_ratio']}: {_display(size['pixels'])}")
         return tuple(lines)
@@ -167,6 +173,8 @@ def _examples(slug, entry):
                 minimal["aspect_ratio"] = profile["default_aspect_ratio"]
         candidates = [(endpoint, minimal)]
         candidates += [(protocol, body) for protocol, body in MEDIA_EXAMPLES.values() if body.get("model") == slug]
+        if slug == "nano-banana-3":
+            candidates += nano3_8k_examples()
         candidates += [(endpoint, body) for body in NATIVE_VIDEO_EXAMPLES.get(slug, [])]
     valid = []
     for protocol, body in candidates:

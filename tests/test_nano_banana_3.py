@@ -6,7 +6,7 @@ from decimal import Decimal
 from PIL import Image
 
 from app.contracts.registry import MODELS, image_reference_limit, validate_request
-from app.inference.images import image_usage
+from app.inference.images import ImageResultDimensionsMismatch, image_usage
 
 MODEL = "nano-banana-3"
 RATIOS = ("1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "5:4", "4:5", "21:9", "1:4", "4:1", "1:8", "8:1")
@@ -17,12 +17,12 @@ class NanoBanana3Contract(unittest.TestCase):
         self.assertIn(MODEL, MODELS)
         self.assertEqual(
             {t["label"]: t["price"] for t in MODELS[MODEL]["procurement"]["tiers"]},
-            {"1K": Decimal(".02"), "2K": Decimal(".02"), "4K": Decimal(".025")},
+            {"1K": Decimal(".02"), "2K": Decimal(".02"), "4K": Decimal(".025"), "8K": Decimal(".03")},
         )
         self.assertEqual(image_reference_limit(MODEL, multipart=True), 14)
 
     def test_documented_controls(self):
-        for resolution in ("1k", "2k", "4k"):
+        for resolution in ("1k", "2k", "4k", "8k"):
             for ratio in RATIOS:
                 for fmt in ("b64_json", "url"):
                     body = {
@@ -37,7 +37,7 @@ class NanoBanana3Contract(unittest.TestCase):
 
     def test_invalid_controls(self):
         body = {"model": MODEL, "prompt": "Cup"}
-        for controls in ({"size": "4096x4096"}, {"resolution": "8k"}, {"aspect_ratio": "2:1"},
+        for controls in ({"size": "4096x4096"}, {"resolution": "16k"}, {"aspect_ratio": "2:1"},
                          {"n": 5}, {"n": True}, {"response_format": "png"}, {"quality": "high"}):
             with self.subTest(controls=controls), self.assertRaises(ValueError):
                 validate_request("images/generations", {**body, **controls})
@@ -61,16 +61,36 @@ class NanoBanana3Contract(unittest.TestCase):
                 "model": "nano-banana-2.1", "prompt": "Cup", "response_format": "url",
             })
 
+    def test_8k_requires_a_valid_8k_raster_without_expanding_lower_tier_limits(self):
+        body = {"model": MODEL, "prompt": "Cup", "resolution": "8k"}
+
+        def jpeg(width, height):
+            buf = io.BytesIO()
+            Image.new("L", (width, height), 32).save(buf, format="JPEG")
+            return {"data": [{"b64_json": base64.b64encode(buf.getvalue()).decode()}]}
+
+        square_8k = jpeg(8192, 8192)
+        self.assertEqual(image_usage(body, square_8k), {"8K": 1})
+        with self.assertRaisesRegex(ValueError, "image_result_invalid_format"):
+            image_usage({**body, "resolution": "4k"}, square_8k)
+        with self.assertRaises(ImageResultDimensionsMismatch):
+            image_usage(body, jpeg(4096, 1024))
+        with self.assertRaisesRegex(ValueError, "image_result_invalid_format"):
+            image_usage(body, jpeg(8193, 512))
 
     def test_price_plan_uses_gross_margin_and_rounds_up(self):
-        from app.catalog.nano_banana_3 import price_plan
+        from app.catalog.nano_banana_3 import eight_k_price, price_plan
 
         rows = price_plan(Decimal("85"), Decimal("0.30"))
-        self.assertEqual([p.price_rub for p in rows], [Decimal("2.43"), Decimal("2.43"), Decimal("3.04")])
+        self.assertEqual(
+            [p.price_rub for p in rows], [Decimal("2.43"), Decimal("2.43"), Decimal("3.04"), Decimal("4.00")],
+        )
         for row in rows:
             self.assertGreaterEqual(
                 (row.price_rub - row.provider_cost_usdt * Decimal("85")) / row.price_rub, Decimal(".30"),
             )
+        with self.assertRaisesRegex(ValueError, "reviewed_8k_price_below_margin"):
+            eight_k_price(Decimal("94"), Decimal(".30"))
 
     def test_model_docs_cover_both_endpoints(self):
         from app.api.model_integration import model_document
