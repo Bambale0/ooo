@@ -1,5 +1,6 @@
 import base64
 import io
+from contextlib import asynccontextmanager
 from decimal import Decimal
 
 import httpx
@@ -9,6 +10,7 @@ from sqlalchemy import select
 from test_native_inference import setup
 
 from app.generations.models import Generation
+from app.inference.images import ImageResultDimensionsMismatch, _valid_profile_image_bounds, image_usage
 
 
 @pytest.mark.parametrize(
@@ -16,13 +18,28 @@ from app.generations.models import Generation
     [("1k", "generations"), ("2k", "generations"), ("4k", "generations"), ("8k", "generations"), ("8k", "edits")],
 )
 @pytest.mark.parametrize("requested,returned", [(1, 1), (4, 2)])
+@pytest.mark.parametrize("representation", ["url", "b64_json"])
 async def test_new_model_settlement_and_replay(
-    client, db_session, monkeypatch, resolution, protocol, requested, returned,
+    client, db_session, monkeypatch, resolution, protocol, requested, returned, representation,
 ):
     calls = []
     buf = io.BytesIO()
-    Image.new("RGB", (8192 if resolution == "8k" else 1024, 1024), "blue").save(buf, format="JPEG")
-    result = {"b64_json": base64.b64encode(buf.getvalue()).decode()}
+    dimensions = (10880, 6120) if resolution == "8k" else (1024, 1024)
+    Image.new("L", dimensions, 96).save(buf, format="JPEG")
+    content = buf.getvalue()
+    result_url = "https://example.org/generated.jpg"
+    result = {"b64_json": base64.b64encode(content).decode()} if representation == "b64_json" else {"url": result_url}
+
+    def download(request):
+        assert str(request.url) == result_url
+        return httpx.Response(200, content=content, headers={"Content-Type": "image/jpeg"})
+
+    @asynccontextmanager
+    async def public_client(**kwargs):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(download), **kwargs) as session:
+            yield session
+
+    monkeypatch.setattr("app.infrastructure.public_http.public_http_client", public_client)
 
     def handler(request):
         calls.append(request)
@@ -40,7 +57,7 @@ async def test_new_model_settlement_and_replay(
         "prompt": "Cup",
         "resolution": resolution,
         "n": requested,
-        "response_format": "b64_json",
+        "response_format": representation,
     }
     if protocol == "edits":
         body["images"] = [{"image_url": "https://example.org/ref.jpg"}]
@@ -48,6 +65,7 @@ async def test_new_model_settlement_and_replay(
     try:
         response = await client.post(endpoint, headers=headers, json=body)
         assert response.status_code == 200, response.text
+        assert response.json()["data"] == [result] * returned
         replay = await client.post(endpoint, headers=headers, json=body)
         assert replay.status_code == 200, replay.text
         assert replay.json() == response.json()
@@ -97,3 +115,16 @@ async def test_register_8k_is_idempotent_and_does_not_change_4k(db_session, monk
     await db_session.flush()
     with pytest.raises(ValueError, match="existing_8k_capability_requires_review"):
         await register_production_8k(db_session, payload)
+
+
+def test_8k_jpeg_budget_and_minimum_resolution():
+    body = {"model": "nano-banana-3", "resolution": "8k", "n": 1}
+    assert _valid_profile_image_bounds(body, 10880, 6120, image_format="JPEG")
+    assert not _valid_profile_image_bounds(body, 10880, 7000, image_format="JPEG")
+    assert not _valid_profile_image_bounds(body, 20000, 1040, image_format="JPEG")
+    assert not _valid_profile_image_bounds(body, 10880, 6120, image_format="PNG")
+    buf = io.BytesIO()
+    Image.new("L", (4096, 2304), 96).save(buf, format="JPEG")
+    response = {"data": [{"b64_json": base64.b64encode(buf.getvalue()).decode()}]}
+    with pytest.raises(ImageResultDimensionsMismatch):
+        image_usage(body, response)
