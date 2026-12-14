@@ -123,6 +123,7 @@ def test_8k_jpeg_budget_and_minimum_resolution():
     assert not _valid_profile_image_bounds(body, 10880, 7000, image_format="JPEG")
     assert not _valid_profile_image_bounds(body, 20000, 1040, image_format="JPEG")
     assert not _valid_profile_image_bounds(body, 10880, 6120, image_format="PNG")
+    assert _valid_profile_image_bounds(body, 9000, 1000, image_format="PNG")
     buf = io.BytesIO()
     Image.new("L", (4096, 2304), 96).save(buf, format="JPEG")
     response = {"data": [{"b64_json": base64.b64encode(buf.getvalue()).decode()}]}

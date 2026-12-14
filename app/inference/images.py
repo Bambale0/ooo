@@ -38,7 +38,6 @@ def _valid_profile_image_bounds(body: dict, width: int, height: int, *, image_fo
         # Other codecs cannot use libjpeg's scaled validation decode.
         if image_format == "JPEG":
             return width * height <= 70_000_000 and max(width, height) <= 16_384
-        return max(width, height) <= 8192
     return width * height <= get_settings().media_image_max_pixels
 
 
