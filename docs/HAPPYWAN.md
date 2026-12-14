@@ -9,10 +9,8 @@ audio are not charged per second.
 
 The live procurement and admission FX snapshot determine the unrounded
 rate in rubles. Standard billing uses procurement ÷ 0.80 and rounds the
-total charge up to one kopeck. The approved stable Only_tm partner UUID uses
-procurement + 1.50 RUB per billed second, rounded half up at settlement.
-Neither a display name nor the body can select a tariff. Other models do not
-use this policy.
+total charge up to one kopeck for all API partners. Existing admitted jobs
+retain their price and rounding snapshots. Other models do not use this policy.
 
 The initial procurement hold is bounded by the documented input duration
 limit, not caller-provided length. With video inputs the provider's
@@ -35,7 +33,7 @@ reference seconds are excluded.
   can call the draft model via the native endpoint. This does not grant
   access to other accounts or expose the model in catalog. Keep the fixture
   and evidence, including exact usage for video refs.
-- Identify the approved stable Only_tm API partner UUID from the linked
-  Telegram account. Set `HAPPYWAN_ONLY_TM_PARTNER_ID`; do not key a price to
-  the mutable Telegram username. Confirm native endpoint and published price
-  readback after the production enable gates are verified.
+- Keep the existing `HAPPYWAN_ONLY_TM_PARTNER_ID` deployment binding: it is
+  still required by the release gate and no longer affects pricing or rounding.
+  Confirm native endpoint and published price readback after the production
+  enable gates are verified.

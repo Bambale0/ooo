@@ -95,10 +95,7 @@ async def _estimate(db, partner, payload) -> str:
     token_billing = payload.protocol in TEXT_BILLING_PROTOCOLS or MODELS[model.slug].get("token_image") is True
     amount, _ = charges(
         rates, units, divisor=Decimal(1000000) if token_billing else Decimal(1),
-        round_charge_up=(
-            partner.id != get_settings().happywan_only_tm_partner_id
-            if model.slug == "happywan" else bool(partner.minimum_gross_margin)
-        ),
+        round_charge_up=model.slug == "happywan" or bool(partner.minimum_gross_margin),
     )
     return str(amount.quantize(Decimal('.01'), rounding=ROUND_HALF_UP))
 
