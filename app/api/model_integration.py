@@ -103,7 +103,7 @@ def _details(slug, entry):
             lines += (
                 "Контекст: 1 050 000 токенов; вход до 922 000; выход до 128 000.",
                 "Вход: текст и изображения. Выход: текст. Уровни: low, medium, high, xhigh, max.",
-                "Responses: только stream: true (SSE), поддерживаются клиентские функции.",
+                "Responses: stream: false (JSON) или true (SSE); поддерживаются клиентские функции.",
                 "Chat Completions: без стриминга и инструментов; лимит задаётся max_completion_tokens.",
                 "Рассуждения учитываются в выходных токенах. При priority (fast) тариф каждого токена удваивается.",
                 "Свыше 272 000 входных токенов: вход и кэш ×2, выход ×1,5; коэффициенты перемножаются.",
@@ -224,7 +224,8 @@ def _result_instructions(doc):
                 "Текущий маршрут — синхронный JSON без SSE.")
     if doc.slug == "gpt-6.3-astra":
         return (
-            "Responses: HTTP 200 text/event-stream. Сохраняйте границы SSE-событий и аргументы "
+            "Responses: HTTP 200 application/json по умолчанию, статус и usage в теле. "
+            "Для SSE сохраняйте границы событий и аргументы "
             "клиентских функций; статус и usage берите из response.completed или response.incomplete. "
             "Если пришла ошибка или поток прервался, не отправляйте новую генерацию автоматически. "
             "Chat Completions: HTTP 200 application/json; обработайте choices[].message и usage."
@@ -319,11 +320,12 @@ def _astra_openapi(doc):
     for method, example in doc.examples:
         streaming = method == "responses"
         cap = "max_output_tokens" if streaming else "max_completion_tokens"
-        required = ["model", "input", "stream"] if streaming else ["model", "messages"]
+        required = ["model", "input"] if streaming else ["model", "messages"]
         schema = {
             "type": "object", "required": required,
             "properties": {
-                "model": {"const": doc.slug}, "stream": {"const": streaming},
+                "model": {"const": doc.slug},
+                "stream": {"type": "boolean", "default": False} if streaming else {"const": False},
                 cap: {"type": "integer", "minimum": 1, "maximum": 128000},
             },
         }
@@ -337,18 +339,18 @@ def _astra_openapi(doc):
             schema["properties"]["messages"] = {"type": "array"}
             schema["not"] = {"anyOf": [{"required": [name]} for name in
                                        ("tools", "tool_choice", "functions", "function_call")]}
-        media_type = "text/event-stream" if streaming else "application/json"
+        response_content = {"application/json": {"schema": {"type": "object"}}}
+        if streaming:
+            response_content["text/event-stream"] = {"schema": {"type": "string"}}
         paths[f"/v1/{method}"] = {"post": {
-            "summary": f"{doc.name}: {'native SSE' if streaming else 'non-streaming JSON, no tools'}",
+            "summary": f"{doc.name}: {'native JSON or SSE' if streaming else 'non-streaming JSON, no tools'}",
             "parameters": [{"name": "Idempotency-Key", "in": "header", "required": True,
                             "schema": {"type": "string", "minLength": 8, "maxLength": 160}}],
             "requestBody": {"required": True, "content": {"application/json": {
                 "schema": schema, "example": example,
             }}},
             "responses": {
-                "200": {"description": "Native response", "content": {media_type: {
-                    "schema": {"type": "string" if streaming else "object"},
-                }}},
+                "200": {"description": "Native response", "content": response_content},
                 "422": {"description": "Request failed validation"},
             },
         }}

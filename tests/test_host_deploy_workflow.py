@@ -68,3 +68,14 @@ def test_release_archive_is_private_and_verified_before_extraction():
     assert 'sha256sum --check --status' in text
     assert text.index('sha256sum --check --status') < text.index('tar -xzf')
     assert 'BUNDLE="${DEPLOY_BUNDLE_DIR}/release.tar.gz"' in text
+
+
+def test_existing_host_deploy_receives_digest_from_trusted_build():
+    config = yaml.safe_load(Path('.github/workflows/deploy.yml').read_text(encoding='utf-8'))
+    steps = config['jobs']['deploy']['steps']
+    build = next(step for step in steps if step['name'] == 'Build and push immutable production image')
+    release = next(step for step in steps if step['name'] == 'Deploy verified revision with automatic rollback')
+    assert build['id'] == 'production_image'
+    assert release['env']['IMAGE_DIGEST'] == '${{ steps.production_image.outputs.digest }}'
+    assert 'IMAGE_DIGEST=\'${IMAGE_DIGEST}\'' in release['run']
+    assert '--digest "${IMAGE_DIGEST}"' in release['run']

@@ -31,8 +31,10 @@ def test_native_astra_routes_preserve_function_tools_and_deny_unpriced_inputs():
     assert validate_request("responses", responses) == responses
     chat = {"model": GPT_63_ASTRA, "messages": [{"role": "user", "content": "fixture"}]}
     assert validate_request("chat/completions", chat) == chat
-    for stream in (False, None, 1, "true"):
-        with pytest.raises(ValueError, match="astra_responses_requires_stream"):
+    assert validate_request("responses", {**responses, "stream": False})["stream"] is False
+    assert "stream" not in validate_request("responses", {k: v for k, v in responses.items() if k != "stream"})
+    for stream in (None, 1, "true"):
+        with pytest.raises(ValueError, match="invalid_stream"):
             validate_request("responses", {**responses, "stream": stream})
     with pytest.raises(ValueError, match="astra_chat_nonstream_only"):
         validate_request("chat/completions", {**chat, "stream": True})
@@ -161,7 +163,9 @@ async def test_staging_is_idempotent_and_cannot_attest_smoke(client, db_session,
     assert response.status_code == 200 and "openapi.json" in response.headers["Content-Disposition"]
     api = response.json()
     assert set(api["paths"]) == {"/v1/responses", "/v1/chat/completions"}
-    assert "text/event-stream" in api["paths"]["/v1/responses"]["post"]["responses"]["200"]["content"]
+    assert set(api["paths"]["/v1/responses"]["post"]["responses"]["200"]["content"]) == {
+        "text/event-stream", "application/json",
+    }
     assert api["paths"]["/v1/chat/completions"]["post"]["requestBody"]["content"]["application/json"][
         "example"
     ]["max_completion_tokens"] == 128
@@ -173,7 +177,8 @@ async def test_staging_is_idempotent_and_cannot_attest_smoke(client, db_session,
     assert opened.status_code == 200 and GPT_63_ASTRA in opened.text
 
 
-async def test_gateway_settles_exact_tokens_and_replays_without_second_charge(client, db_session, monkeypatch):
+@pytest.mark.parametrize("stream", [True, False])
+async def test_gateway_settles_exact_tokens_and_replays_without_second_charge(client, db_session, monkeypatch, stream):
     fx = Decimal("84.50")
     monkeypatch.setattr(get_settings(), "rub_per_usdt", fx)
     calls = []
@@ -201,6 +206,8 @@ async def test_gateway_settles_exact_tokens_and_replays_without_second_charge(cl
             final.pop("usage")
         if incomplete:
             final.update(status="incomplete", output=[], incomplete_details={"reason": "max_output_tokens"})
+        if not stream:
+            return httpx.Response(200, json=final)
         frames = [
             {"type": "response.function_call_arguments.delta", "delta": "{}", "usage": result["usage"]},
             {"type": f"response.{final['status']}", "response": final},
@@ -216,19 +223,22 @@ async def test_gateway_settles_exact_tokens_and_replays_without_second_charge(cl
     partner, headers, upstream = await setup(db_session, monkeypatch, handler, model=GPT_63_ASTRA, rates=prices)
     body = {
         "model": GPT_63_ASTRA, "input": "fixture", "service_tier": "priority", "max_output_tokens": 1000,
-        "stream": True, "tools": [{"type": "function", "name": "check_status"}],
+        "stream": stream, "tools": [{"type": "function", "name": "check_status"}],
     }
     try:
-        blocked = await client.post("/v1/responses", json={**body, "stream": False}, headers=headers)
+        blocked = await client.post("/v1/responses", json={**body, "stream": "false"}, headers=headers)
         assert blocked.status_code == 422
-        assert blocked.headers["X-Validation-Error"] == "astra_responses_requires_stream"
+        assert blocked.headers["X-Validation-Error"] == "invalid_stream"
         assert not calls and await db_session.scalar(select(func.count()).select_from(Generation)) == 0
         result = await client.post("/v1/responses", json=body, headers=headers)
         assert result.status_code == 200, result.text
         monkeypatch.setattr(get_settings(), "rub_per_usdt", Decimal("99.50"))
         replay = await client.post("/v1/responses", json=body, headers=headers)
-        assert result.headers["content-type"].startswith("text/event-stream")
-        assert "response.function_call_arguments.delta" in result.text and "response.completed" in result.text
+        if stream:
+            assert result.headers["content-type"].startswith("text/event-stream")
+            assert "response.function_call_arguments.delta" in result.text and "response.completed" in result.text
+        else:
+            assert result.json()["status"] == "completed"
         assert "check_status" in result.text and "fixture-upstream-id" not in result.text
         assert replay.status_code == 200 and result.text == replay.text
         assert calls == [("/v1/responses", body)]
@@ -253,7 +263,10 @@ async def test_gateway_settles_exact_tokens_and_replays_without_second_charge(cl
         omit_terminal_usage = True
         bad_headers = {**headers, "Idempotency-Key": "astra-missing-usage-fixture"}
         bad = await client.post("/v1/responses", json=body, headers=bad_headers)
-        assert "stream_interrupted" in bad.text and "response.completed" not in bad.text
+        if stream:
+            assert "stream_interrupted" in bad.text and "response.completed" not in bad.text
+        else:
+            assert bad.status_code == 503 and "provider_response_invalid" in bad.text
         charged = await db_session.scalar(
             select(func.count()).select_from(Generation).where(Generation.actual_charge_rub > 0),
         )
@@ -262,8 +275,12 @@ async def test_gateway_settles_exact_tokens_and_replays_without_second_charge(cl
         incomplete, omit_terminal_usage = True, False
         cutoff_headers = {**headers, "Idempotency-Key": "astra-incomplete-fixture"}
         cutoff = await client.post("/v1/responses", json=body, headers=cutoff_headers)
-        assert "response.incomplete" in cutoff.text and "max_output_tokens" in cutoff.text
-        assert "stream_interrupted" not in cutoff.text
+        if stream:
+            assert "response.incomplete" in cutoff.text and "max_output_tokens" in cutoff.text
+            assert "stream_interrupted" not in cutoff.text
+        else:
+            assert cutoff.json()["status"] == "incomplete"
+            assert cutoff.json()["incomplete_details"]["reason"] == "max_output_tokens"
         charged = await db_session.scalar(
             select(func.count()).select_from(Generation).where(Generation.actual_charge_rub > 0),
         )

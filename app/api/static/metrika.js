@@ -1,6 +1,7 @@
 (() => {
     const controls = document.getElementById("site-analytics");
-    const counter = Number(controls?.dataset.counter);
+    const registration = document.getElementById("registration-success");
+    const counter = Number((controls || registration)?.dataset.counter);
     if (!counter || location.hostname !== "api.xn--e1aikcel5c5a.online") return;
 
     const choiceKey = "neuronych.analytics.v1";
@@ -33,6 +34,17 @@
         }
         window.ym(counter, "init", { defer: true, webvisor: false, clickmap: false, trackLinks: false });
         window.ym(counter, "hit", current.href, { referer: document.referrer ? new URL(document.referrer).origin : "" });
+    }
+
+    if (registration) {
+        const openCabinet = () => location.replace(registration.href);
+        if (choice !== "allow") {
+            openCabinet();
+            return;
+        }
+        startAnalytics();
+        window.ym(counter, "reachGoal", "registration_success", {}, openCabinet);
+        return;
     }
 
     controls.hidden = false;

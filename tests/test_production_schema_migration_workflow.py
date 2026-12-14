@@ -94,3 +94,17 @@ def test_remote_schema_migration_shell_block_parses():
             normalized = body.replace("\r\n", "\n").replace("\r", "\n")
             result = subprocess.run(["bash", "-n"], input=normalized, capture_output=True, text=True, check=False)
             assert result.returncode == 0, (step["name"], result.stderr)
+
+
+def test_schema_migration_uses_exact_build_digest_and_revision():
+    steps = _config()["jobs"]["migrate"]["steps"]
+    build = next(step for step in steps if step["name"] == "Build immutable migration image")
+    migrate = next(step for step in steps if step["name"] == "Back up and migrate production schema")
+    body = migrate["run"]
+    assert build["id"] == "migration_image"
+    assert migrate["env"]["IMAGE_DIGEST"] == "${{ steps.migration_image.outputs.digest }}"
+    assert 'image="ghcr.io/${REPOSITORY,,}@${IMAGE_DIGEST}"' in body
+    assert "org.opencontainers.image.revision" in body
+    assert ".RepoDigests" in body
+    assert 'export NEIRONYCH_IMAGE="$image_id"' in body
+    assert body.index(".RepoDigests") < body.index("alembic upgrade head")

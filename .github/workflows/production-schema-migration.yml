@@ -86,6 +86,7 @@ jobs:
         run: echo "repository=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
 
       - name: Build immutable migration image
+        id: migration_image
         uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5
         with:
           context: .
@@ -122,13 +123,16 @@ jobs:
             "chmod 600 '${remote_dir}/config.json' '${remote_dir}/backup-key'"
 
       - name: Back up and migrate production schema
+        env:
+          IMAGE_DIGEST: ${{ steps.migration_image.outputs.digest }}
         run: |
           set -euo pipefail
           [[ "$MIGRATION_SECRET_DIR" =~ ^/dev/shm/neironych-migrate-[0-9a-f]{40}\.[a-zA-Z0-9]{6,}$ ]]
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
           ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 \
             -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
             -p "$DEPLOY_SSH_PORT" -i ~/.ssh/deploy_key "$DEPLOY_SSH_USER@$DEPLOY_HOST" \
-            "RELEASE_SHA='${RELEASE_SHA}' DEPLOY_ROOT='${DEPLOY_ROOT}' TELEGRAM_BOT_USERNAME='${TELEGRAM_BOT_USERNAME}' MIGRATION_SECRET_DIR='${MIGRATION_SECRET_DIR}' REPOSITORY='${GITHUB_REPOSITORY}' bash -s" <<'SSH'
+            "RELEASE_SHA='${RELEASE_SHA}' IMAGE_DIGEST='${IMAGE_DIGEST}' DEPLOY_ROOT='${DEPLOY_ROOT}' TELEGRAM_BOT_USERNAME='${TELEGRAM_BOT_USERNAME}' MIGRATION_SECRET_DIR='${MIGRATION_SECRET_DIR}' REPOSITORY='${GITHUB_REPOSITORY}' bash -s" <<'SSH'
           set -euo pipefail
           [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$TELEGRAM_BOT_USERNAME" =~ ^[A-Za-z0-9_]{5,32}$ ]]
@@ -141,7 +145,8 @@ jobs:
           command -v openssl >/dev/null
           compose=(docker compose --project-directory "$root" --env-file "$root/.env"
             -f "$root/docker-compose.prod.yml" -f "$root/compose.host.yml" --profile telegram)
-          image="ghcr.io/${REPOSITORY,,}:${RELEASE_SHA}"
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          image="ghcr.io/${REPOSITORY,,}@${IMAGE_DIGEST}"
           backup_dir="$root/release-backups/schema-$RELEASE_SHA"
           backup_file="$backup_dir/postgres.dump.enc"
           checksum_file="$backup_dir/postgres.dump.enc.sha256"
@@ -193,9 +198,24 @@ jobs:
           mv -f "$env_tmp" "$root/.env"
 
           export DOCKER_CONFIG="$MIGRATION_SECRET_DIR"
-          export NEIRONYCH_IMAGE="$image"
+          # Verify the exact registry digest and OCI revision before executing migrations.
+          # A pull may fail after Docker has already stored the complete image.
+          if ! docker image inspect "$image" >/dev/null 2>&1; then
+            for attempt in 1 2 3; do
+              if docker pull "$image" >/dev/null 2>&1; then break; fi
+              echo "MIGRATION_PULL_FAILED attempt=$attempt"
+              if docker image inspect "$image" >/dev/null 2>&1; then break; fi
+              if [ "$attempt" -eq 3 ]; then exit 1; fi
+              sleep "$((5 * attempt))"
+            done
+          fi
+          image_id="$(docker image inspect --format '{{.Id}}' "$image")"
+          [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+          label="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")"
+          [[ "$label" == "$RELEASE_SHA" ]]
+          docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" | grep -Fxq "$image"
+          export NEIRONYCH_IMAGE="$image_id"
           export APP_REVISION="$RELEASE_SHA"
-          docker pull "$image"
           "${compose[@]}" run --rm --no-deps app alembic upgrade head </dev/null
           "${compose[@]}" run --rm --no-deps app alembic current --check-heads </dev/null
           "${compose[@]}" run --rm --no-deps app alembic check </dev/null

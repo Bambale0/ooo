@@ -104,10 +104,7 @@ async def _estimate(db, partner, payload) -> str:
         rates, units, divisor=Decimal(1000000) if token_billing else Decimal(1),
         long_context=MODELS[model.slug].get("long_context") if model.slug == GPT_63_ASTRA else None,
         reserve=True,
-        round_charge_up=(
-            partner.id != get_settings().happywan_only_tm_partner_id
-            if model.slug == "happywan" else model.slug == GPT_63_ASTRA or bool(partner.minimum_gross_margin)
-        ),
+        round_charge_up=model.slug in {"happywan", GPT_63_ASTRA} or bool(partner.minimum_gross_margin),
     )
     return str(amount.quantize(Decimal('.01'), rounding=ROUND_HALF_UP))
 

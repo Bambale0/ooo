@@ -574,7 +574,8 @@ async def inference(protocol: str, request: Request, db: DbSession, auth: Partne
             headers={"Retry-After": retry} if retry else None,
         )
     is_sse = "text/event-stream" in response.headers.get("content-type", "").lower()
-    if generation.model_slug == GPT_63_ASTRA and protocol == "responses" and not is_sse:
+    astra_responses = generation.model_slug == GPT_63_ASTRA and protocol == "responses"
+    if astra_responses and body.get("stream") and not is_sse:
         await response.aclose()
         await fail(db, generation, attempt, "provider_response_invalid", definitive=False)
         return public_error("provider_response_invalid", generation_id=generation.id)
@@ -616,7 +617,19 @@ async def inference(protocol: str, request: Request, db: DbSession, auth: Partne
                 return await fail(
                     db, generation, attempt, "content_policy_violation", definitive=False, public_status=422
                 )
-            if protocol in TEXT_BILLING_PROTOCOLS:
+            if astra_responses:
+                output = data.get("output")
+                status = data.get("status")
+                if (
+                    data.get("error") or status not in ("completed", "incomplete")
+                    or not isinstance(output, list) or (status == "completed" and not output)
+                    or not isinstance(data.get("usage"), dict)
+                ):
+                    raise ValueError("provider_response_invalid")
+                units = token_usage(protocol, data["usage"])
+                if isinstance(data.get("id"), str):
+                    attempt.provider_task_id = data["id"][:255]
+            elif protocol in TEXT_BILLING_PROTOCOLS:
                 # A parsed error envelope or missing result is not a successful delivery.
                 result_ready = not data.get("error") and bool(
                     data.get("output") or data.get("choices") or data.get("content") or (

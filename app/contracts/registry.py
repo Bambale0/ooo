@@ -129,8 +129,6 @@ def _validate_gpt_63_astra(protocol: str, body: dict[str, Any], required: str) -
         if "n" in body:
             integer(body["n"], "n", 1, 1)
     else:
-        if body.get("stream") is not True:
-            raise ValueError("astra_responses_requires_stream")
         if "max_tokens" in body or "max_completion_tokens" in body:
             raise ValueError("astra_use_max_output_tokens")
         tools = body.get("tools", [])
