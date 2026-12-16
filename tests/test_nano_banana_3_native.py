@@ -19,20 +19,23 @@ from app.inference.images import ImageResultDimensionsMismatch, _valid_profile_i
 )
 @pytest.mark.parametrize("requested,returned", [(1, 1), (4, 2)])
 @pytest.mark.parametrize("representation", ["url", "b64_json"])
+@pytest.mark.parametrize("encoding", ["JPEG", "PNG"])
 async def test_new_model_settlement_and_replay(
-    client, db_session, monkeypatch, resolution, protocol, requested, returned, representation,
+    client, db_session, monkeypatch, resolution, protocol, requested, returned, representation, encoding,
 ):
     calls = []
     buf = io.BytesIO()
-    dimensions = (10880, 6120) if resolution == "8k" else (1024, 1024)
-    Image.new("L", dimensions, 96).save(buf, format="JPEG")
+    dimensions = (1024, 1024)
+    if resolution == "8k":
+        dimensions = (10880, 6120) if encoding == "JPEG" else (7680, 4320)
+    Image.new("L", dimensions, 96).save(buf, format=encoding)
     content = buf.getvalue()
-    result_url = "https://example.org/generated.jpg"
+    result_url = f"https://example.org/generated.{encoding.lower()}"
     result = {"b64_json": base64.b64encode(content).decode()} if representation == "b64_json" else {"url": result_url}
 
     def download(request):
         assert str(request.url) == result_url
-        return httpx.Response(200, content=content, headers={"Content-Type": "image/jpeg"})
+        return httpx.Response(200, content=content, headers={"Content-Type": Image.MIME[encoding]})
 
     @asynccontextmanager
     async def public_client(**kwargs):

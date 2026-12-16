@@ -102,3 +102,10 @@ and unsupported media rejected; fully mocked HTTP API response and same-key
 replay without a second provider call or invented retail charge. Real
 production proof requires exact-sha deployment plus a customer-delivery smoke.
 Historical failed submissions are not automatically charged or resubmitted.
+
+
+## 2026-12-16: encoded file type is not a billing condition
+
+This supersedes the encoding-specific unbilled path above. A verified JPEG,
+PNG, or WebP that otherwise meets the contract settles normally and keeps its
+original bytes. Dimension mismatches still use the unbilled recovery path.

@@ -29,7 +29,13 @@ draft and 1080p options are not supported. Video-input price is stored as its
 own mode (`video_input`) so a discounted procurement path is not mistaken
 for a default video tariff.
 
-Seedream 5.5 supports 1K/2K, 11 ratios, exactly one PNG output, up to
+For native image profiles, the decoded result may be JPEG, PNG or WebP
+regardless of the model's typical format. We return the original encoding,
+not a transcoded image; detect the actual content type rather than assuming
+it from the model name or from the API representation (`b64_json` or `url`).
+Image integrity, resource bounds and billable resolution checks still apply.
+
+Seedream 5.5 supports 1K/2K, 11 ratios, exactly one image output, up to
 8 reference images / 48MB total, HTTPS or data-URL references for JSON edits,
 and multipart edits. Its separate `reference_image` tariff has unit
 `image_reference` and resolution `default`, applied once per supplied

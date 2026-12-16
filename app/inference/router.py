@@ -33,11 +33,9 @@ from app.inference.diagnostics import NativeRequestTrace, log_rejection
 from app.inference.image_results import persist_single_image
 from app.inference.images import (
     ImageResultDimensionsMismatch,
-    ImageResultFormatMismatch,
     image_usage,
     inspect_url_images,
     recoverable_profile_image_dimensions,
-    recoverable_profile_image_format,
 )
 from app.inference.outcomes import finalize_native_failure, preserve_unbilled_result
 from app.inference.replay import replay_response, save_response
@@ -658,16 +656,12 @@ async def inference(protocol: str, request: Request, db: DbSession, auth: Partne
         trace.failed(attempt, exc, phase="response_body_or_usage")
         if (
             protocol in {"images/generations", "images/edits"}
-            and (
-                isinstance(exc, ImageResultDimensionsMismatch)
-                and recoverable_profile_image_dimensions(body, exc)
-                or isinstance(exc, ImageResultFormatMismatch)
-                and recoverable_profile_image_format(body, exc)
-            )
+            and isinstance(exc, ImageResultDimensionsMismatch)
+            and recoverable_profile_image_dimensions(body, exc)
         ):
             # image_usage fully decoded and verified the supplier's image BEFORE
-            # raising an exact-size or encoding mismatch. Deliver real media
-            # regardless of output proportions/format without inventing
+            # raising an exact-size mismatch. Deliver real media
+            # regardless of output proportions without inventing
             # exact-contract billed usage. Reconcile procurement separately.
             result_ready = True
         if result_ready:
