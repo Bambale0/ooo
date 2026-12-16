@@ -46,7 +46,7 @@ IMAGE_FIELDS = {
     "response_formats": "Форматы ответа",
     "max_size_edge": "Максимальная сторона, пикселей",
     "request_fields": "Поля запроса",
-    "output_format": "Формат файла",
+    "output_format": "Типичный формат файла (не гарантируется)",
 }
 
 

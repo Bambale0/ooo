@@ -12,7 +12,7 @@ import httpx
 
 from app.contracts.validation_errors import VALIDATION_REASONS
 from app.generations.models import Generation
-from app.inference.images import ImageResultDimensionsMismatch, ImageResultFormatMismatch
+from app.inference.images import ImageResultDimensionsMismatch
 from app.providers.models import ProviderAttempt
 
 logger = logging.getLogger(__name__)
@@ -181,12 +181,6 @@ class NativeRequestTrace:
             event["validation_reason"] = "image_result_invalid_dimensions"
             event["actual_width"], event["actual_height"] = error.actual
             event["expected_width"], event["expected_height"] = error.expected
-        if isinstance(error, ImageResultFormatMismatch):
-            # Known format labels only, never the raw response or image bytes.
-            event["validation_reason"] = "image_result_invalid_format"
-            if error.actual in {"PNG", "JPEG", "WEBP"} and error.expected in {"PNG", "JPEG", "WEBP"}:
-                event["actual_format"] = error.actual
-                event["expected_format"] = error.expected
         # Classify the observed boundary, not the final customer or cost outcome.
         # Keep the legacy event name for existing log consumers.
         if phase == "provider_policy_rejection" and event.get("validation_reason") == "content_policy_violation":

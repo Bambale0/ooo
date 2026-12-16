@@ -16,15 +16,6 @@ class ImageResultDimensionsMismatch(ValueError):
         self.expected = expected
 
 
-class ImageResultFormatMismatch(ValueError):
-    """Decoded supported image format differs from the provider contract."""
-
-    def __init__(self, actual: str, expected: str) -> None:
-        super().__init__("image_result_invalid_format")
-        self.actual = actual
-        self.expected = expected
-
-
 def _nano_banana_3_8k(body: dict) -> bool:
     return body.get("model") == "nano-banana-3" and image_resolution(body) == "8K"
 
@@ -60,18 +51,15 @@ def image_usage(body: dict, data: dict, *, reference_count: int | None = None) -
             if not content or len(content) > maximum:
                 raise ValueError("image_result_too_large")
             dimension_mismatch = None
-            format_mismatch = None
             try:
                 with Image.open(io.BytesIO(content)) as image:
                     if not _valid_profile_image_bounds(body, image.width, image.height, image_format=image.format):
                         if _nano_banana_3_8k(body):
                             raise ValueError("image_result_too_large")
                         raise ValueError("image_result_invalid_format")
-                    expected_format = profile.get("output_format")
-                    if expected_format and image.format != expected_format:
-                        if image.format not in {"JPEG", "PNG", "WEBP"}:
-                            raise ValueError("image_result_invalid_format")
-                        format_mismatch = ImageResultFormatMismatch(image.format, expected_format)
+                    # A provider's usual codec is descriptive, not a billing requirement.
+                    if image.format not in {"JPEG", "PNG", "WEBP"}:
+                        raise ValueError("image_result_invalid_format")
                     if profile["frame"] == "size":
                         declared_size = body.get("size", "auto")
                         expected = (
@@ -105,8 +93,6 @@ def image_usage(body: dict, data: dict, *, reference_count: int | None = None) -
                     decoded.load()
             except Image.DecompressionBombError as exc:
                 raise ValueError("image_result_too_large") from exc
-            if format_mismatch is not None:
-                raise format_mismatch
             if dimension_mismatch is not None:
                 raise dimension_mismatch
         # GPT charges by actual rendered pixels, never by requested dimensions.
@@ -143,20 +129,6 @@ def recoverable_profile_image_dimensions(body: dict, mismatch: ImageResultDimens
         return False
     width, height = mismatch.actual
     return _valid_profile_image_bounds(body, width, height)
-
-
-def recoverable_profile_image_format(body: dict, mismatch: ImageResultFormatMismatch) -> bool:
-    """Allow verified JPEG, PNG or WEBP output with a different declared format.
-
-    The byte and pixel limits, decode and actual image integrity have already
-    been checked by image_usage before the typed mismatch can be raised.
-    """
-    profile = MODELS.get(body.get("model"), {}).get("image")
-    return bool(
-        profile
-        and profile.get("output_format") == mismatch.expected
-        and mismatch.actual in {"JPEG", "PNG", "WEBP"}
-    )
 
 
 # Backward-compatible internal name for callers that imported the original

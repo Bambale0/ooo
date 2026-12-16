@@ -19,9 +19,9 @@ MODEL = "seedream-5.0-pro"
 RATIOS = ("1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9", "2:1", "1:2", "9:21")
 
 
-def rendered(width=1984, height=None):
+def rendered(width=1984, height=None, *, encoding="JPEG"):
     out = io.BytesIO()
-    Image.new("RGB", (width, height or width)).save(out, "JPEG")
+    Image.new("RGB", (width, height or width)).save(out, encoding)
     return {"b64_json": base64.b64encode(out.getvalue()).decode()}
 
 
@@ -86,13 +86,16 @@ def test_seedream_data_reference_validation():
 
 
 @pytest.mark.parametrize("resolution,expected", [(None, "2K"), ("1k", "1K"), ("2k", "2K")])
-async def test_seedream_charge_matches_tier_and_replay_is_free(client, db_session, monkeypatch, resolution, expected):
+@pytest.mark.parametrize("encoding", ["JPEG", "PNG", "WEBP"])
+async def test_seedream_charge_matches_tier_and_replay_is_free(
+    client, db_session, monkeypatch, resolution, expected, encoding,
+):
     calls = []
 
     def handler(request):
         calls.append(json.loads(request.content))
         edge = 1088 if calls[-1].get("resolution", "2k").lower() == "1k" else 1984
-        return httpx.Response(200, json={"data": [rendered(edge)]})
+        return httpx.Response(200, json={"data": [rendered(edge, encoding=encoding)]})
 
     rates = [
         ("default", "1K", "generation", Decimal("3.85"), Decimal(".03")),
