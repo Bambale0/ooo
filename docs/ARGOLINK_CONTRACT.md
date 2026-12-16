@@ -29,11 +29,13 @@ draft and 1080p options are not supported. Video-input price is stored as its
 own mode (`video_input`) so a discounted procurement path is not mistaken
 for a default video tariff.
 
-For native image profiles, the decoded result may be JPEG, PNG or WebP
-regardless of the model's typical format. We return the original encoding,
-not a transcoded image; detect the actual content type rather than assuming
-it from the model name or from the API representation (`b64_json` or `url`).
-Image integrity, resource bounds and billable resolution checks still apply.
+Generated raster images have no API codec allowlist. The deployed raster
+decoder inspects the actual bytes, independent of the model's usual encoding,
+filename, or declared Content-Type. We return the original encoding without
+transcoding, as `b64_json` or `url` where the model supports that representation.
+A file that cannot be safely decoded as an image, violates the resource bounds,
+or cannot substantiate the requested billable resolution is not valid billable
+usage. Input requirements imposed by the upstream provider are separate.
 
 Seedream 5.5 supports 1K/2K, 11 ratios, exactly one image output, up to
 8 reference images / 48MB total, HTTPS or data-URL references for JSON edits,

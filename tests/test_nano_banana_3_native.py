@@ -27,7 +27,7 @@ async def test_new_model_settlement_and_replay(
     buf = io.BytesIO()
     dimensions = (1024, 1024)
     if resolution == "8k":
-        dimensions = (10880, 6120) if encoding == "JPEG" else (7680, 4320)
+        dimensions = (10880, 6120)
     Image.new("L", dimensions, 96).save(buf, format=encoding)
     content = buf.getvalue()
     result_url = f"https://example.org/generated.{encoding.lower()}"
@@ -120,13 +120,11 @@ async def test_register_8k_is_idempotent_and_does_not_change_4k(db_session, monk
         await register_production_8k(db_session, payload)
 
 
-def test_8k_jpeg_budget_and_minimum_resolution():
+def test_8k_raster_budget_and_minimum_resolution():
     body = {"model": "nano-banana-3", "resolution": "8k", "n": 1}
-    assert _valid_profile_image_bounds(body, 10880, 6120, image_format="JPEG")
-    assert not _valid_profile_image_bounds(body, 10880, 7000, image_format="JPEG")
-    assert not _valid_profile_image_bounds(body, 20000, 1040, image_format="JPEG")
-    assert not _valid_profile_image_bounds(body, 10880, 6120, image_format="PNG")
-    assert _valid_profile_image_bounds(body, 9000, 1000, image_format="PNG")
+    assert _valid_profile_image_bounds(body, 10880, 6120)
+    assert not _valid_profile_image_bounds(body, 10880, 7000)
+    assert not _valid_profile_image_bounds(body, 20000, 1040)
     buf = io.BytesIO()
     Image.new("L", (4096, 2304), 96).save(buf, format="JPEG")
     response = {"data": [{"b64_json": base64.b64encode(buf.getvalue()).decode()}]}

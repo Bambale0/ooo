@@ -4,12 +4,13 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
-import io
+import mimetypes
 
 from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.generations.models import Generation
+from app.inference.images import open_generated_raster
 from app.infrastructure.config import get_settings
 from app.media.models import MediaAsset
 from app.media.service import build_partner_media_url
@@ -34,21 +35,20 @@ async def persist_single_image(db: AsyncSession, generation: Generation, data: d
     if not content or len(content) > maximum:
         raise ValueError("image_result_too_large")
     try:
-        with Image.open(io.BytesIO(content)) as img:
-            image_format = img.format
+        with open_generated_raster(content) as img:
+            mime = Image.MIME.get(img.format or "", "")
             pixels = img.width * img.height
-            if image_format not in {"PNG", "JPEG", "WEBP"}:
-                raise ValueError("image_result_invalid_format")
             if pixels < 1 or pixels > settings.media_image_max_pixels:
                 raise ValueError("image_result_invalid_dimensions")
             img.verify()
-        with Image.open(io.BytesIO(content)) as img:
+        with open_generated_raster(content) as img:
             img.load()
     except (OSError, Image.DecompressionBombError) as exc:
         raise ValueError("image_result_corrupt") from exc
-    mime = Image.MIME[image_format]
-    ext = {"PNG": "png", "JPEG": "jpg", "WEBP": "webp"}[image_format]
-    key = f"images/nano-banana-2.1/{generation.id}/{hashlib.sha256(content).hexdigest()}.{ext}"
+    # MIME only labels the original bytes; an unmapped decoder is not a failure.
+    mime = mime if mime.startswith("image/") else "application/octet-stream"
+    ext = mimetypes.guess_extension(mime, strict=False) or ".img"
+    key = f"images/nano-banana-2.1/{generation.id}/{hashlib.sha256(content).hexdigest()}{ext}"
     storage = get_media_storage()
     await storage.put(key=key, content=content, content_type=mime)
     asset = MediaAsset(

@@ -20,15 +20,19 @@ def _nano_banana_3_8k(body: dict) -> bool:
     return body.get("model") == "nano-banana-3" and image_resolution(body) == "8K"
 
 
-def _valid_profile_image_bounds(body: dict, width: int, height: int, *, image_format: str | None = None) -> bool:
+def open_generated_raster(content: bytes) -> Image.Image:
+    # Let the installed raster decoders discover the encoding. EPS uses an
+    # external PostScript interpreter on load, not an in-process raster decoder.
+    Image.init()
+    return Image.open(io.BytesIO(content), formats=[codec for codec in Image.ID if codec != "EPS"])
+
+
+def _valid_profile_image_bounds(body: dict, width: int, height: int) -> bool:
     if min(width, height) < 1:
         return False
     if _nano_banana_3_8k(body):
-        # ArgoLink's 8K tier can emit a native 10880x6120 JPEG. Keep a
-        # decoded-source pixel budget, not an artificial 8192px output cap.
-        # Other codecs cannot use libjpeg's scaled validation decode.
-        if image_format == "JPEG":
-            return width * height <= 70_000_000 and max(width, height) <= 16_384
+        # The provider can emit 10880x6120 regardless of encoding.
+        return width * height <= 70_000_000 and max(width, height) <= 16_384
     return width * height <= get_settings().media_image_max_pixels
 
 
@@ -52,14 +56,9 @@ def image_usage(body: dict, data: dict, *, reference_count: int | None = None) -
                 raise ValueError("image_result_too_large")
             dimension_mismatch = None
             try:
-                with Image.open(io.BytesIO(content)) as image:
-                    if not _valid_profile_image_bounds(body, image.width, image.height, image_format=image.format):
-                        if _nano_banana_3_8k(body):
-                            raise ValueError("image_result_too_large")
-                        raise ValueError("image_result_invalid_format")
-                    # A provider's usual codec is descriptive, not a billing requirement.
-                    if image.format not in {"JPEG", "PNG", "WEBP"}:
-                        raise ValueError("image_result_invalid_format")
+                with open_generated_raster(content) as image:
+                    if not _valid_profile_image_bounds(body, image.width, image.height):
+                        raise ValueError("image_result_too_large")
                     if profile["frame"] == "size":
                         declared_size = body.get("size", "auto")
                         expected = (
@@ -86,7 +85,7 @@ def image_usage(body: dict, data: dict, *, reference_count: int | None = None) -
                     image.verify()
                 # verify() checks structure, not pixels. Reopen only after the
                 # configured byte/pixel limits and exact dimensions are checked.
-                with Image.open(io.BytesIO(content)) as decoded:
+                with open_generated_raster(content) as decoded:
                     if _nano_banana_3_8k(body) and decoded.format == "JPEG":
                         # Read the complete JPEG but avoid a full 8K RGB buffer.
                         decoded.draft("RGB", (max(1, decoded.width // 4), max(1, decoded.height // 4)))
@@ -117,7 +116,7 @@ def recoverable_profile_image_dimensions(body: dict, mismatch: ImageResultDimens
     """Deliver fully verified image output even when the supplier chose a different raster.
 
     This predicate is called ONLY after image_usage() validated the complete
-    encoded file, supported format, decompression, and configured byte/pixel
+    encoded file, decompression, and configured byte/pixel
     bounds, then raised the typed exact-size mismatch. A differing aspect ratio
     or resolution is not a reason to withhold an already generated image.
 

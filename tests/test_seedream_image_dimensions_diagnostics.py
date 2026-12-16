@@ -80,7 +80,10 @@ def test_profile_image_delivery_still_rejects_invalid_or_unbounded_rasters(actua
 
 @pytest.mark.parametrize(
     ("model", "encoding"),
-    [("seedream-5.0-pro", "PNG"), ("seedream-5.5", "JPEG"), ("seedream-5.0-pro", "WEBP")],
+    [
+        ("seedream-5.0-pro", "PNG"), ("seedream-5.5", "JPEG"),
+        ("seedream-5.0-pro", "WEBP"), ("seedream-5.0-pro", "GIF"), ("seedream-5.5", "BMP"),
+    ],
 )
 def test_valid_generated_image_with_different_encoding_is_billable(model, encoding):
     body = {"model": model, "resolution": "1k", "aspect_ratio": "3:4"}
@@ -90,12 +93,10 @@ def test_valid_generated_image_with_different_encoding_is_billable(model, encodi
     assert image_usage(body, data) == {"1K": 1}
 
 
-def test_invalid_image_format_remains_rejected_without_unbilled_delivery():
+def test_non_image_payload_is_still_rejected():
     body = {"model": "seedream-5.0-pro", "resolution": "1k", "aspect_ratio": "3:4"}
-    source = io.BytesIO()
-    Image.new("RGB", (960, 1280)).save(source, format="GIF")
-    data = {"data": [{"b64_json": base64.b64encode(source.getvalue()).decode()}]}
-    with pytest.raises(ValueError, match="image_result_invalid_format"):
+    data = {"data": [{"b64_json": base64.b64encode(b"not an image").decode()}]}
+    with pytest.raises(OSError):
         image_usage(body, data)
 
 

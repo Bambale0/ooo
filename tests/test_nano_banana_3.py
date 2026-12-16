@@ -71,7 +71,7 @@ class NanoBanana3Contract(unittest.TestCase):
 
         square_8k = jpeg(8192, 8192)
         self.assertEqual(image_usage(body, square_8k), {"8K": 1})
-        with self.assertRaisesRegex(ValueError, "image_result_invalid_format"):
+        with self.assertRaisesRegex(ValueError, "image_result_too_large"):
             image_usage({**body, "resolution": "4k"}, square_8k)
         with self.assertRaises(ImageResultDimensionsMismatch):
             image_usage(body, jpeg(4096, 1024))
