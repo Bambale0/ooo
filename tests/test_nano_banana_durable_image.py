@@ -6,6 +6,7 @@ from decimal import Decimal
 from urllib.parse import urlsplit
 
 import httpx
+import pytest
 from PIL import Image
 from sqlalchemy import select
 
@@ -15,17 +16,20 @@ from app.media.models import MediaAsset
 from tests.test_native_inference import setup
 
 
+@pytest.mark.parametrize(("encoding", "mime"), [("PNG", "image/png"), ("GIF", "image/gif")])
 async def test_completed_nano_banana_image_can_be_recovered_after_lost_sync_reply(
     client,
     db_session,
     monkeypatch,
     tmp_path,
+    encoding,
+    mime,
 ):
     settings = get_settings()
     monkeypatch.setattr(settings, "media_storage_backend", "local")
     monkeypatch.setattr(settings, "media_local_storage_dir", str(tmp_path))
     image = io.BytesIO()
-    Image.new("RGB", (3, 2), (32, 64, 128)).save(image, format="PNG")
+    Image.new("RGB", (3, 2), (32, 64, 128)).save(image, format=encoding)
     content = image.getvalue()
     encoded = base64.b64encode(content).decode()
 
@@ -60,7 +64,7 @@ async def test_completed_nano_banana_image_can_be_recovered_after_lost_sync_repl
     signed = await client.get(urlsplit(result["result_url"]).path)
     assert signed.status_code == 200
     assert signed.content == content
-    assert signed.headers["content-type"].startswith("image/png")
+    assert signed.headers["content-type"].startswith(mime)
     await upstream.aclose()
 
 
