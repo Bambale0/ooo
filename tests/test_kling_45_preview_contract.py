@@ -51,7 +51,9 @@ def test_public_reference_is_neutral_and_hidden_until_enabled():
     assert MODEL not in render_native_video_reference("ru", set())
     for lang in ("ru", "en"):
         rendered = render_native_video_reference(lang, {MODEL})
-        assert MODEL in rendered and "draft_task" in rendered and "request_id" in rendered
+        assert MODEL in rendered and "draft_task" not in rendered and "request_id" in rendered
+        opt_in = render_native_video_reference(lang, {MODEL}, kling_draft_conversion=True)
+        assert "draft_task" in opt_in
         assert "argolink" not in rendered.lower()
         assert "private-draft-task" not in rendered
 
@@ -70,3 +72,30 @@ async def test_register_approved_gross_margin_is_decimal_and_keeps_model_closed(
     model = await register_kling_45_preview(db_session)
     assert model.status == "draft"
     assert model.has_successful_smoke is False
+
+
+async def test_kling_draft_conversion_default_rejects_before_reserve(client, db_session, monkeypatch):
+    from sqlalchemy import func, select
+    from test_native_inference import setup
+
+    from app.billing.models import CoverageLedgerEntry
+    from app.generations.models import Generation
+    from app.infrastructure.config import get_settings
+
+    assert get_settings().kling_45_draft_conversion_enabled is False
+    _, headers, upstream = await setup(
+        db_session, monkeypatch, lambda _: pytest.fail("No paid provider HTTP in rejection"),
+        model=MODEL, category="video",
+        rates=[("default", "1080p", "second", Decimal("80"), Decimal(".1576"))],
+    )
+    try:
+        result = await client.post("/v1/videos/generations", headers=headers, json={
+            "model": MODEL, "draft_task": {"id": "public-draft-generation-id"},
+        })
+        assert result.status_code == 422 and "unsupported_generation_control" in result.text
+        assert await db_session.scalar(select(func.count()).select_from(CoverageLedgerEntry)) == 0
+        assert await db_session.scalar(select(func.count()).select_from(Generation).where(
+            Generation.status != "failed",
+        )) == 0
+    finally:
+        await upstream.aclose()

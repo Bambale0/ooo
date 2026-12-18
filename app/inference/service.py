@@ -163,6 +163,11 @@ async def reserve(
         raise InferenceAdmissionError(404, "model_not_available", failure_stage="model_access")
     if model.status == RESTRICTED_STATUS and not await has_model_grant(db, model.id, partner.id):
         raise HTTPException(404, "model_not_available")
+    if (
+        protocol == "videos/generations" and model.slug == KLING_PREVIEW and "draft_task" in body
+        and not get_settings().kling_45_draft_conversion_enabled
+    ):
+        raise InferenceAdmissionError(422, "unsupported_generation_control", failure_stage="request_context")
     draft_context = (
         await _resolve_draft_completion(db, partner.id, body)
         if protocol == "videos/generations" and "draft_task" in body

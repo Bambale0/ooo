@@ -581,6 +581,7 @@ async def test_kling_preview_draft_is_inherited_private_and_single_use(
 
     from app.generations.service import dispatch_generation_to_provider, poll_generation_provider
 
+    monkeypatch.setattr(get_settings(), "kling_45_draft_conversion_enabled", True)
     submitted = []
 
     def handler(request):

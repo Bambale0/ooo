@@ -58,17 +58,11 @@ LIMITS = {
         "Поддерживаются текст, первый кадр или первый и последний кадры по HTTPS. "
         "Соотношения сторон: 21:9, 16:9, 4:3, 1:1, 3:4, 9:16. По умолчанию 5 секунд и 16:9. "
         "Описание обязательно, до 40 000 байт UTF-8. Входные видео, аудио и отдельные референсы не принимаются. "
-        "Для рендера в 1080p передайте только model и draft_task.id с request_id готового черновика этого аккаунта "
-        "в течение 7 дней. Параметры и длительность наследуются. Для одного черновика принимается один рендер; "
-        "повтор того же запроса с прежним ключом идемпотентности вернёт ту же задачу. "
-        "Черновик и рендер оплачиваются отдельно по подтверждённым секундам каждого результата.",
+        "Черновик и готовое видео оплачиваются по подтверждённым секундам каждого результата.",
         "4–45 seconds; 1080p final, 480p with draft: true only. Use text, a first frame, or both boundary frames "
         "via HTTPS. Ratios: 21:9, 16:9, 4:3, 1:1, 3:4, 9:16. Defaults: 5 seconds and 16:9. Prompt required, up to "
         "40,000 UTF-8 bytes. Input videos, audio and separate reference lists are not supported. "
-        "To render a completed draft at 1080p, send only model and draft_task.id with its request_id from your "
-        "account within 7 days. Settings and duration carry over. Only one render is accepted for a draft; "
-        "reusing the same idempotency key returns the original job. Draft and final render are billed separately "
-        "on verified seconds.",
+        "Draft and final videos are billed on the verified seconds of each result.",
     ),
     "kling-4.0": (
         "3–30 сек; 720p / 1080p; до 10 изображений и 5 видео, всего 15; reference_audios не "
@@ -128,15 +122,30 @@ LIMITS = {
 }
 
 
-def render_native_video_reference(lang: str, enabled_models: set[str]) -> str:
+def render_native_video_reference(
+    lang: str, enabled_models: set[str], *, kling_draft_conversion: bool = False,
+) -> str:
     parts = []
     for model in sorted(enabled_models & REVIEWED_VIDEO_MODELS):
         parts.append(f'<section><h3 id="{escape(model)}">{escape(model)}</h3>')
         parts.append("<p>" + escape(LIMITS[model][0 if lang == "ru" else 1]) + "</p>")
         for example in EXAMPLES[model]:
+            if model == "kling-4.5-preview" and "draft_task" in example and not kling_draft_conversion:
+                continue
             parts.append("<pre><code>POST /v1/videos/generations\n" +
                          escape(json.dumps(example, ensure_ascii=False, indent=2)) + "</code></pre>")
         if model == "kling-4.5-preview":
+            if kling_draft_conversion:
+                directions = (
+                    "Для рендера в 1080p передайте только model и draft_task.id с request_id готового "
+                    "черновика этого аккаунта в течение 7 дней. Параметры и длительность наследуются. "
+                    "Один рендер на черновик; повторите прежний ключ идемпотентности, чтобы получить ту же задачу."
+                    if lang == "ru" else
+                    "To render a completed draft at 1080p, send only model and draft_task.id with its request_id "
+                    "from your account within 7 days. Settings and duration carry over. One render per draft; "
+                    "reuse the original idempotency key to recover the same job."
+                )
+                parts.append("<p>" + escape(directions) + "</p>")
             status = (
                 "Сохраните request_id из ответа 202. Статус: GET /v1/videos/{request_id}. "
                 "Когда задача готова, скачайте видео через GET /v1/videos/{request_id}/content."

@@ -173,5 +173,5 @@ async def test_public_docs_only_render_enabled_reviewed_models(client, db_sessio
     await db_session.commit()
     enabled = await client.get("/docs", params={"lang": lang})
     assert f'id="{KLING_PREVIEW}"' in enabled.text
-    assert "draft_task" in enabled.text
+    assert "draft_task" not in render_native_video_reference(lang, {KLING_PREVIEW})
     assert "0.0392" not in enabled.text

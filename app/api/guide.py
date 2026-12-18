@@ -127,7 +127,10 @@ async def _public_connection_guide(db: DbSession, lang: str, model: str = "", ou
         "<!-- enabled-models -->", enabled
     )
     anchor = '<h2 id="uploads">'
-    body = body.replace(anchor, render_native_video_reference(lang, video_models) + anchor, 1)
+    reference = render_native_video_reference(
+        lang, video_models, kling_draft_conversion=settings.kling_45_draft_conversion_enabled,
+    )
+    body = body.replace(anchor, reference + anchor, 1)
     model_anchor = '<h2 id="models">'
     body = body.replace(model_anchor, integration + model_anchor, 1)
     response = page(title, body, lang)

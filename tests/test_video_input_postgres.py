@@ -124,8 +124,10 @@ async def test_kling_preview_concurrent_conversion_reserves_one_job_per_exact_dr
     media_postgres_sessions, monkeypatch,
 ):
     from app.inference.service import InferenceAdmissionError
+    from app.infrastructure.config import get_settings
     from app.providers.models import ProviderAttempt, ProviderCredential
 
+    monkeypatch.setattr(get_settings(), "kling_45_draft_conversion_enabled", True)
     sessions = media_postgres_sessions
     model = "kling-4.5-preview"
     async with sessions() as db:

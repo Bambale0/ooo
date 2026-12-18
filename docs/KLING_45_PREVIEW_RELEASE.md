@@ -8,7 +8,9 @@ create retail prices, change provisioning, or mark a smoke run successful.
 - Supports a prompt, first frame or a pair of boundary frames. Reject
   references/editing/extension. Use the fixed ratios in the machine-readable
   catalog; the guide alone additionally advertises adaptive frame inputs.
-- Submit a 480p draft and later convert it to 1080p with the returned internal
+- The optional conversion route is disabled by default (KLING_45_DRAFT_CONVERSION_ENABLED=false).
+  Keep it disabled until the separate draft-to-final workflow succeeds upstream. When enabled,
+  submit a 480p draft and later convert it to 1080p with the returned internal
   generation ID. Resolve only the same partner/model in the seven-day
   window, keeping the original provider credential and billed duration. An
   accepted conversion consumes the slot; replay its original idempotency key.
