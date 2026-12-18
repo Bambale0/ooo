@@ -40,6 +40,7 @@ class Settings(BaseSettings):
         default=Decimal("0.30"), ge=0, lt=1, max_digits=5, decimal_places=4, allow_inf_nan=False
     )
     internal_min_rub_per_usdt: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
+    kling_45_draft_conversion_enabled: bool = False
     seedance_25_edit_markup_rub_per_second: Decimal | None = Field(default=None, ge=0, allow_inf_nan=False)
     happywan_only_tm_partner_id: str | None = None
     happywan_smoke_admin_partner_id: str | None = None

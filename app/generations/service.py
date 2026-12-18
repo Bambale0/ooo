@@ -13,7 +13,7 @@ from app.billing.service import (
     settle_confirmed_partner_charge,
     settle_generation_reserves,
 )
-from app.contracts.registry import normalized_video
+from app.contracts.registry import KLING_PREVIEW, normalized_video
 from app.generations.models import Generation
 from app.generations.video_recovery import active_video_poll_clause, is_usage_review, is_video_generation
 from app.infrastructure.config import get_settings
@@ -292,7 +292,10 @@ async def dispatch_generation_to_provider(
 
     if not await admit(db, generation.id, provider=provider):
         return None
-    draft_credential_id = (generation.request_payload or {}).get("draft_source_credential_id")
+    payload = generation.request_payload or {}
+    draft_credential_id = payload.get("draft_source_credential_id")
+    if generation.model_slug == KLING_PREVIEW:
+        draft_credential_id = draft_credential_id or payload.get("pinned_video_credential_id")
     draft_runtime_credential = (generation.request_payload or {}).get("draft_source_runtime_credential") is True
     if provider == PRIMARY_PROVIDER and draft_runtime_credential:
         settings = get_settings()
@@ -936,6 +939,8 @@ async def _queue_fallback_after_safe_failure(
     preferred_only: str | None = None,
 ) -> bool:
     if attempt.provider != PRIMARY_PROVIDER:
+        return False
+    if generation.model_slug == KLING_PREVIEW:
         return False
     selected = await select_fallback_provider(db, generation, after_provider=attempt.provider)
     if selected is None:
