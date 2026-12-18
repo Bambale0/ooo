@@ -9,7 +9,9 @@ from app.infrastructure.config import get_settings
 from app.telegram.app import create_dispatcher
 
 
-@pytest.mark.parametrize("action", ["admin_menu", "admin_apps:0", "admin_stw", "admin_health"])
+@pytest.mark.parametrize("action", [
+    "admin_menu", "admin_apps:0", "admin_stw", "admin_health", "admin_growth:30", "admin_growth:7",
+])
 async def test_non_admin_cannot_invoke_admin_callbacks(action, monkeypatch):
     monkeypatch.setattr(get_settings(), "admin_telegram_id", "999")
     bot = Bot(token="123456:TEST_TOKEN")

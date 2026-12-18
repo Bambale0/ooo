@@ -2,6 +2,8 @@
 
 [Публичный прайс в рублях](https://api.xn--e1aikcel5c5a.online/prices) · [Документация API](https://xn--e1aikcel5c5a.online/docs)
 
+[Воронка активации API (администрирование)](docs/GROWTH_FUNNEL.md)
+
 Закрытый B2B SaaS/API-сервис для партнёров, которые встраивают AI-генерацию в свои продукты и боты. Партнёр получает единый API Нейроныча, пополняет общий RUB-баланс, запускает генерации и сам определяет цену для своего конечного пользователя.
 
 Первый upstream provider — ArgoLink, но ядро проектируется provider-agnostic: provider-specific ключи, task IDs, routing, закупочная стоимость и raw errors остаются внутренними.

@@ -1,0 +1,240 @@
+"""Growth-01: decision-grade milestones from existing durable business records."""
+
+import os
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from uuid import uuid4
+
+import pytest
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from app.accounts.models import ApiKey, Partner
+from app.billing.models import LedgerEntry
+from app.generations.models import Generation
+from app.media.models import MediaAsset
+from app.payments.models import PaymentInvoice, PaymentRefund
+
+START = datetime(2025, 12, 1, tzinfo=UTC)
+END = START + timedelta(days=7)
+AS_OF = START + timedelta(days=14)
+URL = "/api/v1/reporting/growth/funnel"
+PARAMS = {"cohort_from": START.isoformat(), "cohort_to": END.isoformat(), "as_of": AS_OF.isoformat()}
+
+
+async def partner(db, name, *, created_at=START, admin=False):
+    owner = Partner(company_name=name, project_name="test", created_at=created_at, is_admin=admin)
+    db.add(owner)
+    await db.flush()
+    return owner
+
+
+async def key(db, owner, name):
+    db.add(ApiKey(partner_id=owner.id, name=name, key_hash=f"test-hash-{name}", key_prefix="test", created_at=START))
+    await db.flush()
+
+
+async def gen(db, owner, name, *, status="completed", finalized=None, result=None, charge=None, payload=None,
+              mode="chat/completions"):
+    g = Generation(
+        partner_id=owner.id, model_id="model", model_slug="test", mode=mode, resolution="default",
+        idempotency_key=name, partner_price_rub=Decimal("9"), prompt="not for analytics", status=status,
+        created_at=START, client_finalized_at=finalized, result_url=result, actual_charge_rub=charge,
+        billing_status="charged" if charge is not None else "pending", request_payload=payload,
+    )
+    db.add(g)
+    await db.flush()
+    return g
+
+
+async def ledger(db, owner, op, idem, amount, *, at=START, generation_id=None):
+    db.add(LedgerEntry(partner_id=owner.id, operation_type=op, amount_rub=Decimal(amount),
+                       balance_after_rub=Decimal("0"), idempotency_key=idem, created_at=at,
+                       generation_id=generation_id))
+    await db.flush()
+
+
+async def invoice(db, owner, name, *, amount="100", at=START, paid=True, credited=True, proof=True):
+    item = PaymentInvoice(partner_id=owner.id, provider="lava_top", provider_reference=name,
+                          idempotency_key=name, requested_rub=Decimal(amount), created_at=START,
+                          status="credited" if credited else "paid_waiting_credit",
+                          paid_at=at if paid else None, credited_at=at if credited else None)
+    db.add(item)
+    await db.flush()
+    if proof:
+        await ledger(db, owner, "payment_credit", f"payment-credit-retail:{item.id}", amount, at=at)
+    return item
+
+
+async def test_growth_funnel_distinguishes_real_milestones_and_cash(client, db_session, admin_headers):
+    db = db_session
+    a = await partner(db, "first")
+    b = await partner(db, "second")
+    c = await partner(db, "no-evidence")
+    staff = await partner(db, "internal", admin=True)
+    outside = await partner(db, "other-cohort", created_at=START - timedelta(days=1))
+    await key(db, a, "one")
+    await key(db, a, "two")
+    await key(db, b, "three")
+    # Neither a queued request, failed result, trial, playground nor history with
+    # no durable completion timestamp can convert a commercial partner.
+    await gen(db, a, "queued", status="queued", finalized=START)
+    await gen(db, c, "failed", status="failed", finalized=START)
+    await gen(db, c, "trial", finalized=START, payload={"trial_telegram_id": "test"})
+    await gen(db, c, "playground:abc", finalized=START)
+    await gen(db, c, "legacy-unknown")
+    await gen(db, c, "video-without-asset", mode="videos/generations",
+              finalized=START, result="https://example.test/unverified")
+    await gen(db, a, "first-success", finalized=START + timedelta(days=1))
+    paid = await gen(db, a, "second-success", finalized=START + timedelta(days=2), charge=Decimal("9.00"))
+    await ledger(db, a, "generation_usage_charge", f"generation-usage:{paid.id}", "-9",
+                 generation_id=paid.id, at=START + timedelta(days=2))
+    # Historical video asset is durable completion evidence. No guessed created_at fallback.
+    video = await gen(db, b, "video", mode="videos/generations", result="https://example.test/result")
+    db.add(MediaAsset(generation_id=video.id, partner_id=b.id, kind="video", status="provider_ready",
+                      provider="test", provider_content_url="https://example.test/upstream",
+                      public_url=video.result_url, created_at=START + timedelta(days=2)))
+    await gen(db, staff, "internal", finalized=START)
+    await gen(db, outside, "outside", finalized=START)
+    first = await invoice(db, a, "first-payment", amount="100", at=START + timedelta(days=3))
+    await invoice(db, a, "repeat-payment", amount="200", at=START + timedelta(days=4))
+    await invoice(db, b, "single-payment", amount="50", at=START + timedelta(days=2))
+    await invoice(db, c, "no-credit", credited=False, proof=False)
+    await invoice(db, c, "no-ledger", proof=False)
+    missing_ref = await invoice(db, c, "no-external-reference")
+    missing_ref.provider_reference = None
+    # Legacy confirmed credits may have no paid_at; ledger and external ID still prove credit.
+    first.paid_at = None
+    await invoice(db, staff, "staff-payment")
+    await invoice(db, outside, "outside-payment")
+    await invoice(db, b, "future-payment", at=AS_OF + timedelta(days=1))
+    # Correction preserves the purchase milestone and changes net, not gross.
+    refund = PaymentRefund(payment_invoice_id=first.id, amount_rub=Decimal("40"),
+                           idempotency_key="refund", reason="test", created_at=START + timedelta(days=5))
+    db.add(refund)
+    first.status = "partially_refunded"
+    first.refunded_rub = Decimal("40")
+    await db.flush()
+    await ledger(db, a, "payment_refund_adjustment", f"payment-refund-retail:{refund.id}", "-40",
+                 at=START + timedelta(days=5))
+    await ledger(db, c, "manual_adjustment", "manual-extra", "999")
+    await db.commit()
+    response = await client.get(URL, params=PARAMS, headers=admin_headers)
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["counts"] == {
+        "partner_registered": 3, "first_api_key_created": 2, "first_api_success": 2,
+        "first_paid_api_success": 1, "first_topup_credited": 2, "repeat_topup_credited": 1,
+        "topup_credited": 3,
+    }
+    assert result["cash"] == {"gross_credited_rub": "350.00", "refunds_rub": "40.00", "net_credited_rub": "310.00"}
+    assert result["data_quality"]["credited_invoices_without_evidence"] == 2
+    assert result["data_quality"]["completed_generations_without_timestamp"] == 2
+    assert response.headers["cache-control"] == "private, no-store"
+    assert (await client.get(URL, params=PARAMS, headers=admin_headers)).json() == result
+
+
+async def test_growth_funnel_requires_admin_and_bounded_aware_dates(client, admin_headers):
+    assert (await client.get(URL, params=PARAMS)).status_code == 401
+    assert (await client.get(URL, params=PARAMS, headers={"Authorization": "Bearer partner-key"})).status_code == 401
+    invalid = {**PARAMS, "cohort_to": START.isoformat()}
+    assert (await client.get(URL, params=invalid, headers=admin_headers)).status_code == 422
+    invalid = {**PARAMS, "cohort_from": "2025-12-01T00:00:00"}
+    assert (await client.get(URL, params=invalid, headers=admin_headers)).status_code == 422
+
+
+async def test_growth_uses_real_native_and_credit_replay_paths(client, db_session, admin_headers, monkeypatch):
+    import httpx
+
+    from app.payments.service import credit_paid_invoice, record_confirmed_refund
+    from tests.test_native_inference import setup
+
+    calls = []
+
+    def handler(request):
+        calls.append(request.method)
+        return httpx.Response(200, json={
+            "id": "private-id", "output": [{"type": "message", "content": [{"type": "output_text", "text": "OK"}]}],
+            "usage": {"input_tokens": 10, "output_tokens": 20},
+        })
+
+    db = db_session
+    owner, headers, upstream = await setup(db, monkeypatch, handler)
+    try:
+        body = {"model": "gpt-5.4", "input": "Hello"}
+        response = await client.post("/v1/responses", headers=headers, json=body)
+        assert response.status_code == 200
+        assert (await client.post("/v1/responses", headers=headers, json=body)).status_code == 200
+        assert calls == ["POST"]
+        g = await db.get(Generation, response.json()["id"])
+        assert g.request_payload["growth_origin"] == "api"
+        payments = []
+        for number in (8123, 8124):
+            item = PaymentInvoice(partner_id=owner.id, provider="crypto_pay", provider_invoice_id=number,
+                                  idempotency_key=f"credit-{number}", requested_rub=Decimal("100"),
+                                  status="paid_waiting_credit")
+            db.add(item)
+            await db.flush()
+            await credit_paid_invoice(db, payment_id=item.id)
+            await db.commit()
+            await credit_paid_invoice(db, payment_id=item.id)
+            await db.commit()
+            payments.append(item)
+        for _ in range(2):
+            await record_confirmed_refund(db, payment_id=payments[0].id, amount_rub=Decimal("25"),
+                                          idempotency_key="refund-1", reason="test")
+            await db.commit()
+        end = datetime.now(UTC)
+        params = {"cohort_from": (end - timedelta(days=1)).isoformat(), "cohort_to": end.isoformat()}
+        result = await client.get(URL, params=params, headers=admin_headers)
+        assert result.status_code == 200, result.text
+        counts = result.json()["counts"]
+        assert counts["first_api_success"] == counts["first_paid_api_success"] == 1
+        assert counts["first_topup_credited"] == counts["repeat_topup_credited"] == 1
+        assert counts["topup_credited"] == 2
+        assert result.json()["cash"] == {"gross_credited_rub": "200.00", "refunds_rub": "25.00",
+                                          "net_credited_rub": "175.00"}
+    finally:
+        await upstream.aclose()
+
+
+async def test_growth_funnel_empty_cohort(client, admin_headers):
+    response = await client.get(URL, params=PARAMS, headers=admin_headers)
+    assert response.status_code == 200
+    report = response.json()
+    assert set(report["counts"].values()) == {0}
+    assert set(report["cash"].values()) == {"0.00"}
+    assert set(report["data_quality"].values()) == {0}
+
+
+@pytest.mark.integration
+async def test_growth_projection_on_migrated_postgres():
+    """Exercise JSON and numeric expressions against actual Postgres, not just SQLite."""
+    from app.reporting.growth import growth_funnel
+
+    url = os.getenv("TEST_POSTGRES_DATABASE_URL")
+    if not url:
+        pytest.skip("TEST_POSTGRES_DATABASE_URL is not configured")
+    engine = create_async_engine(url)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    tag = str(uuid4())
+    cohort_start = datetime(2000, 1, 1, tzinfo=UTC)
+    try:
+        async with factory() as db:
+            owner = await partner(db, tag, created_at=cohort_start)
+            await key(db, owner, tag)
+            paid = await gen(db, owner, tag, finalized=START, charge=Decimal("9.00"), payload={"growth_origin": "api"})
+            await ledger(db, owner, "generation_usage_charge", f"generation-usage:{paid.id}", "-9",
+                         generation_id=paid.id)
+            await gen(db, owner, f"playground:{tag}", finalized=START, payload={"growth_origin": "playground"})
+            await invoice(db, owner, f"one-{tag}")
+            await invoice(db, owner, f"two-{tag}")
+            report = await growth_funnel(db, cohort_start, cohort_start + timedelta(days=1), AS_OF)
+            assert report["counts"] == {
+                "partner_registered": 1, "first_api_key_created": 1, "first_api_success": 1,
+                "first_paid_api_success": 1, "first_topup_credited": 1, "repeat_topup_credited": 1,
+                "topup_credited": 2,
+            }
+            assert report["cash"]["gross_credited_rub"] == "200.00"
+            await db.rollback()
+    finally:
+        await engine.dispose()
