@@ -18,6 +18,7 @@ from app.contracts.registry import (
     GEMINI_PROTOCOL,
     HAPPYWAN_MODEL,
     MODELS,
+    OPERATOR_BLOCKLIST,
     PROTOCOLS,
     TEXT_BILLING_PROTOCOLS,
     image_reference_limit,
@@ -164,7 +165,8 @@ def scrub(data, generation_id):
 
 @router.get("/models")
 async def models(db: DbSession):
-    rows = (await db.execute(select(Model).where(Model.status == "production").order_by(Model.slug))).scalars()
+    query = select(Model).where(Model.status == "production", Model.slug.not_in(OPERATOR_BLOCKLIST))
+    rows = (await db.execute(query.order_by(Model.slug))).scalars()
     return {
         "object": "list",
         "data": [{"id": m.slug, "object": "model", "owned_by": "neironych"} for m in rows if m.slug in MODELS],

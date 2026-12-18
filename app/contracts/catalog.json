@@ -1018,10 +1018,10 @@
         "tiers": []
       },
       "video_output_resolutions": ["720p", "1080p", "4k"],
+      "video_input_mode": "video_input",
       "publication_blocker": "seedance_26_procurement_and_settlement_unverified",
       "checked_at": "2026-12-18",
-      "source": "https://argolink.io/en/models/seedance-2.6",
-      "source_revision": "a47314b84070c74f"
+      "source": "https://argolink.io/en/models/seedance-2.6"
     },
     "seedance-2.5-flash": {
       "category": "video",

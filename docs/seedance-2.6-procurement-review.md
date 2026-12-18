@@ -18,5 +18,5 @@ The model-scoped receipt validator handles the documented reference minimum ceil
 hundredth-second settled quantity. For 5s output and a 2.4s video reference,
 billable duration is 9s, not the 8s old measured-reserve path would infer.
 Admission retains the full documented input bound; the old measured-reserve
-path is not applied. Verify a provider receipt and the wallet replay integration
-before removing the hold.
+path is not applied. Synthetic wallet replay verifies settlement once after late receipt recovery.
+Verify a real provider receipt before removing the hold.

@@ -55,7 +55,8 @@ async def create_model(payload: ModelCreate, db: DbSession) -> Model:
 
 @router.get("/models", response_model=list[ModelRead])
 async def list_models(db: DbSession) -> list[Model]:
-    result = await db.execute(select(Model).where(Model.status == "production").order_by(Model.slug))
+    query = select(Model).where(Model.status == "production", Model.slug.not_in(OPERATOR_BLOCKLIST))
+    result = await db.execute(query.order_by(Model.slug))
     return list(result.scalars().all())
 
 
@@ -399,7 +400,7 @@ async def list_pricing(db: DbSession) -> list[PricingRead]:
     result = await db.execute(
         select(Model, PartnerPrice)
         .join(PartnerPrice, PartnerPrice.model_id == Model.id)
-        .where(Model.status == "production")
+        .where(Model.status == "production", Model.slug.not_in(OPERATOR_BLOCKLIST))
         .order_by(Model.slug, PartnerPrice.mode, PartnerPrice.resolution)
     )
     rows = [
@@ -433,7 +434,8 @@ async def list_my_pricing(db: DbSession, auth: PartnerAuth = Depends(get_partner
     from app.catalog.pricing import effective_partner_prices
 
     fx = (await current_fx(db))["rate"]
-    models = list((await db.scalars(select(Model).where(Model.status == "production").order_by(Model.slug))).all())
+    query = select(Model).where(Model.status == "production", Model.slug.not_in(OPERATOR_BLOCKLIST))
+    models = list((await db.scalars(query.order_by(Model.slug))).all())
     result = []
     for model in models:
         rates = await effective_partner_prices(db, partner_id=auth.partner.id, model_id=model.id, fx=fx)
