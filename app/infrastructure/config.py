@@ -143,6 +143,7 @@ class Settings(BaseSettings):
     worker_retry_base_seconds: float = 5.0
     worker_retry_max_seconds: float = 300.0
     worker_provider_processing_timeout_seconds: float = 30 * 60
+    worker_happywan_processing_timeout_seconds: float = Field(default=2 * 60 * 60, gt=0)
     worker_shutdown_grace_seconds: float = 25.0
     webhook_timeout_seconds: float = Field(default=10.0, gt=0)
     webhook_retry_interval_seconds: float = Field(default=15 * 60, gt=0)

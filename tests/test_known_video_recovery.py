@@ -363,3 +363,31 @@ async def test_repeated_missing_usage_preserves_backoff_counter(db_session, monk
         await poll_generation_provider(db_session, generation)
         assert attempt.retry_count == initial + index + 1
         assert generation.status == "reconciliation_required"
+
+
+@pytest.mark.parametrize(
+    ("model_slug", "age_minutes", "expected_status"),
+    [
+        ("happywan", 83, "processing"),
+        ("happywan", 119, "processing"),
+        ("happywan", 121, "timeout"),
+        ("seedance-2.5", 31, "timeout"),
+    ],
+)
+async def test_accepted_happywan_processing_window(db_session, monkeypatch, model_slug, age_minutes, expected_status):
+    partner, generation, attempt = await seeded(db_session)
+    generation.model_slug = model_slug
+    attempt.created_at = utc_now() - timedelta(minutes=age_minutes)
+    adapter = adapter_for(monkeypatch, result("processing"))
+
+    await poll_generation_provider(db_session, generation)
+    await db_session.refresh(partner)
+    assert generation.status == expected_status
+    if expected_status == "processing":
+        adapter.poll_generation.assert_awaited_once_with(attempt.provider_task_id)
+        assert generation.public_error_code is None
+        assert partner.balance_rub == Decimal("20")
+    else:
+        adapter.poll_generation.assert_not_awaited()
+        assert generation.public_error_code == "generation_timeout"
+        assert partner.balance_rub == Decimal("100")

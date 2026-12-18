@@ -489,13 +489,15 @@ async def poll_generation_provider(
     settings = get_settings()
     usage_review = is_usage_review(generation, attempt)
     reconciling_late_success = generation.status == "timeout" or attempt.status == "timeout"
+    processing_timeout = settings.worker_provider_processing_timeout_seconds
+    if generation.model_slug == "happywan":
+        # This path only handles accepted attempts with a durable task ID.
+        # Unknown submissions and retry deadlines keep their existing budget.
+        processing_timeout = max(processing_timeout, settings.worker_happywan_processing_timeout_seconds)
     if (
         not usage_review
         and not reconciling_late_success
-        and is_older_than(
-            attempt.created_at,
-            settings.worker_provider_processing_timeout_seconds,
-        )
+        and is_older_than(attempt.created_at, processing_timeout)
     ):
         attempt.status = "timeout"
         attempt.public_error_code = "generation_timeout"
