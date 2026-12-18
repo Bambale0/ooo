@@ -154,6 +154,7 @@ async def create_generation(
         request_payload={
             "fx": fx_snapshot(fx_data),
             "api_key_id": auth.api_key.id,
+            "growth_origin": auth.request_origin,
             "duration_seconds": payload.duration_seconds,
             "aspect_ratio": payload.aspect_ratio,
             "reference_images": [reference.model_dump() for reference in payload.reference_images],

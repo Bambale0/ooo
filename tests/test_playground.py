@@ -195,6 +195,7 @@ async def test_video_uses_durable_queue_and_paid_settlement(browser, db_session,
     assert again.json()['request_id'] == generation_id
     assert row.partner_price_rub == Decimal('120')
     assert 'trial_telegram_id' not in row.request_payload
+    assert row.request_payload['growth_origin'] == 'playground'
     attempt = await dispatch_generation_to_provider(db_session, row)
     attempt.next_poll_at = None
     await db_session.commit()

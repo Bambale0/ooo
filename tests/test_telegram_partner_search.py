@@ -332,3 +332,17 @@ async def test_partner_management_denies_nonadmin(cabinet, db_session, callback)
     methods = await feed(user=456, callback=callback)
     assert all(owner.telegram_id not in (getattr(method, "text", "") or "") for method in methods)
     assert (await db_session.get(BotDialog, "456")) is None
+
+
+async def test_growth_funnel_is_reachable_in_admin_menu(cabinet, db_session):
+    feed, _ = cabinet
+    await partner(db_session, "growth-test-partner")
+    await db_session.commit()
+    menu = await feed(user=999, callback="admin_menu")
+    assert "admin_growth:30" in button_data(menu)
+    screen = await feed(user=999, callback="admin_growth:30")
+    assert "Воронка API" in screen[-1].text
+    assert "Регистрации: 1" in screen[-1].text
+    assert "Первый успешный API-запрос: 0" in screen[-1].text
+    assert "Чистые пополнения: 0.00 ₽" in screen[-1].text
+    assert "admin_growth:7" in button_data(screen)

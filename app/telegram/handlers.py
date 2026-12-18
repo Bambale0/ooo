@@ -841,6 +841,7 @@ async def admin_callback(event, db, dialog, data: str) -> None:
                 ("Заявки", "admin_apps:0"),
                 ("🤖 Заявки на разработку", "admin_dev:0"),
                 ("Платежи", "admin_payments:0"),
+                ("Воронка API", "admin_growth:30"),
                 ("Казначейство", "admin_stw"),
                 ("Цены, возвраты и сверки", "admin_ops"),
                 ("InfAI: модели и цены", "admin_infai"),
@@ -851,6 +852,11 @@ async def admin_callback(event, db, dialog, data: str) -> None:
                 ("Состояние", "admin_health"),
             ),
         )
+    elif data in {"admin_growth:7", "admin_growth:30"}:
+        from app.telegram.growth import show_growth
+
+        reset(dialog)
+        await show_growth(event, db, int(data.split(":")[1]))
     elif data == "admin_argolink_pool":
         from app.telegram.argolink_key_pool import show_pool
 

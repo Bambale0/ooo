@@ -344,6 +344,7 @@ async def reserve(
         "native_deadline_seconds": get_settings().native_request_timeout_seconds,
         "native_usage_reconciliation_seconds": get_settings().native_usage_reconciliation_seconds,
         "api_key_id": auth.api_key.id,
+        "growth_origin": "trial" if trial_telegram_id is not None else auth.request_origin,
     }
     if MODELS[model.slug].get("token_image") is True:
         snapshot["token_image_billing"] = True

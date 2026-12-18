@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy import select
@@ -17,6 +17,7 @@ DbSession = Annotated[AsyncSession, Depends(get_db_session)]
 class PartnerAuth:
     partner: Partner
     api_key: ApiKey
+    request_origin: Literal["api", "playground"] = "api"
 
 
 async def require_admin(

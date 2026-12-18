@@ -71,7 +71,7 @@ async def _auth(db, partner, key_id: str) -> PartnerAuth:
     ))
     if key is None:
         raise HTTPException(404, "api_key_not_available")
-    return PartnerAuth(partner=partner, api_key=key)
+    return PartnerAuth(partner=partner, api_key=key, request_origin="playground")
 
 
 async def _model(db, partner, slug: str) -> Model:
