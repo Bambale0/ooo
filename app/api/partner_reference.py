@@ -231,6 +231,7 @@ VIDEO_LIMITS = (
     ("kling-3.0", "3–15", "720p, 1080p, 4k", "0 / 0 / 0 / 0"),
     ("kling-4.0-flash", "3–20", "720p", "0 / 0 / 0 / 0"),
     ("magi-2", "4–30", "1080p", "0 / 0 / 0 / 0"),
+    ("seedance-2.6", "4–30", "720p, 1080p, 4k", "30 / 10 / 10 / 50"),
     ("seedance-2.5-flash", "4–30", "480p, 720p", "10 / 5 / 5 / 20"),
     ("seedance-2.5", "4–30", "480p, 720p, 1080p", "30 / 10 / 10 / 50"),
     ("seedance-2.5-self-developed-nsfw", "4–30", "720p, 1080p", "30 / 10 / 10 / 50"),
@@ -756,6 +757,19 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
         ),
         (row for row in VIDEO_LIMITS if video_models is None or row[0] in video_models),
     )
+    if video_models is not None and "seedance-2.6" in video_models:
+        body += p(
+            "Seedance 2.6: prompt обязателен для всех режимов, до 15 000 символов и 40 000 байт. "
+            "Для первого и последнего кадров используйте aspect_ratio=adaptive; не смешивайте кадры с референсами. "
+            "Аудиореференсы требуют фото или видео. Видео и аудио: 2–30 секунд на файл, до 30 секунд на тип. "
+            "480p, черновики, edit и extend не поддерживаются. Для видео на входе применяется тариф video_input "
+            "и подтверждённое usage.billed_seconds_exact.",
+            "Seedance 2.6: a prompt is required in every mode, up to 15,000 characters and 40,000 bytes. "
+            "Use aspect_ratio=adaptive for first and last frames; do not combine frames with references. "
+            "Audio references require an image or video. Videos and audio: 2–30 seconds each, up to 30 per type. "
+            "480p, drafts, edit and extend are unsupported. Video input uses the video_input rate and "
+            "confirmed usage.billed_seconds_exact.",
+        )
     body += p(
         "Self-Developed NSFW: используйте точный Model ID из таблицы. Правила кадров, референсов и аудио "
         "соответствуют семейству Seedance 2.0 или 2.5; версия 2.5 также поддерживает edit. "
