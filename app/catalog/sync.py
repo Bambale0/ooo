@@ -28,6 +28,18 @@ def effective_procurement(entry: dict) -> dict:
             )
             for tier in effective["tiers"]
         }
+    if entry.get("id") == "seedance-2.6":
+        # The catalog puts the 720p multiplier at the root and overrides the
+        # 1080p/4K multipliers per tier. The model card publishes 3-decimal rates.
+        default_multiplier = Decimal(str(effective.pop("reference_video_multiplier")))
+        tiers = effective["tiers"]
+        effective["video_input_tiers"] = {
+            tier["label"]: (
+                Decimal(str(tier["price"])) * Decimal(str(tier.get("reference_video_multiplier", default_multiplier)))
+            ).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+            for tier in tiers
+        }
+        effective["tiers"] = [{"label": tier["label"], "price": tier["price"]} for tier in tiers]
     if entry.get("id") == "kling-4.0":
         multiplier = Decimal(str(effective.pop("reference_video_multiplier")))
         effective["video_input_tiers"] = {

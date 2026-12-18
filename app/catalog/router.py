@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from app.accounts.models import Partner
 from app.api.dependencies import DbSession, PartnerAuth, get_partner_auth, require_admin
-from app.catalog.access import grant_model_access, revoke_model_access
+from app.catalog.access import catalog_access_clause, grant_model_access, revoke_model_access
 from app.catalog.margin_policy import minimum_partner_price
 from app.catalog.models import (
     Model,
@@ -29,7 +29,7 @@ from app.catalog.schemas import (
     PricingRead,
 )
 from app.catalog.video_edit_pricing import EDIT_MODE, EDIT_MODEL, edit_markup, retail_rate, standard_partner_rate
-from app.contracts.registry import MODELS, OPERATOR_BLOCKLIST
+from app.contracts.registry import MODELS, OPERATOR_BLOCKLIST, SEEDANCE_26
 from app.infrastructure.config import get_settings
 
 router = APIRouter()
@@ -42,6 +42,8 @@ router = APIRouter()
     dependencies=[Depends(require_admin)],
 )
 async def create_model(payload: ModelCreate, db: DbSession) -> Model:
+    if payload.slug == SEEDANCE_26 and (payload.status != "disabled" or payload.has_successful_smoke):
+        raise HTTPException(409, "seedance_26_use_reviewed_activation")
     if payload.slug in OPERATOR_BLOCKLIST and payload.status != "disabled":
         raise HTTPException(409, "operator_model_blocked")
     if payload.status == "production":
@@ -55,7 +57,8 @@ async def create_model(payload: ModelCreate, db: DbSession) -> Model:
 
 @router.get("/models", response_model=list[ModelRead])
 async def list_models(db: DbSession) -> list[Model]:
-    result = await db.execute(select(Model).where(Model.status == "production").order_by(Model.slug))
+    query = select(Model).where(Model.status == "production", catalog_access_clause())
+    result = await db.execute(query.order_by(Model.slug))
     return list(result.scalars().all())
 
 
@@ -73,6 +76,8 @@ async def update_model_enable_gates(
     model = model_result.scalar_one_or_none()
     if model is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="model_not_found")
+    if model.slug == SEEDANCE_26 and payload.has_successful_smoke and not model.has_successful_smoke:
+        raise HTTPException(409, "seedance_26_use_reviewed_activation")
     model.has_provider_integration = payload.has_provider_integration
     model.has_public_docs = payload.has_public_docs
     model.has_successful_smoke = payload.has_successful_smoke
@@ -123,6 +128,8 @@ async def enable_restricted_model(model_slug: str, db: DbSession) -> Model:
         or model.modality != {"chat": "llm", "image": "image", "video": "video"}[MODELS[model.slug]["category"]]
     ):
         raise HTTPException(status_code=409, detail="model_contract_not_supported")
+    if model.slug == SEEDANCE_26:
+        raise HTTPException(409, "seedance_26_use_reviewed_activation")
     if model.slug in OPERATOR_BLOCKLIST:
         raise HTTPException(409, "operator_model_blocked")
     if MODELS[model.slug].get("publication_blocker"):
@@ -399,7 +406,7 @@ async def list_pricing(db: DbSession) -> list[PricingRead]:
     result = await db.execute(
         select(Model, PartnerPrice)
         .join(PartnerPrice, PartnerPrice.model_id == Model.id)
-        .where(Model.status == "production")
+        .where(Model.status == "production", catalog_access_clause())
         .order_by(Model.slug, PartnerPrice.mode, PartnerPrice.resolution)
     )
     rows = [
@@ -433,7 +440,8 @@ async def list_my_pricing(db: DbSession, auth: PartnerAuth = Depends(get_partner
     from app.catalog.pricing import effective_partner_prices
 
     fx = (await current_fx(db))["rate"]
-    models = list((await db.scalars(select(Model).where(Model.status == "production").order_by(Model.slug))).all())
+    query = select(Model).where(Model.status == "production", catalog_access_clause())
+    models = list((await db.scalars(query.order_by(Model.slug))).all())
     result = []
     for model in models:
         rates = await effective_partner_prices(db, partner_id=auth.partner.id, model_id=model.id, fx=fx)

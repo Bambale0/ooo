@@ -16,6 +16,7 @@ from app.api.partner_reference import EXAMPLES as MEDIA_EXAMPLES
 from app.api.partner_reference import VIDEO_LIMITS, nano3_8k_examples
 from app.api.text_reference import EXAMPLES as TEXT_EXAMPLES
 from app.api.text_reference import PUBLIC_TEXT_MODELS
+from app.catalog.access import catalog_access_clause
 from app.catalog.models import Model, PartnerModelGrant
 from app.contracts.registry import GEMINI_PROTOCOL, MODELS, image_reference_limit, validate_request
 from app.infrastructure.urls import docs_url
@@ -54,7 +55,7 @@ async def documented_models(db, partner_id=None):
     """Public contracts, plus explicitly granted restricted models for this partner."""
     query = select(Model)
     if partner_id is None:
-        query = query.where(Model.status == "production")
+        query = query.where(Model.status == "production", catalog_access_clause())
     else:
         query = query.outerjoin(
             PartnerModelGrant,
@@ -63,7 +64,7 @@ async def documented_models(db, partner_id=None):
                 PartnerModelGrant.partner_id == partner_id,
                 PartnerModelGrant.revoked_at.is_(None),
             ),
-        ).where(or_(Model.status == "production", and_(
+        ).where(catalog_access_clause(), or_(Model.status == "production", and_(
             Model.status == "restricted", PartnerModelGrant.id.is_not(None),
         )))
     rows = (await db.execute(query.order_by(Model.modality, Model.name, Model.id))).scalars().all()

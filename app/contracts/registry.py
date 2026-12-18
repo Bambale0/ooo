@@ -27,6 +27,8 @@ SEEDANCE = {name for name in MODELS if name.startswith("seedance-")}
 # family membership so a newly contracted variant cannot silently inherit the 2.0
 # limits (15s, 9 references, audio-needs-visual) that differ from the provider card.
 SEEDANCE_25_FAMILY = {"seedance-2.5", "seedance-2.5-self-developed-nsfw", "seedance-2.5-flash"}
+SEEDANCE_26 = "seedance-2.6"
+SEEDANCE_LONG_FAMILY = SEEDANCE_25_FAMILY | {SEEDANCE_26}
 KLING_MODELS = {"kling-4.0"}
 KLING_PREVIEW = "kling-4.5-preview"
 KLING_PREVIEW_RATIOS = {"21:9", "16:9", "4:3", "1:1", "3:4", "9:16"}
@@ -302,7 +304,7 @@ def video_duration_limits(model):
     url_video = seedance or kling or minimax or wan
     if model == HAPPYWAN_MODEL:
         return 2, 45
-    maximum = 30 if model in SEEDANCE_25_FAMILY or kling or wan else 15
+    maximum = 30 if model in SEEDANCE_LONG_FAMILY or kling or wan else 15
     minimum = 2 if model == "wan-3" else 3 if kling else 4 if url_video else 1
     return minimum, maximum
 
@@ -319,7 +321,7 @@ def video_reference_limits(model):
         (10, 5, 5, 20)
         if model == "seedance-2.5-flash"
         else (30, 10, 10, 50)
-        if model in SEEDANCE_25_FAMILY
+        if model in SEEDANCE_LONG_FAMILY
         else (9, 3, 3, 12)
         if minimax
         else (9, 3, 3, 12)
@@ -346,7 +348,7 @@ def video_aspect_ratios(model, *, refs=False, start=False, edit=False):
     if kling:
         ratios = {"21:9", "16:9", "1:1", "9:16"} | ({"adaptive"} if refs else set())
     if seedance and start:
-        ratios = {"adaptive"} if model in SEEDANCE_25_FAMILY else ratios | {"adaptive"}
+        ratios = {"adaptive"} if model in SEEDANCE_LONG_FAMILY else ratios | {"adaptive"}
     if edit:
         ratios = {"adaptive"}
     if minimax and (refs or start):
@@ -528,9 +530,11 @@ def validate_video(original: dict[str, Any]) -> None:
     prompt = body.get("prompt", "")
     if (not prompt.strip() and not (refs or start)) or ((edit or extend or wan or minimax) and not prompt.strip()):
         raise ValueError("prompt_required")
-    if kling and not prompt.strip():
+    if (kling or model == SEEDANCE_26) and not prompt.strip():
         raise ValueError("prompt_required")
     if (seedance and len(prompt.encode()) > 40000) or (wan and len(prompt) > 20000) or (minimax and len(prompt) > 7000):
+        raise ValueError("prompt_too_long")
+    if model == SEEDANCE_26 and len(prompt) > 15_000:
         raise ValueError("prompt_too_long")
     if kling and len(prompt) > (26000 if prompt.isascii() else 11000):
         raise ValueError("prompt_too_long")
@@ -553,9 +557,10 @@ def validate_video(original: dict[str, Any]) -> None:
             if "seed" in body or body.get("watermark") is True:
                 raise ValueError("unsupported_generation_control")
         else:
-            # Seedance 2.5 supports a silent result. Reject boolean lookalikes.
+            # Only these reviewed variants accept a silent result.
+            can_mute = model in {"seedance-2.5", "seedance-2.5-flash", SEEDANCE_26}
             if (
-                model in {"seedance-2.5", "seedance-2.5-flash"}
+                can_mute
                 and "generate_audio" in body
                 and not isinstance(body["generate_audio"], bool)
             ):
@@ -563,7 +568,7 @@ def validate_video(original: dict[str, Any]) -> None:
             if (
                 "seed" in body
                 or body.get("watermark") is True
-                or (body.get("generate_audio") is False and model not in {"seedance-2.5", "seedance-2.5-flash"})
+                or (body.get("generate_audio") is False and not can_mute)
             ):
                 raise ValueError("unsupported_generation_control")
         if task_type not in {"auto", "reference", "edit", "extend"}:
@@ -590,7 +595,7 @@ def video_reserve_seconds(original: dict[str, Any]) -> int:
     )
     # Provider validates actual media lengths. Reserve the documented upper bound,
     # never trust a client-supplied duration for billable input media.
-    ref_bound = 30 if model in SEEDANCE_25_FAMILY or model in KLING_MODELS else 15
+    ref_bound = 30 if model in SEEDANCE_LONG_FAMILY or model in KLING_MODELS else 15
     if model == HAPPYWAN_MODEL:
         return output + (45 if refs else 0)
     if model in {"wan-3", "wan-3-prime"} and refs:
