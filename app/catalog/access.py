@@ -6,11 +6,26 @@ use the model only while an administrator keeps an unrevoked grant for them.
 """
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
 from app.catalog.models import Model, PartnerModelGrant
+from app.contracts.registry import OPERATOR_BLOCKLIST, SEEDANCE_26
 
 RESTRICTED_STATUS = "restricted"
+
+
+def catalog_access_clause():
+    """Keep held models and unverified Seedance 2.6 rows out of admission and public surfaces."""
+    return and_(
+        Model.slug.not_in(OPERATOR_BLOCKLIST),
+        or_(Model.slug != SEEDANCE_26, and_(
+            Model.status == "production",
+            Model.has_provider_integration.is_(True),
+            Model.has_public_docs.is_(True),
+            Model.has_successful_smoke.is_(True),
+        )),
+    )
+
 
 
 async def has_model_grant(db, model_id: str, partner_id: str) -> bool:

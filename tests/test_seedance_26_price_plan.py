@@ -4,7 +4,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.catalog.seedance_26_pricing import seedance_26_no_reference_plan
-from app.contracts.registry import MODELS, OPERATOR_BLOCKLIST
+from app.contracts.registry import MODELS
 
 
 def test_plan_rounds_up_and_publishes_nothing():
@@ -18,8 +18,7 @@ def test_plan_rounds_up_and_publishes_nothing():
         cost = Decimal(row["catalog_cost_usd"]) * fx
         assert (retail - cost) / retail >= Decimal(".35")
         assert row["mode"] == "default"
-    assert MODELS["seedance-2.6"]["publication_blocker"]
-    assert "seedance-2.6" in OPERATOR_BLOCKLIST
+    assert len(MODELS["seedance-2.6"]["activation_evidence_sha256_bytes"]) == 32
 
 
 @pytest.mark.parametrize("fx", [Decimal("0"), Decimal("-1"), Decimal("NaN"), Decimal("Infinity")])

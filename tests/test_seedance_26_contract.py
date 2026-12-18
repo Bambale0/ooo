@@ -1,6 +1,6 @@
 import pytest
 
-from app.contracts.registry import OPERATOR_BLOCKLIST, validate_request, video_reserve_seconds
+from app.contracts.registry import MODELS, validate_request, video_reserve_seconds
 
 MODEL = "seedance-2.6"
 BASE = {"model": MODEL, "prompt": "A calm scene", "resolution": "720p"}
@@ -33,5 +33,5 @@ def test_seedance_26_rejects_unsupported_inputs(changes):
     assert str(exc.value) != "unknown_model_contract"
 
 
-def test_seedance_26_cannot_be_enabled_with_unconfirmed_procurement():
-    assert MODEL in OPERATOR_BLOCKLIST
+def test_seedance_26_release_is_bound_to_a_reviewed_manifest():
+    assert len(MODELS[MODEL]["activation_evidence_sha256_bytes"]) == 32

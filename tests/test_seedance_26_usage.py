@@ -35,6 +35,7 @@ async def test_exact_receipt_settles_once_after_reconciliation(client, db_sessio
     from test_native_inference import setup
 
     from app.billing.models import LedgerEntry
+    from app.catalog.models import Model
     from app.generations.models import Generation
     from app.generations.service import dispatch_generation_to_provider, poll_generation_provider
     from app.providers.argolink import ArgoLinkAdapter
@@ -67,13 +68,17 @@ async def test_exact_receipt_settles_once_after_reconciliation(client, db_sessio
         blocked = await client.post("/v1/videos/generations", headers=headers, json=body)
         assert blocked.status_code == 404
         assert not submissions
+        upload = await client.post("/v1/media/uploads", headers=headers, json={"model": slug, "type": "video"})
+        assert upload.status_code == 404
         for path in ("/v1/models", "/api/v1/catalog/models", "/api/v1/catalog/pricing",
                      "/api/v1/catalog/pricing/me"):
             catalogue = await client.get(path, headers=headers)
             assert catalogue.status_code == 200
             assert slug not in catalogue.text
-        # Exercise only this in-memory fixture's money path; release stays blocked.
-        monkeypatch.setattr("app.inference.service.OPERATOR_BLOCKLIST", frozenset())
+        # Exercise only this fixture's money path once its smoke is verified.
+        model = await db_session.scalar(select(Model).where(Model.slug == slug))
+        model.has_successful_smoke = model.has_public_docs = model.has_provider_integration = True
+        await db_session.commit()
         response = await client.post("/v1/videos/generations", headers=headers, json=body)
         assert response.status_code == 202, response.text
         generation = await db_session.get(Generation, response.json()["request_id"])

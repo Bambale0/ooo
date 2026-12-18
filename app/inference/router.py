@@ -11,15 +11,15 @@ from sqlalchemy import select
 from starlette.datastructures import UploadFile
 
 from app.api.dependencies import DbSession, PartnerAuth, get_partner_auth
-from app.catalog.access import RESTRICTED_STATUS, has_model_grant
+from app.catalog.access import RESTRICTED_STATUS, catalog_access_clause, has_model_grant
 from app.catalog.happywan_pricing import happywan_smoke_allowed
 from app.catalog.models import Model
 from app.contracts.registry import (
     GEMINI_PROTOCOL,
     HAPPYWAN_MODEL,
     MODELS,
-    OPERATOR_BLOCKLIST,
     PROTOCOLS,
+    SEEDANCE_26,
     TEXT_BILLING_PROTOCOLS,
     image_reference_limit,
     request_warnings,
@@ -165,7 +165,7 @@ def scrub(data, generation_id):
 
 @router.get("/models")
 async def models(db: DbSession):
-    query = select(Model).where(Model.status == "production", Model.slug.not_in(OPERATOR_BLOCKLIST))
+    query = select(Model).where(Model.status == "production", catalog_access_clause())
     rows = (await db.execute(query.order_by(Model.slug))).scalars()
     return {
         "object": "list",
@@ -241,6 +241,11 @@ async def media_upload(request: Request, db: DbSession, auth: PartnerAuth = Depe
         raise HTTPException(422, "invalid_request_contract") from None
     if not isinstance(body, dict) or not isinstance(body.get("model"), str) or body["model"] not in MODELS:
         raise HTTPException(422, "unknown_model_contract")
+    if body["model"] == SEEDANCE_26 and (
+        auth.partner.status != "active"
+        or not await db.scalar(select(Model.id).where(Model.slug == SEEDANCE_26, catalog_access_clause()))
+    ):
+        raise HTTPException(404, "model_not_available")
     if body["model"] == HAPPYWAN_MODEL:
         settings = get_settings()
         model = await db.scalar(select(Model).where(Model.slug == HAPPYWAN_MODEL))

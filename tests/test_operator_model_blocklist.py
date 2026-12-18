@@ -23,7 +23,6 @@ EXPECTED = {
     "magi-2",
     "seedance-2.0-fast",
     "seedance-2.0-mini",
-    "seedance-2.6",
 }
 GEMINI = {"gemini-4-argon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"}
 

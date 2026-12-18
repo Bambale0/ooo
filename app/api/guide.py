@@ -21,10 +21,11 @@ from app.api.public_ui import page
 from app.api.referral_marketing import referral_marketing_page
 from app.api.seo import canonical_url, model_path, sitemap_xml
 from app.billing import fx as billing_fx
+from app.catalog.access import catalog_access_clause
 from app.catalog.happywan_pricing import MODEL as HAPPYWAN_MODEL
 from app.catalog.models import Model, PartnerPrice
 from app.catalog.video_edit_pricing import EDIT_MODE, EDIT_MODEL, edit_markup
-from app.contracts.registry import MODELS, OPERATOR_BLOCKLIST
+from app.contracts.registry import MODELS
 from app.infrastructure.config import get_settings
 from app.infrastructure.urls import docs_href
 
@@ -83,7 +84,7 @@ async def _public_connection_guide(db: DbSession, lang: str, model: str = "", ou
 
     model_rows = (
         (await db.execute(
-            select(Model).where(Model.status == "production", Model.slug.not_in(OPERATOR_BLOCKLIST))
+            select(Model).where(Model.status == "production", catalog_access_clause())
             .order_by(Model.slug)
         )).scalars().all()
     )
@@ -185,7 +186,7 @@ async def _priced_rows(db: DbSession):
         await db.execute(
             select(Model, PartnerPrice)
             .join(PartnerPrice, PartnerPrice.model_id == Model.id)
-            .where(Model.status == "production", Model.slug.not_in(OPERATOR_BLOCKLIST))
+            .where(Model.status == "production", catalog_access_clause())
             .order_by(Model.slug, PartnerPrice.mode, PartnerPrice.resolution)
         )
     ).all()

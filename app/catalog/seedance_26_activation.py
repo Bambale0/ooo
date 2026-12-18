@@ -10,8 +10,7 @@ from sqlalchemy import exists, select
 from app.accounts.models import Partner
 from app.catalog.margin_policy import minimum_partner_price
 from app.catalog.models import Model, PartnerPrice, PartnerPriceSnapshot
-from app.catalog.router import enable_model, update_model_enable_gates
-from app.catalog.schemas import ModelEnableGateUpdate
+from app.catalog.router import enable_model
 from app.catalog.seedance_26_pricing import PLANNED_GROSS_MARGIN, seedance_26_price_plan, seedance_26_usage
 from app.catalog.seedance_26_registration import require_matching_catalog
 from app.catalog.video_edit_pricing import published_new_partner_rate
@@ -21,10 +20,10 @@ from app.providers.models import ProviderModelCapability
 
 def checked_release_evidence(raw: bytes) -> None:
     contract = MODELS[SEEDANCE_26]
-    digest = contract.get("activation_evidence_sha256")
-    if SEEDANCE_26 in OPERATOR_BLOCKLIST or contract.get("publication_blocker") or not digest:
+    digest = bytes(contract.get("activation_evidence_sha256_bytes") or ())
+    if SEEDANCE_26 in OPERATOR_BLOCKLIST or contract.get("publication_blocker") or len(digest) != 32:
         raise ValueError("seedance_26_activation_not_reviewed")
-    if not raw or len(raw) > 16_384 or hashlib.sha256(raw).hexdigest() != digest:
+    if not raw or len(raw) > 16_384 or hashlib.sha256(raw).digest() != digest:
         raise ValueError("seedance_26_evidence_digest_mismatch")
     evidence = json.loads(raw, parse_float=Decimal)
     if evidence.get("model") != SEEDANCE_26 or evidence.get("source") != "authenticated_provider_usage":
@@ -115,8 +114,9 @@ async def activate_seedance_26(db, *, fx: Decimal, live: dict, evidence: bytes) 
     if not live_already:
         for cap in caps:
             cap.is_active = True
-        await update_model_enable_gates(SEEDANCE_26, ModelEnableGateUpdate(
-            has_provider_integration=True, has_public_docs=True, has_successful_smoke=True,
-        ), db)
+        # No general administrative route can claim this evidence. Mark it
+        # only after the manifest, pricing and inactive routes have all passed.
+        model.has_provider_integration = model.has_public_docs = model.has_successful_smoke = True
+        await db.flush()
         await enable_model(SEEDANCE_26, db)
     return {"model": SEEDANCE_26, "status": model.status, "active_routes": len(caps), "prices": len(prices)}

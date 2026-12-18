@@ -18,8 +18,7 @@
     "kling-4.0-flash",
     "magi-2",
     "seedance-2.0-fast",
-    "seedance-2.0-mini",
-    "seedance-2.6"
+    "seedance-2.0-mini"
   ],
   "models": {
     "gemini-omni-1.2-flash": {
@@ -1031,7 +1030,7 @@
         }
       },
       "video_input_mode": "video_input",
-      "publication_blocker": "seedance_26_account_settlement_evidence_required",
+      "activation_evidence_sha256_bytes": [37, 184, 182, 140, 93, 187, 243, 26, 239, 86, 243, 197, 111, 170, 104, 204, 230, 13, 187, 27, 137, 248, 2, 159, 219, 240, 253, 162, 149, 100, 11, 82],
       "checked_at": "2026-12-18",
       "source": "https://argolink.io/en/models/seedance-2.6"
     },

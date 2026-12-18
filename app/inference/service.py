@@ -159,7 +159,12 @@ async def reserve(
             )
         )
     ).scalar_one_or_none()
-    if model is None or model.slug in OPERATOR_BLOCKLIST:
+    if model is None or model.slug in OPERATOR_BLOCKLIST or (
+        model.slug == SEEDANCE_26 and not (
+            model.status == "production" and model.has_successful_smoke
+            and model.has_public_docs and model.has_provider_integration
+        )
+    ):
         raise InferenceAdmissionError(404, "model_not_available", failure_stage="model_access")
     if model.status == RESTRICTED_STATUS and not await has_model_grant(db, model.id, partner.id):
         raise HTTPException(404, "model_not_available")

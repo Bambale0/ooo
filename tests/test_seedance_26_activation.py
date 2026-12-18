@@ -27,11 +27,12 @@ def manifest(*, input_exact="7", with_charge=False):
 def reviewed_runtime(monkeypatch, evidence):
     monkeypatch.setattr(activation, "OPERATOR_BLOCKLIST", frozenset())
     monkeypatch.setattr("app.catalog.router.OPERATOR_BLOCKLIST", frozenset())
-    monkeypatch.delitem(MODELS[SEEDANCE_26], "publication_blocker")
-    monkeypatch.setitem(MODELS[SEEDANCE_26], "activation_evidence_sha256", hashlib.sha256(evidence).hexdigest())
+    digest = list(hashlib.sha256(evidence).digest())
+    monkeypatch.setitem(MODELS[SEEDANCE_26], "activation_evidence_sha256_bytes", digest)
 
 
-def test_unreviewed_manifest_cannot_open_model():
+def test_unreviewed_manifest_cannot_open_model(monkeypatch):
+    monkeypatch.delitem(MODELS[SEEDANCE_26], "activation_evidence_sha256_bytes")
     with pytest.raises(ValueError, match="activation_not_reviewed"):
         activation.checked_release_evidence(manifest())
 
@@ -44,7 +45,7 @@ def test_reviewed_evidence_requires_exact_mode_usage_and_digest(monkeypatch, wit
     with pytest.raises(ValueError, match="evidence_digest_mismatch"):
         activation.checked_release_evidence(evidence + b"\n")
     bad = manifest(input_exact="6.99")
-    monkeypatch.setitem(MODELS[SEEDANCE_26], "activation_evidence_sha256", hashlib.sha256(bad).hexdigest())
+    monkeypatch.setitem(MODELS[SEEDANCE_26], "activation_evidence_sha256_bytes", list(hashlib.sha256(bad).digest()))
     with pytest.raises(ValueError, match="invalid_seedance_26_usage"):
         activation.checked_release_evidence(bad)
 
