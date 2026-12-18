@@ -424,8 +424,7 @@ def validate_video(original: dict[str, Any]) -> None:
     if not edit:
         integer(body.get("duration", 5), "duration", minimum, maximum)
     integer(body.get("n", 1), "n", 1, 1)
-    entry = MODELS[model]
-    resolutions = set(entry.get("video_output_resolutions") or (t["label"] for t in entry["procurement"]["tiers"]))
+    resolutions = {t["label"] for t in MODELS[model]["procurement"]["tiers"]}
     if body.get("resolution", "768p" if minimax else "720p") not in resolutions:
         raise ValueError("unsupported_resolution")
     ref_fields = ("reference_images", "reference_videos", "reference_audios")

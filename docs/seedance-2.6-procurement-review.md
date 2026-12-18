@@ -30,3 +30,19 @@ machine-catalog observations. The dry-run computes Decimal cost × project FX
 For an offline example use `--fx 83.2852`. This is not a supplier receipt:
 the proposal is nonmutating, and unavailable reference-video prices do not
 prevent calculating it. No price rows or draft capabilities are written.
+
+## Rechecked catalog and staging
+
+A repeat check of the machine catalog and EN/RU model pages returned the
+same 15% policy and six rates. Input-video rows are USD 0.129 / 0.318 /
+0.529 per second (720p / 1080p / 4K), matching each of the corrected
+per-tier multipliers rounded to the three decimals shown on the card.
+These are reviewed catalog terms, not an account settlement receipt.
+
+`--include-video-input` previews all six rows. Explicitly invoking
+`--register-disabled --revision <deployed APP_REVISION>` checks the current
+live catalog and stages a disabled model, exact price rows and inactive
+capabilities in one transaction. It rejects changes to existing rows,
+explicitly active routes and drift. It never grants access, claims a
+successful smoke or publishes the model. Account evidence and normal
+release gates are still required to enable it.

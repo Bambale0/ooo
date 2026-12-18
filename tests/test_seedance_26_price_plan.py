@@ -18,7 +18,7 @@ def test_plan_rounds_up_and_publishes_nothing():
         cost = Decimal(row["catalog_cost_usd"]) * fx
         assert (retail - cost) / retail >= Decimal(".35")
         assert row["mode"] == "default"
-    assert MODELS["seedance-2.6"]["procurement"]["tiers"] == []
+    assert MODELS["seedance-2.6"]["publication_blocker"]
     assert "seedance-2.6" in OPERATOR_BLOCKLIST
 
 
