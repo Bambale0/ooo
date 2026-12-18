@@ -209,7 +209,7 @@ async def test_growth_funnel_empty_cohort(client, admin_headers):
 @pytest.mark.integration
 async def test_growth_projection_on_migrated_postgres():
     """Exercise JSON and numeric expressions against actual Postgres, not just SQLite."""
-    from app.reporting.growth import growth_funnel
+    from app.reporting.growth import growth_funnel, growth_milestones
 
     url = os.getenv("TEST_POSTGRES_DATABASE_URL")
     if not url:
@@ -226,8 +226,8 @@ async def test_growth_projection_on_migrated_postgres():
             await ledger(db, owner, "generation_usage_charge", f"generation-usage:{paid.id}", "-9",
                          generation_id=paid.id)
             await gen(db, owner, f"playground:{tag}", finalized=START, payload={"growth_origin": "playground"})
-            await invoice(db, owner, f"one-{tag}")
-            await invoice(db, owner, f"two-{tag}")
+            first = await invoice(db, owner, f"one-{tag}")
+            second = await invoice(db, owner, f"two-{tag}")
             report = await growth_funnel(db, cohort_start, cohort_start + timedelta(days=1), AS_OF)
             assert report["counts"] == {
                 "partner_registered": 1, "first_api_key_created": 1, "first_api_success": 1,
@@ -235,6 +235,66 @@ async def test_growth_projection_on_migrated_postgres():
                 "topup_credited": 2,
             }
             assert report["cash"]["gross_credited_rub"] == "200.00"
+            detail = (await growth_milestones(db, cohort_start, cohort_start + timedelta(days=1), AS_OF))["items"][0]
+            assert detail["partner_id"] == owner.id
+            assert detail["first_api_success"]["source_id"] == paid.id
+            assert detail["first_paid_api_success"]["source_id"] == paid.id
+            assert [detail[m]["source_id"] for m in ("first_topup_credited", "repeat_topup_credited")] == sorted(
+                (first.id, second.id)
+            )
             await db.rollback()
     finally:
         await engine.dispose()
+
+
+async def test_growth_milestone_details_choose_earliest_with_stable_ties(client, db_session, admin_headers):
+    db = db_session
+    a = await partner(db, "detail-a")
+    b = await partner(db, "detail-b")
+    staff = await partner(db, "detail-staff", admin=True)
+    await key(db, a, "details-key")
+    first = await gen(db, a, "detail-first", finalized=START + timedelta(days=1))
+    tied = await gen(db, a, "detail-tie", finalized=first.client_finalized_at)
+    paid = await gen(db, a, "detail-paid", finalized=START + timedelta(days=2),
+                     charge=Decimal("3.00"), payload={"growth_origin": "api"})
+    await ledger(db, a, "generation_usage_charge", f"generation-usage:{paid.id}", "-3", generation_id=paid.id)
+    await gen(db, a, "playground:earlier", finalized=START)
+    await gen(db, staff, "detail-staff", finalized=START)
+    topups = [
+        await invoice(db, a, "detail-one", at=START + timedelta(days=3)),
+        await invoice(db, a, "detail-two", at=START + timedelta(days=3)),
+    ]
+    await invoice(db, a, "detail-later", at=START + timedelta(days=4))
+    await invoice(db, b, "detail-unproven", proof=False)
+    await db.commit()
+    url = "/api/v1/reporting/growth/milestones"
+    assert (await client.get(url, params=PARAMS)).status_code == 401
+    page = await client.get(url, params={**PARAMS, "limit": 1}, headers=admin_headers)
+    assert page.status_code == 200, page.text
+    data = page.json()
+    assert len(data["items"]) == 1
+    assert data["next_cursor"] == data["items"][0]["partner_id"]
+    next_page = await client.get(
+        url, params={**PARAMS, "limit": 1, "cursor": data["next_cursor"]}, headers=admin_headers,
+    )
+    assert next_page.status_code == 200
+    assert next_page.json()["next_cursor"] is None
+    rows = {item["partner_id"]: item for item in data["items"] + next_page.json()["items"]}
+    assert set(rows) == {a.id, b.id}
+    detail = rows[a.id]
+    assert detail["first_api_success"]["source_id"] == min(first.id, tied.id)
+    assert detail["first_api_success"]["occurred_at"] == "2025-12-02T00:00:00Z"
+    assert detail["first_paid_api_success"]["source_id"] == paid.id
+    assert [detail[m]["source_id"] for m in ("first_topup_credited", "repeat_topup_credited")] == sorted(
+        p.id for p in topups
+    )
+    assert detail["first_topup_credited"]["occurred_at"] == "2025-12-04T00:00:00Z"
+    assert detail["first_api_key_created"]["source_id"]
+    assert rows[b.id]["first_topup_credited"] is None
+    assert rows[b.id]["first_api_success"] is None
+    assert (await client.get(url, params={**PARAMS, "cursor": "not-a-uuid"}, headers=admin_headers)).status_code == 422
+    assert (await client.get(url, params={**PARAMS, "limit": 0}, headers=admin_headers)).status_code == 422
+    no_as_of = {k: v for k, v in PARAMS.items() if k != "as_of"}
+    assert (await client.get(url, params={**no_as_of, "cursor": a.id}, headers=admin_headers)).status_code == 422
+    assert (await client.get(url, params=PARAMS, headers={"Authorization": "Bearer partner-key"})).status_code == 401
+    assert page.headers["cache-control"] == "private, no-store"

@@ -7,6 +7,7 @@ payment or inference paths. Historical uncertainty is reported, not fabricated.
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import and_, case, func, literal, or_, select
@@ -48,13 +49,17 @@ def _commercial_generation():
     )
 
 
-def _projection(cohort_from: datetime, cohort_to: datetime, as_of: datetime):
-    cohort = select(Partner.id, Partner.created_at).where(
+def _cohort_query(cohort_from: datetime, cohort_to: datetime):
+    return select(Partner.id, Partner.created_at).where(
         Partner.is_admin.is_(False), Partner.created_at >= cohort_from, Partner.created_at < cohort_to,
-    ).cte("growth_cohort")
-    keys = select(ApiKey.partner_id, func.min(ApiKey.created_at).label("first_at")).join(
+    )
+
+
+def _sources(cohort, as_of: datetime):
+    """Reusable evidence sets for counts and deterministic partner milestones."""
+    key_events = select(ApiKey.id, ApiKey.partner_id, ApiKey.created_at.label("occurred_at")).join(
         cohort, cohort.c.id == ApiKey.partner_id,
-    ).where(ApiKey.created_at < as_of).group_by(ApiKey.partner_id).cte("growth_keys")
+    ).where(ApiKey.created_at < as_of).cte("growth_key_events")
 
     # The native sync path commits client_finalized_at with the validated result.
     # For older asynchronous media, the durable asset creation is completion
@@ -91,11 +96,10 @@ def _projection(cohort_from: datetime, cohort_to: datetime, as_of: datetime):
         ),
         LedgerEntry.created_at < as_of,
     ).exists()
-    successes = select(
-        results.c.partner_id,
-        func.min(results.c.completed_at).label("first_at"),
-        func.max(case((and_(results.c.charge > 0, paid_proof), 1), else_=0)).label("paid"),
-    ).where(results.c.completed_at < as_of).group_by(results.c.partner_id).cte("growth_successes")
+    complete_results = select(
+        results.c.id, results.c.partner_id, results.c.completed_at.label("occurred_at"),
+        case((and_(results.c.charge > 0, paid_proof), 1), else_=0).label("paid"),
+    ).where(results.c.completed_at < as_of).cte("growth_complete_results")
 
     # An invoice status/redirect alone is not proof of money. The credit and its
     # matching append-only ledger row are written atomically by the existing
@@ -115,14 +119,12 @@ def _projection(cohort_from: datetime, cohort_to: datetime, as_of: datetime):
     )
     credits = select(
         PaymentInvoice.id, PaymentInvoice.partner_id, PaymentInvoice.requested_rub.label("amount"),
+        PaymentInvoice.credited_at.label("occurred_at"),
         case((invoice_proven, 1), else_=0).label("proven"),
     ).join(cohort, cohort.c.id == PaymentInvoice.partner_id).where(
         PaymentInvoice.credited_at < as_of,
     ).cte("growth_credits")
     valid_credits = select(credits).where(credits.c.proven == 1).cte("growth_valid_credits")
-    payments = select(
-        valid_credits.c.partner_id, func.count().label("purchases"), func.sum(valid_credits.c.amount).label("gross"),
-    ).group_by(valid_credits.c.partner_id).cte("growth_payments")
     refund_proven = _ledger_proof(
         PaymentRefund.id, valid_credits.c.partner_id, prefix="payment-refund-retail:",
         operation="payment_refund_adjustment", amount=-PaymentRefund.amount_rub, as_of=as_of,
@@ -133,6 +135,22 @@ def _projection(cohort_from: datetime, cohort_to: datetime, as_of: datetime):
     ).join(valid_credits, valid_credits.c.id == PaymentRefund.payment_invoice_id).where(
         PaymentRefund.created_at < as_of,
     ).cte("growth_refunds")
+    return key_events, results, complete_results, credits, valid_credits, refunds
+
+
+def _projection(cohort_from: datetime, cohort_to: datetime, as_of: datetime):
+    cohort = _cohort_query(cohort_from, cohort_to).cte("growth_cohort")
+    key_events, results, complete_results, credits, valid_credits, refunds = _sources(cohort, as_of)
+    keys = select(key_events.c.partner_id, func.min(key_events.c.occurred_at).label("first_at")).group_by(
+        key_events.c.partner_id,
+    ).cte("growth_keys")
+    successes = select(
+        complete_results.c.partner_id, func.min(complete_results.c.occurred_at).label("first_at"),
+        func.max(complete_results.c.paid).label("paid"),
+    ).group_by(complete_results.c.partner_id).cte("growth_successes")
+    payments = select(
+        valid_credits.c.partner_id, func.count().label("purchases"), func.sum(valid_credits.c.amount).label("gross"),
+    ).group_by(valid_credits.c.partner_id).cte("growth_payments")
     refund_totals = select(refunds.c.partner_id, func.sum(refunds.c.amount).label("total")).where(
         refunds.c.proven == 1,
     ).group_by(refunds.c.partner_id).cte("growth_refund_totals")
@@ -183,12 +201,71 @@ async def growth_funnel(db: AsyncSession, cohort_from: datetime, cohort_to: date
     }
 
 
-@router.get("/funnel")
-async def funnel(
-    db: DbSession, response: Response,
-    cohort_from: Annotated[datetime, Query()], cohort_to: Annotated[datetime, Query()],
-    as_of: Annotated[datetime | None, Query()] = None,
-):
+def _ranked(source, name: str, *predicates):
+    return select(
+        source.c.partner_id, source.c.id, source.c.occurred_at,
+        func.row_number().over(
+            partition_by=source.c.partner_id, order_by=(source.c.occurred_at, source.c.id),
+        ).label("position"),
+    ).where(*predicates).cte(name)
+
+
+def _milestone_projection(cohort_from, cohort_to, as_of, cursor: UUID | None, limit: int):
+    # Bound source scans to the page, including one sentinel for next_cursor.
+    # Partner UUID is a stable keyset rather than a mutable offset.
+    query = _cohort_query(cohort_from, cohort_to)
+    if cursor is not None:
+        query = query.where(Partner.id > str(cursor))
+    cohort = query.order_by(Partner.id).limit(limit + 1).cte("growth_cohort")
+    key_events, _, complete_results, _, valid_credits, _ = _sources(cohort, as_of)
+    ranked_keys = _ranked(key_events, "growth_ranked_keys")
+    ranked_success = _ranked(complete_results, "growth_ranked_results")
+    ranked_paid = _ranked(complete_results, "growth_ranked_paid", complete_results.c.paid == 1)
+    ranked_credits = _ranked(valid_credits, "growth_ranked_credits")
+    repeat = ranked_credits.alias("growth_ranked_repeat_credit")
+    milestones = (
+        ("first_api_key_created", ranked_keys, 1),
+        ("first_api_success", ranked_success, 1),
+        ("first_paid_api_success", ranked_paid, 1),
+        ("first_topup_credited", ranked_credits, 1),
+        ("repeat_topup_credited", repeat, 2),
+    )
+    statement = select(cohort.c.id.label("partner_id"), cohort.c.created_at).select_from(cohort)
+    for name, source, position in milestones:
+        statement = statement.add_columns(
+            source.c.id.label(name + "_id"), source.c.occurred_at.label(name + "_at"),
+        ).outerjoin(source, and_(source.c.partner_id == cohort.c.id, source.c.position == position))
+    return statement.order_by(cohort.c.id)
+
+
+def _utc(value: datetime) -> str:
+    # SQLite fixtures lose tzinfo on load; production timestamptz is aware.
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+async def growth_milestones(db, cohort_from, cohort_to, as_of, cursor=None, limit=100):
+    rows = (await db.execute(_milestone_projection(cohort_from, cohort_to, as_of, cursor, limit))).mappings().all()
+    items = []
+    for row in rows[:limit]:
+        item = {"partner_id": row["partner_id"], "registered_at": _utc(row["created_at"])}
+        for name in (
+            "first_api_key_created", "first_api_success", "first_paid_api_success",
+            "first_topup_credited", "repeat_topup_credited",
+        ):
+            item[name] = (
+                {"source_id": row[name + "_id"], "occurred_at": _utc(row[name + "_at"])}
+                if row[name + "_id"] is not None else None
+            )
+        items.append(item)
+    return {
+        "definition_version": 1, "cohort_from": cohort_from, "cohort_to": cohort_to, "as_of": as_of,
+        "items": items, "next_cursor": items[-1]["partner_id"] if len(rows) > limit else None,
+    }
+
+
+def _normalize_range(cohort_from, cohort_to, as_of):
     now = datetime.now(UTC)
     as_of = as_of if as_of is not None else now
     if any(value.utcoffset() is None for value in (cohort_from, cohort_to, as_of)):
@@ -196,5 +273,31 @@ async def funnel(
     cohort_from, cohort_to, as_of = (value.astimezone(UTC) for value in (cohort_from, cohort_to, as_of))
     if not cohort_from < cohort_to <= as_of <= now or cohort_to - cohort_from > timedelta(days=366):
         raise HTTPException(422, "invalid_growth_cohort_range")
+    return cohort_from, cohort_to, as_of
+
+
+@router.get("/funnel")
+async def funnel(
+    db: DbSession, response: Response,
+    cohort_from: Annotated[datetime, Query()], cohort_to: Annotated[datetime, Query()],
+    as_of: Annotated[datetime | None, Query()] = None,
+):
+    cohort_from, cohort_to, as_of = _normalize_range(cohort_from, cohort_to, as_of)
     response.headers["Cache-Control"] = "private, no-store"
     return await growth_funnel(db, cohort_from, cohort_to, as_of)
+
+
+@router.get("/milestones")
+async def milestones(
+    db: DbSession, response: Response,
+    cohort_from: Annotated[datetime, Query()], cohort_to: Annotated[datetime, Query()],
+    as_of: Annotated[datetime | None, Query()] = None,
+    cursor: Annotated[UUID | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+):
+    # A caller following a cursor must use the exact same event cutoff.
+    if cursor is not None and as_of is None:
+        raise HTTPException(422, "growth_cursor_requires_as_of")
+    cohort_from, cohort_to, as_of = _normalize_range(cohort_from, cohort_to, as_of)
+    response.headers["Cache-Control"] = "private, no-store"
+    return await growth_milestones(db, cohort_from, cohort_to, as_of, cursor, limit)
