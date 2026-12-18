@@ -1143,8 +1143,7 @@
         ]
       },
       "checked_at": "2026-12-18",
-      "source": "https://argolink.io/api/catalog/v1/models?page_size=100",
-      "source_revision": "a47314b84070c74f"
+      "source": "https://argolink.io/api/catalog/v1/models?page_size=100"
     },
     "kling-4.0": {
       "category": "video",
