@@ -1129,6 +1129,23 @@
         ]
       }
     },
+    "kling-4.5-preview": {
+      "category": "video",
+      "endpoint": "/v1/videos/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "video",
+        "unit": "second",
+        "generation_per_unit": 0.0392,
+        "tiers": [
+          {"label": "480p", "price": 0.0392},
+          {"label": "1080p", "price": 0.1576}
+        ]
+      },
+      "checked_at": "2026-12-18",
+      "source": "https://argolink.io/api/catalog/v1/models?page_size=100",
+      "source_revision": "a47314b84070c74f"
+    },
     "kling-4.0": {
       "category": "video",
       "endpoint": "/v1/videos/generations",

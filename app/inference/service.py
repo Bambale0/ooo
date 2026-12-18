@@ -23,6 +23,7 @@ from app.catalog.procurement import supports_free_rate
 from app.catalog.video_edit_pricing import edit_markup, retail_rate, video_input_cost, video_pricing_mode
 from app.contracts.registry import (
     GEMINI_PROTOCOL,
+    KLING_PREVIEW,
     MODELS,
     OBSERVATIONS,
     OPERATOR_BLOCKLIST,
@@ -30,6 +31,7 @@ from app.contracts.registry import (
     image_tier,
     normalized_video,
     video_default_resolution,
+    video_duration_limits,
     video_reserve_seconds,
 )
 from app.generations.models import Generation
@@ -254,7 +256,7 @@ async def reserve(
     )
     fx = fx_data["rate"]
     provider_cost_reserve_usdt = cost
-    if protocol == "videos/generations":
+    if protocol == "videos/generations" and model.slug != KLING_PREVIEW:
         effective_body = (
             prepared["body"]
             if prepared
@@ -437,7 +439,11 @@ async def _resolve_draft_completion(db, partner_id: str, body: dict) -> dict[str
     """Translate our public draft ID to the private task ID without exposing it."""
     source_id = body["draft_task"]["id"]
     source = await db.get(Generation, source_id)
-    if source is None or source.partner_id != partner_id or source.model_slug != "seedance-2.5":
+    model = body["model"]
+    if (
+        model not in {"seedance-2.5", KLING_PREVIEW}
+        or source is None or source.partner_id != partner_id or source.model_slug != model
+    ):
         raise InferenceAdmissionError(422, "invalid_draft_source", failure_stage="request_context")
     source_body = (source.request_payload or {}).get("native_body")
     created_at = source.created_at
@@ -463,15 +469,31 @@ async def _resolve_draft_completion(db, partner_id: str, body: dict) -> dict[str
         .order_by(ProviderAttempt.created_at.desc(), ProviderAttempt.id.desc())
         .limit(1)
     )
-    duration = source_body.get("duration", 5)
-    if attempt is None or isinstance(duration, bool) or not isinstance(duration, int) or not 4 <= duration <= 30:
+    duration = (normalized_video(source_body) if model == KLING_PREVIEW else source_body).get("duration", 5)
+    lower, upper = video_duration_limits(model)
+    if attempt is None or isinstance(duration, bool) or not isinstance(duration, int) or not lower <= duration <= upper:
         raise InferenceAdmissionError(422, "invalid_draft_source", failure_stage="request_context")
+    if model == KLING_PREVIEW:
+        # A runtime key can rotate without retaining an immutable credential ID.
+        if attempt.credential_id is None:
+            raise InferenceAdmissionError(422, "invalid_draft_source", failure_stage="request_context")
+        # reserve() holds the tenant's row lock across this check and snapshot commit.
+        # Every admitted attempt, including unknown submissions, consumes the slot.
+        prior = await db.scalar(
+            select(Generation.id).where(
+                Generation.partner_id == partner_id,
+                Generation.model_slug == model,
+                Generation.request_payload["draft_source_generation_id"].as_string() == source.id,
+            ).limit(1)
+        )
+        if prior is not None:
+            raise InferenceAdmissionError(409, "draft_already_used", failure_stage="request_context")
     return {
         "generation_id": source.id,
         "credential_id": attempt.credential_id,
         "duration_seconds": duration,
         "effective_body": {
-            "model": "seedance-2.5",
+            "model": model,
             "draft_task": {"id": attempt.provider_task_id},
         },
     }

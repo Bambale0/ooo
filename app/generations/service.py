@@ -13,7 +13,7 @@ from app.billing.service import (
     settle_confirmed_partner_charge,
     settle_generation_reserves,
 )
-from app.contracts.registry import normalized_video
+from app.contracts.registry import KLING_PREVIEW, normalized_video
 from app.generations.models import Generation
 from app.generations.video_recovery import active_video_poll_clause, is_usage_review, is_video_generation
 from app.infrastructure.config import get_settings
@@ -936,6 +936,8 @@ async def _queue_fallback_after_safe_failure(
     preferred_only: str | None = None,
 ) -> bool:
     if attempt.provider != PRIMARY_PROVIDER:
+        return False
+    if generation.model_slug == KLING_PREVIEW:
         return False
     selected = await select_fallback_provider(db, generation, after_provider=attempt.provider)
     if selected is None:
