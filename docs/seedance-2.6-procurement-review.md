@@ -1,0 +1,21 @@
+# Seedance 2.6: internal integration hold
+
+The native request validator recognizes Seedance 2.6. This is not a public release.
+The slug is operator-blocked and its contract contains no procurement or retail
+prices. No migration, backfill, routing fallback, or paid smoke is included.
+
+Official catalog GET revision a47314b84070c74f returned 15% discounted USD rates
+of 0.215 / 0.529 / 0.859 per second (720p / 1080p / 4K), with video-input
+multipliers 0.5983 / 0.6016 / 0.6154. The official dedicated card served two
+different versions during the 2026-12-18 check. Its 15% version listed
+0.129 / 0.318 / 0.529 with video input; the 20% version listed
+0.20216 / 0.49768 / 0.80872 without video input and
+0.121 / 0.299 / 0.498 with video input. These are observations only.
+
+Before activation, obtain the account-effective tariff or provider settlement
+receipt for both modes and all tiers; approve retail prices independently.
+Handle the documented reference minimum ceil(2/3 × output seconds) and exact
+hundredth-second settled quantity. For 5s output and a 2.4s video reference,
+billable duration is 9s, not the 8s old measured-reserve path would infer.
+Add model-specific accounting and idempotent wallet regressions before removing
+the hold. Do not copy the existing Seedance 2.5 measured-reserve rules.

@@ -18,7 +18,8 @@
     "kling-4.0-flash",
     "magi-2",
     "seedance-2.0-fast",
-    "seedance-2.0-mini"
+    "seedance-2.0-mini",
+    "seedance-2.6"
   ],
   "models": {
     "gemini-omni-1.2-flash": {
@@ -1009,6 +1010,18 @@
           }
         ]
       }
+    },
+    "seedance-2.6": {
+      "category": "video",
+      "endpoint": "/v1/videos/generations",
+      "procurement": {
+        "tiers": []
+      },
+      "video_output_resolutions": ["720p", "1080p", "4k"],
+      "publication_blocker": "seedance_26_procurement_and_settlement_unverified",
+      "checked_at": "2026-12-18",
+      "source": "https://argolink.io/en/models/seedance-2.6",
+      "source_revision": "a47314b84070c74f"
     },
     "seedance-2.5-flash": {
       "category": "video",
