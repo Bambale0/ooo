@@ -20,12 +20,14 @@ from app.catalog.happywan_pricing import happywan_smoke_allowed
 from app.catalog.models import Model
 from app.catalog.pricing import effective_partner_prices
 from app.catalog.procurement import supports_free_rate
+from app.catalog.seedance_26_pricing import USAGE_POLICY as SEEDANCE_26_USAGE_POLICY
 from app.catalog.video_edit_pricing import edit_markup, retail_rate, video_input_cost, video_pricing_mode
 from app.contracts.registry import (
     GEMINI_PROTOCOL,
     MODELS,
     OBSERVATIONS,
     OPERATOR_BLOCKLIST,
+    SEEDANCE_26,
     TEXT_BILLING_PROTOCOLS,
     image_tier,
     normalized_video,
@@ -333,6 +335,11 @@ async def reserve(
     if model.slug == HAPPYWAN_MODEL:
         snapshot["happywan_usage_policy"] = "output-plus-video-reference-v1"
         snapshot["happywan_video_input"] = bool(normalized_video(body).get("reference_videos"))
+    if model.slug == SEEDANCE_26:
+        video_spec = normalized_video(body)
+        snapshot["seedance_26_usage_policy"] = SEEDANCE_26_USAGE_POLICY
+        snapshot["seedance_26_output_seconds"] = video_spec.get("duration", 5)
+        snapshot["seedance_26_video_input"] = bool(video_spec.get("reference_videos"))
     if round_charge_up:
         snapshot["round_partner_charge_up"] = True
         snapshot["minimum_gross_margin"] = str(

@@ -14,8 +14,9 @@ different versions during the 2026-12-18 check. Its 15% version listed
 
 Before activation, obtain the account-effective tariff or provider settlement
 receipt for both modes and all tiers; approve retail prices independently.
-Handle the documented reference minimum ceil(2/3 × output seconds) and exact
+The model-scoped receipt validator handles the documented reference minimum ceil(2/3 × output seconds) and exact
 hundredth-second settled quantity. For 5s output and a 2.4s video reference,
 billable duration is 9s, not the 8s old measured-reserve path would infer.
-Add model-specific accounting and idempotent wallet regressions before removing
-the hold. Do not copy the existing Seedance 2.5 measured-reserve rules.
+Admission retains the full documented input bound; the old measured-reserve
+path is not applied. Verify a provider receipt and the wallet replay integration
+before removing the hold.

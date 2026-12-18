@@ -655,6 +655,18 @@ async def poll_generation_provider(
                 except ValueError:
                     seconds = None
                 invalid_usage = seconds is None
+            elif snapshot.get("seedance_26_usage_policy") == "seedance-26-exact-video-input-v1":
+                from app.catalog.seedance_26_pricing import seedance_26_usage
+
+                try:
+                    seconds = seedance_26_usage(
+                        result.usage, reserved=snapshot.get("reserved_units", {}).get("seconds"),
+                        output_seconds=snapshot.get("seedance_26_output_seconds"),
+                        has_video_input=snapshot.get("seedance_26_video_input", False),
+                    )
+                except ValueError:
+                    seconds = None
+                invalid_usage = seconds is None
             else:
                 invalid_usage = isinstance(seconds, bool) or not isinstance(seconds, int) or seconds < 1
             if invalid_usage:
