@@ -9,7 +9,7 @@ from test_native_inference import setup
 from app.api.native_video_reference import EXAMPLES, REVIEWED_VIDEO_MODELS, render_native_video_reference
 from app.billing.models import LedgerEntry
 from app.catalog.models import Model
-from app.contracts.registry import MODELS, validate_request, video_reserve_seconds
+from app.contracts.registry import KLING_PREVIEW, MODELS, validate_request, video_reserve_seconds
 from app.generations.models import Generation
 from app.generations.service import dispatch_generation_to_provider, poll_generation_provider
 from app.infrastructure.config import get_settings
@@ -34,6 +34,8 @@ async def test_native_video_reference_accounting_and_idempotency(
     client, db_session, monkeypatch, slug, tier, cost, outcome
 ):
     submissions = []
+    references_supported = slug != KLING_PREVIEW
+    billed_seconds = 10 if references_supported else 4
 
     def handler(request):
         if request.method == "POST":
@@ -41,7 +43,11 @@ async def test_native_video_reference_accounting_and_idempotency(
             return httpx.Response(202, json={"request_id": "safe-video-task"})
         body = {"request_id": "safe-video-task", "model": slug, "status": outcome}
         if outcome == "done":
-            body["usage"] = {"output_seconds": 4, "reference_video_seconds": 6, "billed_seconds": 10}
+            body["usage"] = {
+                "output_seconds": 4,
+                "reference_video_seconds": 6 if references_supported else 0,
+                "billed_seconds": billed_seconds,
+            }
             if slug == "happywan":
                 body["usage"]["billed_seconds_exact"] = 9.4
         else:
@@ -73,6 +79,22 @@ async def test_native_video_reference_accounting_and_idempotency(
     body = {"model": slug, "prompt": "Follow @Video 1", "resolution": tier, "duration": 4,
             "reference_videos": [{"url": "https://media.example.org/source.mp4"}]}
     try:
+        if not references_supported:
+            plain = {key: value for key, value in body.items() if key != "reference_videos"}
+            plain["prompt"] = "Animate the scene"
+            if tier == "480p":
+                plain["draft"] = True
+            else:
+                plain["start_image"] = {"url": "https://media.example.org/first.png"}
+                plain["end_image"] = {"url": "https://media.example.org/last.png"}
+            invalid = await client.post(
+                "/v1/videos/generations",
+                headers={**headers, "Idempotency-Key": "unsupported-reference"},
+                json={**plain, "reference_videos": body["reference_videos"]},
+            )
+            assert invalid.status_code == 422, invalid.text
+            assert not submissions
+            body = plain
         response = await client.post("/v1/videos/generations", headers=headers, json=body)
         assert response.status_code == 202, response.text
         generation = await db_session.get(Generation, response.json()["request_id"])
@@ -89,7 +111,7 @@ async def test_native_video_reference_accounting_and_idempotency(
         await poll_generation_provider(db_session, generation)
         await db_session.commit()
         entries = list(await db_session.scalars(select(LedgerEntry).where(LedgerEntry.generation_id == generation.id)))
-        billed = Decimal("9.4") if slug == "happywan" else Decimal(10)
+        billed = Decimal("9.4") if slug == "happywan" else Decimal(billed_seconds)
         expected = retail * billed if outcome == "done" else Decimal(0)
         if slug == "happywan":
             expected = expected.quantize(Decimal("0.01"), rounding=ROUND_CEILING)
@@ -121,7 +143,7 @@ def test_native_wire_body_and_legacy_dto_use_reviewed_contract(slug):
         assert video_request_body(dto) == body
     legacy = ProviderGenerationRequest(generation_id="test", model_slug=slug, mode="default",
                                        resolution=tier, prompt="Animate", duration_seconds=5)
-    if slug == "happywan":
+    if slug in {"happywan", KLING_PREVIEW}:
         with pytest.raises(ValueError, match="native_video_endpoint_required"):
             video_request_body(legacy)
     else:
@@ -134,6 +156,7 @@ async def test_public_docs_only_render_enabled_reviewed_models(client, db_sessio
     db_session.add_all([
         Model(slug="minimax-h3", name="MiniMax H3", modality="video", status="production"),
         Model(slug="wan-3-prime", name="Wan 3 Prime", modality="video", status="draft"),
+        Model(slug=KLING_PREVIEW, name="Kling 4.5 Preview", modality="video", status="draft"),
     ])
     await db_session.commit()
     response = await client.get("/docs", params={"lang": lang})
@@ -143,3 +166,12 @@ async def test_public_docs_only_render_enabled_reviewed_models(client, db_sessio
     assert 'id="wan-3"' not in response.text
     assert "procurement" not in response.text
     assert "0.039" not in response.text
+    assert f'id="{KLING_PREVIEW}"' not in response.text
+
+    preview = await db_session.scalar(select(Model).where(Model.slug == KLING_PREVIEW))
+    preview.status = "production"
+    await db_session.commit()
+    enabled = await client.get("/docs", params={"lang": lang})
+    assert f'id="{KLING_PREVIEW}"' in enabled.text
+    assert "draft_task" in enabled.text
+    assert "0.0392" not in enabled.text
