@@ -43,3 +43,30 @@ def test_reference_rates_and_resolution():
         {"label": "480p", "price": Decimal("0.0392")},
         {"label": "1080p", "price": Decimal("0.1576")},
     ]
+
+
+def test_public_reference_is_neutral_and_hidden_until_enabled():
+    from app.api.native_video_reference import render_native_video_reference
+
+    assert MODEL not in render_native_video_reference("ru", set())
+    for lang in ("ru", "en"):
+        rendered = render_native_video_reference(lang, {MODEL})
+        assert MODEL in rendered and "draft_task" in rendered and "request_id" in rendered
+        assert "argolink" not in rendered.lower()
+        assert "private-draft-task" not in rendered
+
+
+async def test_register_approved_gross_margin_is_decimal_and_keeps_model_closed(db_session, monkeypatch):
+    from app.catalog.kling_45_preview import price_plan, register_kling_45_preview
+
+    async def fixed_fx(_):
+        return {"rate": Decimal("83.2852")}
+
+    # Unit quote at reviewed FX; catalog writes use the real project FX fixture.
+    with monkeypatch.context() as scoped:
+        scoped.setattr("app.catalog.kling_45_preview.current_fx", fixed_fx)
+        rates = await price_plan(db_session)
+        assert [r.price_rub for r in rates] == [Decimal("5.02"), Decimal("20.19")]
+    model = await register_kling_45_preview(db_session)
+    assert model.status == "draft"
+    assert model.has_successful_smoke is False

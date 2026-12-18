@@ -4,7 +4,7 @@ This is an internal staging contract. It does not publish or activate the model,
 create retail prices, change provisioning, or mark a smoke run successful.
 
 - Procurement: catalog revision a47314b84070c74f, 480p draft $0.0392/s,
-  1080p final $0.1576/s. Confirm the partner RUB tariffs before activation.
+  1080p final $0.1576/s. Retail is cost at current project FX divided by 0.65 (35% gross margin).
 - Supports a prompt, first frame or a pair of boundary frames. Reject
   references/editing/extension. Use the fixed ratios in the machine-readable
   catalog; the guide alone additionally advertises adaptive frame inputs.
@@ -16,5 +16,5 @@ create retail prices, change provisioning, or mark a smoke run successful.
   server-wide fallback key.
 - Release only after validating provider response/usage for paid paths in an
   explicitly authorized test, reviewing the concurrent Postgres admission and
-  credential-rotation behavior, verifying capability/pricing rows, and adding
+  credential-rotation behavior, verifying capability/pricing rows, and reviewing
   the partner-facing documentation.

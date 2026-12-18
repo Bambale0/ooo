@@ -3,8 +3,16 @@
 import json
 from html import escape
 
-REVIEWED_VIDEO_MODELS = {"kling-4.0", "minimax-h3", "wan-3", "wan-3-prime", "happywan"}
+REVIEWED_VIDEO_MODELS = {"kling-4.5-preview", "kling-4.0", "minimax-h3", "wan-3", "wan-3-prime", "happywan"}
 EXAMPLES = {
+    "kling-4.5-preview": [
+        {"model": "kling-4.5-preview", "prompt": "Track a blue ball across a table", "duration": 4,
+         "draft": True},
+        {"model": "kling-4.5-preview", "draft_task": {"id": "11111111-1111-4111-8111-111111111111"}},
+        {"model": "kling-4.5-preview", "prompt": "Move between the two frames", "duration": 5,
+         "start_image": {"url": "https://media.example.com/first.png"},
+         "end_image": {"url": "https://media.example.com/last.png"}, "generate_audio": False},
+    ],
     "kling-4.0": [
         {"model": "kling-4.0", "prompt": "A slow aerial shot over a foggy pine forest at sunrise",
          "duration": 5, "resolution": "720p", "aspect_ratio": "16:9", "generate_audio": True},
@@ -45,6 +53,23 @@ EXAMPLES = {
 }
 
 LIMITS = {
+    "kling-4.5-preview": (
+        "4–45 секунд; 1080p для готового видео, 480p только с draft: true. "
+        "Поддерживаются текст, первый кадр или первый и последний кадры по HTTPS. "
+        "Соотношения сторон: 21:9, 16:9, 4:3, 1:1, 3:4, 9:16. По умолчанию 5 секунд и 16:9. "
+        "Описание обязательно, до 40 000 байт UTF-8. Входные видео, аудио и отдельные референсы не принимаются. "
+        "Для рендера в 1080p передайте только model и draft_task.id с request_id готового черновика этого аккаунта "
+        "в течение 7 дней. Параметры и длительность наследуются. Для одного черновика принимается один рендер; "
+        "повтор того же запроса с прежним ключом идемпотентности вернёт ту же задачу. "
+        "Черновик и рендер оплачиваются отдельно по подтверждённым секундам каждого результата.",
+        "4–45 seconds; 1080p final, 480p with draft: true only. Use text, a first frame, or both boundary frames "
+        "via HTTPS. Ratios: 21:9, 16:9, 4:3, 1:1, 3:4, 9:16. Defaults: 5 seconds and 16:9. Prompt required, up to "
+        "40,000 UTF-8 bytes. Input videos, audio and separate reference lists are not supported. "
+        "To render a completed draft at 1080p, send only model and draft_task.id with its request_id from your "
+        "account within 7 days. Settings and duration carry over. Only one render is accepted for a draft; "
+        "reusing the same idempotency key returns the original job. Draft and final render are billed separately "
+        "on verified seconds.",
+    ),
     "kling-4.0": (
         "3–30 сек; 720p / 1080p; до 10 изображений и 5 видео, всего 15; reference_audios не "
         "поддерживается. Текстовое описание (prompt) обязательно: до 26 000 английских или 11 000 других символов. "
@@ -111,6 +136,16 @@ def render_native_video_reference(lang: str, enabled_models: set[str]) -> str:
         for example in EXAMPLES[model]:
             parts.append("<pre><code>POST /v1/videos/generations\n" +
                          escape(json.dumps(example, ensure_ascii=False, indent=2)) + "</code></pre>")
+        if model == "kling-4.5-preview":
+            status = (
+                "Сохраните request_id из ответа 202. Статус: GET /v1/videos/{request_id}. "
+                "Когда задача готова, скачайте видео через GET /v1/videos/{request_id}/content."
+                if lang == "ru" else
+                "Save request_id from the 202 response. Status: GET /v1/videos/{request_id}. "
+                "When the job completes, download through GET /v1/videos/{request_id}/content."
+            )
+            parts.append("<p>" + escape(status) + "</p></section>")
+            continue
         media_billing_ru = (
             "Изображения отдельно не оплачиваются; аудиореференсы не поддерживаются."
             if model == "kling-4.0"

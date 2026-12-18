@@ -187,6 +187,9 @@ async def reserve(
             raise InferenceAdmissionError(422, "invalid_draft_source", failure_stage="request_context")
     else:
         credential = await get_active_provider_credential(db, partner.id, "argolink")
+    kling_draft = model.slug == KLING_PREVIEW and body.get("draft") is True
+    if kling_draft and credential is None:
+        raise InferenceAdmissionError(503, "provider_temporarily_unavailable", failure_stage="provider_credential")
     if credential is None and not await has_provider_runtime_credential(db, partner.id, "argolink"):
         raise InferenceAdmissionError(503, "provider_temporarily_unavailable", failure_stage="provider_credential")
     from app.billing.fx import current_fx
@@ -346,6 +349,8 @@ async def reserve(
         snapshot["client_request_id"] = client_request_id
     if video:
         snapshot["native_body"] = body
+        if kling_draft:
+            snapshot["pinned_video_credential_id"] = credential.id
         if prepared:
             snapshot["effective_native_body"] = prepared["body"]
             snapshot["video_inputs"] = {key: value for key, value in prepared.items() if key != "body"}

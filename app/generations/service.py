@@ -292,7 +292,10 @@ async def dispatch_generation_to_provider(
 
     if not await admit(db, generation.id, provider=provider):
         return None
-    draft_credential_id = (generation.request_payload or {}).get("draft_source_credential_id")
+    payload = generation.request_payload or {}
+    draft_credential_id = payload.get("draft_source_credential_id")
+    if generation.model_slug == KLING_PREVIEW:
+        draft_credential_id = draft_credential_id or payload.get("pinned_video_credential_id")
     draft_runtime_credential = (generation.request_payload or {}).get("draft_source_runtime_credential") is True
     if provider == PRIMARY_PROVIDER and draft_runtime_credential:
         settings = get_settings()

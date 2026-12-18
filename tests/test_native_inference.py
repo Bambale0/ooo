@@ -668,8 +668,24 @@ async def test_kling_preview_draft_is_inherited_private_and_single_use(
         )
         assert repeated.status_code == 409, repeated.text
         await db_session.refresh(full)
+        original = await db_session.get(ProviderCredential, full.request_payload["draft_source_credential_id"])
+        alternate = ProviderCredential(
+            provider="argolink", partner_id=full.partner_id, label="replacement",
+            key_hash=hash_secret("replacement"), key_prefix="replacement",
+            encrypted_api_key=encrypt_secret("replacement", get_settings().provider_credentials_master_key),
+        )
+        db_session.add(alternate)
+        await db_session.commit()
+        calls = []
 
+        async def adapter_for_credential(*args, credential_id=None):
+            calls.append(credential_id)
+            assert credential_id != alternate.id
+            return adapter
+
+        monkeypatch.setattr("app.generations.service.get_partner_provider_adapter", adapter_for_credential)
         await dispatch_generation_to_provider(db_session, full)
+        assert calls == [original.id]
         assert submitted == [preview_body, full.request_payload["effective_native_body"]]
     finally:
         await upstream.aclose()

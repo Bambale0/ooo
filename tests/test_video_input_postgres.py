@@ -117,3 +117,77 @@ async def test_media_preflight_does_not_lock_out_ordinary_or_duplicate_admission
             measured.cancel()
         await asyncio.gather(measured, return_exceptions=True)
         await upstream.aclose()
+
+
+@pytest.mark.integration
+async def test_kling_preview_concurrent_conversion_reserves_one_job_per_exact_draft(
+    media_postgres_sessions, monkeypatch,
+):
+    from app.inference.service import InferenceAdmissionError
+    from app.providers.models import ProviderAttempt, ProviderCredential
+
+    sessions = media_postgres_sessions
+    model = "kling-4.5-preview"
+    async with sessions() as db:
+        partner, _, upstream = await setup(
+            db, monkeypatch, lambda _: pytest.fail("No paid provider HTTP in admission"),
+            model=model, category="video",
+            rates=[
+                ("default", "480p", "second", Decimal("20"), Decimal(".0392")),
+                ("default", "1080p", "second", Decimal("80"), Decimal(".1576")),
+            ],
+        )
+        partner_id = partner.id
+
+    async def admit(body, key):
+        async with sessions() as db:
+            auth = PartnerAuth(
+                partner=await db.get(Partner, partner_id),
+                api_key=await db.scalar(select(ApiKey).where(ApiKey.partner_id == partner_id)),
+            )
+            try:
+                generation, _ = await reserve(db, auth, "videos/generations", body, key)
+            except InferenceAdmissionError as exc:
+                return exc.status_code
+            return generation.id
+
+    try:
+        sources = []
+        for n in (4, 45):
+            generation_id = await admit({"model": model, "prompt": "Synthetic", "seconds": n, "draft": True},
+                                        f"preview-{n}")
+            async with sessions() as db:
+                generation = await db.get(Generation, generation_id)
+                assert generation is not None
+                generation.status = "completed"
+                credential = await db.scalar(select(ProviderCredential).where(
+                    ProviderCredential.partner_id == partner_id,
+                ))
+                db.add(ProviderAttempt(
+                    generation_id=generation_id, provider="argolink", credential_id=credential.id,
+                    provider_task_id=f"private-{n}", status="completed",
+                ))
+                await db.commit()
+            sources.append(generation_id)
+
+        start = asyncio.Event()
+
+        async def convert(source, key):
+            await start.wait()
+            return await admit({"model": model, "draft_task": {"id": source}}, key)
+
+        tasks = [asyncio.create_task(convert(sources[0], f"attempt-{i}")) for i in range(8)]
+        tasks.append(asyncio.create_task(convert(sources[1], "unrelated")))
+        start.set()
+        results = await asyncio.wait_for(asyncio.gather(*tasks), timeout=20)
+        assert results[:8].count(409) == 7
+        assert isinstance(results[-1], str)
+        async with sessions() as db:
+            admitted = list(await db.scalars(select(Generation).where(
+                Generation.request_payload["draft_source_generation_id"].as_string().is_not(None),
+            )))
+            assert {g.duration_seconds for g in admitted} == {4, 45}
+            assert len(admitted) == 2
+            assert list(await db.scalars(select(LedgerEntry))) == []
+    finally:
+        await upstream.aclose()
