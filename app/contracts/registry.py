@@ -30,6 +30,8 @@ SEEDANCE_25_FAMILY = {"seedance-2.5", "seedance-2.5-self-developed-nsfw", "seeda
 SEEDANCE_26 = "seedance-2.6"
 SEEDANCE_LONG_FAMILY = SEEDANCE_25_FAMILY | {SEEDANCE_26}
 KLING_MODELS = {"kling-4.0"}
+KLING_PREVIEW = "kling-4.5-preview"
+KLING_PREVIEW_RATIOS = {"21:9", "16:9", "4:3", "1:1", "3:4", "9:16"}
 # Reviewed model-specific limit; do not impose it on unrelated text models.
 TEXT_OUTPUT_LIMITS = {
     "qwen3.8-max": 131_072,
@@ -258,6 +260,10 @@ def normalized_video(body: dict[str, Any]) -> dict[str, Any]:
         except (ValueError, AttributeError) as exc:
             raise ValueError("invalid_size") from exc
         tier = "480p" if min(w, h) < 720 else "720p" if min(w, h) < 1080 else "1080p" if min(w, h) < 2160 else "4k"
+        if body.get("model") == KLING_PREVIEW:
+            if min(w, h) not in {480, 1080}:
+                raise ValueError("unsupported_resolution")
+            tier = f"{min(w, h)}p"
         if body.get("model") == "minimax-h3":
             # The provider documents 1366x768, but does not specify the 2k
             # short-side mapping. An explicit tier removes billing ambiguity.
@@ -280,6 +286,8 @@ def _video_families(model):
 
 
 def video_default_resolution(model):
+    if model == KLING_PREVIEW:
+        return "1080p"
     profile = MODELS[model].get("video_text_profile")
     if profile:
         return profile["default_resolution"]
@@ -287,6 +295,8 @@ def video_default_resolution(model):
 
 
 def video_duration_limits(model):
+    if model == KLING_PREVIEW:
+        return 4, 45
     profile = MODELS[model].get("video_text_profile")
     if profile:
         return profile["min_duration"], profile["max_duration"]
@@ -300,6 +310,8 @@ def video_duration_limits(model):
 
 
 def video_reference_limits(model):
+    if model == KLING_PREVIEW:
+        return (0, 0, 0, 0)
     if model == HAPPYWAN_MODEL:
         return (50, 10, 10, 70)
     if MODELS[model].get("video_text_profile"):
@@ -323,6 +335,8 @@ def video_reference_limits(model):
 
 
 def video_aspect_ratios(model, *, refs=False, start=False, edit=False):
+    if model == KLING_PREVIEW:
+        return set() if refs or edit else set(KLING_PREVIEW_RATIOS)
     profile = MODELS[model].get("video_text_profile")
     if profile:
         return set() if refs or start or edit else set(profile["aspect_ratios"])
@@ -344,11 +358,63 @@ def video_aspect_ratios(model, *, refs=False, start=False, edit=False):
     return ratios
 
 
+def _validate_kling_preview(original: dict[str, Any], body: dict[str, Any]) -> None:
+    from urllib.parse import urlsplit
+
+    if "draft_task" in body:
+        task = body["draft_task"]
+        if (
+            set(original) != {"model", "draft_task"} or not isinstance(task, dict)
+            or set(task) != {"id"} or not isinstance(task["id"], str)
+            or not re.fullmatch(r"[A-Za-z0-9_-]{1,255}", task["id"])
+        ):
+            raise ValueError("invalid_draft_request")
+        return
+    allowed = {
+        "model", "prompt", "duration", "seconds", "resolution", "aspect_ratio", "ratio", "size",
+        "n", "generate_audio", "draft", "start_image", "end_image", "watermark",
+    }
+    if set(original) - allowed or ("watermark" in body and body["watermark"] is not False):
+        raise ValueError("unsupported_generation_control")
+    if any({a, b} <= original.keys() for a, b in (("duration", "seconds"), ("aspect_ratio", "ratio"))):
+        raise ValueError("conflicting_media_aliases")
+    prompt = body.get("prompt")
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise ValueError("prompt_required")
+    if len(prompt.encode("utf-8")) > 40_000:
+        raise ValueError("prompt_too_long")
+    integer(body.get("duration", 5), "duration", *video_duration_limits(KLING_PREVIEW))
+    integer(body.get("n", 1), "n", 1, 1)
+    if "draft" in body and body["draft"] is not True:
+        raise ValueError("invalid_draft_request")
+    tier = "480p" if body.get("draft") is True else "1080p"
+    if body.get("resolution", tier) != tier:
+        raise ValueError("unsupported_resolution")
+    if body.get("aspect_ratio", "16:9") not in KLING_PREVIEW_RATIOS:
+        raise ValueError("unsupported_aspect_ratio")
+    if "generate_audio" in body and not isinstance(body["generate_audio"], bool):
+        raise ValueError("invalid_generate_audio")
+    if "end_image" in body and "start_image" not in body:
+        raise ValueError("start_image_required")
+    for field in ("start_image", "end_image"):
+        if field not in body:
+            continue
+        frame = body[field]
+        if not isinstance(frame, dict) or set(frame) != {"url"} or not isinstance(frame["url"], str):
+            raise ValueError("invalid_media_reference")
+        url = urlsplit(frame["url"])
+        if url.scheme != "https" or not url.hostname or url.username or url.password:
+            raise ValueError("invalid_media_reference")
+
+
 def validate_video(original: dict[str, Any]) -> None:
     from urllib.parse import urlsplit
 
     body = normalized_video(original)
     model = body["model"]
+    if model == KLING_PREVIEW:
+        _validate_kling_preview(original, body)
+        return
     profile = MODELS[model].get("video_text_profile")
     if profile:
         # Only the reviewed text mode is available. Reference/extension
@@ -523,7 +589,7 @@ def video_reserve_seconds(original: dict[str, Any]) -> int:
         return int(body.get("duration", profile["default_duration"]))
     refs = body.get("reference_videos", [])
     output = (
-        (45 if model == HAPPYWAN_MODEL else 30)
+        (45 if model in {HAPPYWAN_MODEL, KLING_PREVIEW} else 30)
         if body.get("omni_reference_task_type") == "edit" or "draft_task" in body
         else int(body.get("duration", 5))
     )

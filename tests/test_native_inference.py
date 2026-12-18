@@ -574,6 +574,124 @@ async def test_seedance_draft_completion_resolves_private_provider_task_and_pins
         await upstream.aclose()
 
 
+async def test_kling_preview_draft_is_inherited_private_and_single_use(
+    client, db_session, monkeypatch
+):
+    from unittest.mock import AsyncMock
+
+    from app.generations.service import dispatch_generation_to_provider, poll_generation_provider
+
+    monkeypatch.setattr(get_settings(), "kling_45_draft_conversion_enabled", True)
+    submitted = []
+
+    def handler(request):
+        if request.method == "POST":
+            submitted.append(json.loads(request.content))
+            task_id = "private-draft-task" if len(submitted) == 1 else "private-full-task"
+            return httpx.Response(202, json={"request_id": task_id})
+        task_id = request.url.path.rsplit("/", 1)[-1]
+        duration = 43
+        return httpx.Response(
+            200,
+            json={
+                "request_id": task_id,
+                "model": "kling-4.5-preview",
+                "status": "done",
+                "usage": {
+                    "output_seconds": duration,
+                    "reference_video_seconds": 0,
+                    "billed_seconds": duration,
+                },
+            },
+        )
+
+    partner, headers, upstream = await setup(
+        db_session,
+        monkeypatch,
+        handler,
+        model="kling-4.5-preview",
+        category="video",
+        rates=[
+            ("default", "480p", "second", Decimal("20"), Decimal(".0392")),
+            ("default", "1080p", "second", Decimal("80"), Decimal(".1576")),
+        ],
+    )
+    adapter = ArgoLinkAdapter(api_key="upstream", client=upstream)
+    monkeypatch.setattr(
+        "app.generations.service.get_partner_provider_adapter",
+        AsyncMock(return_value=adapter),
+    )
+    try:
+        preview_body = {
+            "model": "kling-4.5-preview",
+            "prompt": "Preview this shot",
+            "seconds": 43,
+            "draft": True,
+        }
+        preview = await client.post("/v1/videos/generations", headers=headers, json=preview_body)
+        assert preview.status_code == 202, preview.text
+        preview_generation = await db_session.get(Generation, preview.json()["request_id"])
+        preview_attempt = await dispatch_generation_to_provider(db_session, preview_generation)
+        preview_attempt.next_poll_at = None
+        await db_session.commit()
+        await poll_generation_provider(db_session, preview_generation)
+        assert preview_generation.status == "completed"
+
+        completion_body = {
+            "model": "kling-4.5-preview",
+            "draft_task": {"id": preview_generation.id},
+        }
+        completion = await client.post(
+            "/v1/videos/generations",
+            headers={**headers, "Idempotency-Key": "draft-completion-key"},
+            json=completion_body,
+        )
+        assert completion.status_code == 202, completion.text
+        full = await db_session.get(Generation, completion.json()["request_id"])
+        assert full.resolution == "1080p" and full.duration_seconds == 43
+        assert full.request_payload["native_body"] == completion_body
+        assert full.request_payload["effective_native_body"] == {
+            "model": "kling-4.5-preview",
+            "draft_task": {"id": "private-draft-task"},
+        }
+        assert full.request_payload["draft_source_credential_id"] == preview_attempt.credential_id
+
+        replay = await client.post(
+            "/v1/videos/generations",
+            headers={**headers, "Idempotency-Key": "draft-completion-key"},
+            json=completion_body,
+        )
+        assert replay.json()["request_id"] == full.id
+        repeated = await client.post(
+            "/v1/videos/generations",
+            headers={**headers, "Idempotency-Key": "different-completion-key"},
+            json=completion_body,
+        )
+        assert repeated.status_code == 409, repeated.text
+        await db_session.refresh(full)
+        original = await db_session.get(ProviderCredential, full.request_payload["draft_source_credential_id"])
+        alternate = ProviderCredential(
+            provider="argolink", partner_id=full.partner_id, label="replacement",
+            key_hash=hash_secret("replacement"), key_prefix="replacement",
+            encrypted_api_key=encrypt_secret("replacement", get_settings().provider_credentials_master_key),
+        )
+        db_session.add(alternate)
+        await db_session.commit()
+        calls = []
+
+        async def adapter_for_credential(*args, credential_id=None):
+            calls.append(credential_id)
+            assert credential_id != alternate.id
+            return adapter
+
+        monkeypatch.setattr("app.generations.service.get_partner_provider_adapter", adapter_for_credential)
+        await dispatch_generation_to_provider(db_session, full)
+        assert calls == [original.id]
+        assert submitted == [preview_body, full.request_payload["effective_native_body"]]
+    finally:
+        await upstream.aclose()
+
+
 @pytest.mark.parametrize("media_field", ["reference_audios", "reference_videos"])
 async def test_edit_extra_media_rejected_before_money_or_job(client, db_session, monkeypatch, media_field):
     def forbidden(request):
