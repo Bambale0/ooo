@@ -2,7 +2,36 @@
 
 from decimal import Decimal, InvalidOperation
 
+from fastapi import HTTPException
+
+from app.catalog.margin_policy import minimum_partner_price
+
+# Catalog observations for this explicitly approved planning scenario only.
+# Keep separate from runtime procurement and from the unverified input-video table.
+NO_REFERENCE_CATALOG_COSTS = (
+    ("720p", Decimal("0.215")),
+    ("1080p", Decimal("0.529")),
+    ("4k", Decimal("0.859")),
+)
+PLANNED_GROSS_MARGIN = Decimal("0.35")
+
 USAGE_POLICY = "seedance-26-exact-video-input-v1"
+
+
+def seedance_26_no_reference_plan(fx: Decimal) -> list[dict[str, str]]:
+    """Calculate proposed RUB/sec; never writes prices or opens the model."""
+    if not fx.is_finite() or not 0 < fx < Decimal("1000000000000"):
+        raise HTTPException(422, "invalid_fx_rate")
+    return [
+        {
+            "mode": "default",
+            "resolution": tier,
+            "billing_unit": "second",
+            "catalog_cost_usd": str(cost),
+            "amount_rub": str(minimum_partner_price(Decimal(0), cost, fx, PLANNED_GROSS_MARGIN)),
+        }
+        for tier, cost in NO_REFERENCE_CATALOG_COSTS
+    ]
 
 
 def _seconds(value: object, *, whole: bool = True) -> Decimal:
