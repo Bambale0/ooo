@@ -52,6 +52,14 @@ Known-ID videos retain the existing late-result recovery contract. Pre-actual-on
 history is not automatically refunded or silently marked free. Its cost review
 requires supplier evidence, including the original credential/account scope.
 
+Accepted HappyWan attempts with a saved provider task ID keep polling for at least
+`WORKER_HAPPYWAN_PROCESSING_TIMEOUT_SECONDS` (default 7200 seconds). If the generic
+processing timeout is higher, it still takes precedence. The extended window does
+not apply to unknown submissions or to other models. It extends the existing
+reserve until completion or timeout; it does not resubmit the task, reopen old
+results, or change billing rules.
+
+
 ## Admission diagnostics
 
 provider_capital_balance_unavailable records only safe error class and HTTP status.
