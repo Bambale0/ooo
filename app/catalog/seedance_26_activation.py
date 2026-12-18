@@ -1,0 +1,122 @@
+"""Seedance 2.6 scoped activation; requires a separately reviewed receipt manifest."""
+
+import hashlib
+import json
+from decimal import Decimal
+from uuid import UUID
+
+from sqlalchemy import exists, select
+
+from app.accounts.models import Partner
+from app.catalog.margin_policy import minimum_partner_price
+from app.catalog.models import Model, PartnerPrice, PartnerPriceSnapshot
+from app.catalog.router import enable_model, update_model_enable_gates
+from app.catalog.schemas import ModelEnableGateUpdate
+from app.catalog.seedance_26_pricing import PLANNED_GROSS_MARGIN, seedance_26_price_plan, seedance_26_usage
+from app.catalog.seedance_26_registration import require_matching_catalog
+from app.catalog.video_edit_pricing import published_new_partner_rate
+from app.contracts.registry import MODELS, OPERATOR_BLOCKLIST, SEEDANCE_26
+from app.providers.models import ProviderModelCapability
+
+
+def checked_release_evidence(raw: bytes) -> None:
+    contract = MODELS[SEEDANCE_26]
+    digest = contract.get("activation_evidence_sha256")
+    if SEEDANCE_26 in OPERATOR_BLOCKLIST or contract.get("publication_blocker") or not digest:
+        raise ValueError("seedance_26_activation_not_reviewed")
+    if not raw or len(raw) > 16_384 or hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError("seedance_26_evidence_digest_mismatch")
+    evidence = json.loads(raw, parse_float=Decimal)
+    if evidence.get("model") != SEEDANCE_26 or evidence.get("source") != "authenticated_provider_usage":
+        raise ValueError("seedance_26_bad_evidence_source")
+    receipts = evidence.get("receipts")
+    if not isinstance(receipts, list) or len(receipts) != 2 or any(not isinstance(row, dict) for row in receipts):
+        raise ValueError("seedance_26_missing_mode_evidence")
+    if {row.get("mode") for row in receipts} != {"default", "video_input"}:
+        raise ValueError("seedance_26_missing_mode_evidence")
+    ids = set()
+    for row in receipts:
+        identifier = str(UUID(row["request_id"]))
+        if identifier in ids or row.get("status") != "done":
+            raise ValueError("seedance_26_invalid_receipt_identity")
+        ids.add(identifier)
+        output = row["requested_duration"]
+        has_video_input = row["mode"] == "video_input"
+        seconds = Decimal(seedance_26_usage(
+            row["usage"], reserved=int(output) + (30 if has_video_input else 0),
+            output_seconds=output, has_video_input=has_video_input,
+        ))
+        procurement = contract["procurement"]
+        prices = (procurement["video_input_tiers"] if has_video_input
+                  else {tier["label"]: tier["price"] for tier in procurement["tiers"]})
+        if row.get("resolution") not in prices:
+            raise ValueError("seedance_26_invalid_receipt_resolution")
+        raw_cost = row.get("settled_provider_cost_usd")
+        if raw_cost is None:
+            if row.get("cost_evidence") != "catalog_inferred":
+                raise ValueError("seedance_26_cost_evidence_unspecified")
+        elif row.get("cost_evidence") == "account_receipt" and isinstance(raw_cost, str):
+            cost = Decimal(raw_cost)
+            if not cost.is_finite() or cost != prices[row["resolution"]] * seconds:
+                raise ValueError("seedance_26_settled_cost_mismatch")
+        else:
+            raise ValueError("seedance_26_invalid_settled_receipt")
+
+
+async def activate_seedance_26(db, *, fx: Decimal, live: dict, evidence: bytes) -> dict:
+    checked_release_evidence(evidence)
+    require_matching_catalog(live)
+    model = await db.scalar(select(Model).where(Model.slug == SEEDANCE_26).with_for_update())
+    if model is None or model.modality != "video" or model.status not in {"disabled", "production"}:
+        raise ValueError("seedance_26_not_staged")
+    live_already = model.status == "production"
+    plan = seedance_26_price_plan(fx)
+    expected = {(row["mode"], row["resolution"]): row for row in plan}
+    prices = list(await db.scalars(select(PartnerPrice).where(PartnerPrice.model_id == model.id).with_for_update()))
+    caps = list(await db.scalars(select(ProviderModelCapability).where(
+        ProviderModelCapability.model_id == model.id,
+    ).with_for_update()))
+    if {(price.mode, price.resolution) for price in prices} != set(expected) or {
+        (cap.mode, cap.resolution) for cap in caps
+    } != set(expected) or len(caps) != len(expected):
+        raise ValueError("seedance_26_price_or_route_coverage_not_exact")
+    for price in prices:
+        row = expected[price.mode, price.resolution]
+        cost = Decimal(row["catalog_cost_usd"])
+        floor = minimum_partner_price(Decimal(0), cost, fx, PLANNED_GROSS_MARGIN)
+        if (
+            price.billing_unit != "second" or price.provider_cost_usdt != cost
+            or price.price_rub < floor or published_new_partner_rate(price) < floor
+        ):
+            raise ValueError("seedance_26_price_below_reviewed_floor")
+        below_floor = await db.scalar(select(PartnerPriceSnapshot.partner_id).where(
+            PartnerPriceSnapshot.partner_price_id == price.id,
+            PartnerPriceSnapshot.price_rub < floor,
+        ).limit(1))
+        if below_floor is not None:
+            raise ValueError("seedance_26_partner_snapshot_below_reviewed_floor")
+        missing_snapshot = await db.scalar(select(Partner.id).where(
+            Partner.status != "deleted",
+            ~exists().where(
+                PartnerPriceSnapshot.partner_id == Partner.id,
+                PartnerPriceSnapshot.partner_price_id == price.id,
+            ),
+        ).limit(1))
+        if missing_snapshot is not None:
+            raise ValueError("seedance_26_partner_snapshot_missing")
+    for cap in caps:
+        row = expected[cap.mode, cap.resolution]
+        if (
+            cap.provider != "argolink" or cap.billing_unit != "second"
+            or cap.provider_cost_ceiling_usdt != Decimal(row["catalog_cost_usd"])
+            or cap.is_active != live_already
+        ):
+            raise ValueError("seedance_26_unexpected_route_state")
+    if not live_already:
+        for cap in caps:
+            cap.is_active = True
+        await update_model_enable_gates(SEEDANCE_26, ModelEnableGateUpdate(
+            has_provider_integration=True, has_public_docs=True, has_successful_smoke=True,
+        ), db)
+        await enable_model(SEEDANCE_26, db)
+    return {"model": SEEDANCE_26, "status": model.status, "active_routes": len(caps), "prices": len(prices)}
