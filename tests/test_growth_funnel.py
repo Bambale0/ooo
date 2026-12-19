@@ -368,3 +368,47 @@ async def test_growth_activation_partitions_key_holders_without_inventing_failur
     assert data["data_quality"]["completed_generations_without_timestamp"] == 2
     csv_result = await client.get(URL + ".csv", params=PARAMS, headers=admin_headers)
     assert "activation,no_recorded_attempt,1\r\n" in csv_result.text
+
+
+async def test_growth_history_reconciles_pages_and_resumes(client, db_session, admin_headers):
+    for name in ("early", "other"):
+        owner = await partner(db_session, name)
+        await key(db_session, owner, name)
+        await invoice(db_session, owner, name)
+    await gen(db_session, owner, "incomplete")
+    await partner(db_session, "late", created_at=START + timedelta(days=2))
+    await db_session.commit()
+    url = "/api/v1/reporting/growth/reconcile"
+    assert (await client.get(url, params=PARAMS)).status_code == 401
+    params = {**PARAMS, "batch_days": 2}
+    page = await client.get(url, params=params, headers=admin_headers)
+    assert page.status_code == 200
+    data = page.json()
+    assert data["next_from"] == "2025-12-03T00:00:00Z"
+    assert data["counts"]["partner_registered"] == 2
+    assert data["discrepancies"] == []
+    assert data["data_quality"]["completed_generations_without_timestamp"] == 1
+    assert data["alerts"] == ["completed_generations_without_timestamp"]
+    assert owner.id not in page.text
+    assert (await client.get(url, params=params, headers=admin_headers)).json() == data
+    final = await client.get(url, params={**PARAMS, "cohort_from": data["next_from"]}, headers=admin_headers)
+    assert final.json()["next_from"] is None
+    assert final.json()["counts"]["partner_registered"] == 1
+    assert final.json()["alerts"] == []
+    assert (await client.get(url, params={**PARAMS, "batch_days": 0}, headers=admin_headers)).status_code == 422
+    assert (await client.get(url, params={k: v for k, v in PARAMS.items() if k != "as_of"},
+                             headers=admin_headers)).status_code == 422
+
+
+async def test_growth_history_detects_orphan_ledger_without_changing_cash(client, db_session, admin_headers):
+    owner = await partner(db_session, "orphan")
+    await ledger(db_session, owner, "payment_credit", "payment-credit-retail:orphan", "10")
+    await ledger(db_session, owner, "payment_refund_adjustment", "payment-refund-retail:orphan", "-3")
+    await ledger(db_session, owner, "manual_adjustment", "manual-only", "100")
+    await db_session.commit()
+    response = await client.get("/api/v1/reporting/growth/reconcile", params=PARAMS, headers=admin_headers)
+    result = response.json()
+    assert result["discrepancies"] == ["topup_credited", "gross_credited_rub", "refunds_rub"]
+    assert result["cash"]["net_credited_rub"] == "0.00"
+    assert result["ledger"] == {"topup_credited": 1, "gross_credited_rub": "10.00", "refunds_rub": "3.00"}
+    assert response.headers["cache-control"] == "private, no-store"

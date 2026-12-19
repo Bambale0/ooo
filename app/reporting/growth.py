@@ -198,6 +198,10 @@ def _projection(cohort_from: datetime, cohort_to: datetime, as_of: datetime):
 
 async def growth_funnel(db: AsyncSession, cohort_from: datetime, cohort_to: datetime, as_of: datetime) -> dict:
     row = (await db.execute(_projection(cohort_from, cohort_to, as_of))).mappings().one()
+    return _funnel_data(row, cohort_from, cohort_to, as_of)
+
+
+def _funnel_data(row, cohort_from, cohort_to, as_of):
     gross, refunds = Decimal(row["gross"]), Decimal(row["refunds"])
     return {
         "definition_version": 1,
@@ -363,3 +367,50 @@ async def funnel_csv(
         "Cache-Control": "private, no-store",
         "Content-Disposition": 'attachment; filename="growth-funnel.csv"',
     })
+
+
+def _ledger_totals(start, end, cutoff):
+    # Independent reverse check. Keep orphan postings visible even when no
+    # matching invoice/refund exists. Never apply these amounts to balances.
+    owners = _cohort_query(start, end).subquery()
+    credit = and_(LedgerEntry.operation_type == "payment_credit",
+                  LedgerEntry.idempotency_key.startswith("payment-credit-retail:"))
+    refund = and_(LedgerEntry.operation_type == "payment_refund_adjustment",
+                  LedgerEntry.idempotency_key.startswith("payment-refund-retail:"))
+    return select(
+        _sum_flag(credit).label("ledger_count"),
+        func.coalesce(func.sum(case((credit, LedgerEntry.amount_rub), else_=0)), 0).label("ledger_gross"),
+        func.coalesce(func.sum(case((refund, -LedgerEntry.amount_rub), else_=0)), 0).label("ledger_refunds"),
+    ).select_from(LedgerEntry).join(owners, owners.c.id == LedgerEntry.partner_id).where(
+        LedgerEntry.created_at < cutoff, or_(credit, refund),
+    )
+
+
+@router.get("/reconcile")
+async def reconcile(
+    db: DbSession, response: Response,
+    cohort_from: Annotated[datetime, Query()], cohort_to: Annotated[datetime, Query()],
+    as_of: Annotated[datetime, Query()], batch_days: Annotated[int, Query(ge=1, le=31)] = 7,
+):
+    start, stop, cutoff = _normalize_range(cohort_from, cohort_to, as_of)
+    end = start + min(stop - start, timedelta(days=batch_days))
+    funnel_row = _projection(start, end, cutoff).subquery()
+    ledger_row = _ledger_totals(start, end, cutoff).subquery()
+    # Both single-row aggregates must see the same PostgreSQL statement snapshot.
+    query = select(funnel_row, ledger_row).select_from(funnel_row.join(ledger_row, literal(True)))
+    row = (await db.execute(query)).mappings().one()
+    report = _funnel_data(row, start, end, cutoff)
+    ledger = {
+        "topup_credited": row["ledger_count"], "gross_credited_rub": _money(row["ledger_gross"]),
+        "refunds_rub": _money(row["ledger_refunds"]),
+    }
+    expected = {**report["counts"], **report["cash"]}
+    discrepancies = [key for key, value in ledger.items() if expected[key] != value]
+    if sum(report["activation"].values()) != report["counts"]["first_api_key_created"]:
+        discrepancies.append("activation")
+    response.headers["Cache-Control"] = "private, no-store"
+    return {
+        **report, "ledger": ledger, "discrepancies": discrepancies,
+        "alerts": discrepancies + [key for key, value in report["data_quality"].items() if value],
+        "next_from": _utc(end) if end < stop else None,
+    }
