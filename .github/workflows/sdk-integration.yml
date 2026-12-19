@@ -1,0 +1,31 @@
+name: SDK and integration fixtures
+on:
+  pull_request:
+    paths:
+      - 'sdk/typescript/**'
+      - 'sdk/n8n/**'
+      - '.github/workflows/sdk-integration.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'sdk/typescript/**'
+      - 'sdk/n8n/**'
+      - '.github/workflows/sdk-integration.yml'
+permissions:
+  contents: read
+jobs:
+  typescript-and-n8n-fixtures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Install pinned compiler
+        working-directory: sdk/typescript
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build declarations and test SDK without network calls
+        working-directory: sdk/typescript
+        run: npm test
+      - name: Check that the n8n template is manual and read-only
+        run: node --test sdk/n8n/template.test.mjs

@@ -1,0 +1,39 @@
+# Neironych TypeScript SDK (source preview)
+
+Node.js 22+ (ES modules); provisional package name, not published. From this
+directory: `npm ci --ignore-scripts`, `npm test`, and `npm pack` to build a
+local tarball. The automated tests mock Fetch and create no live requests.
+
+Keep the API key on the server. With a local install of the built tarball,
+this read-only example shows the model IDs:
+
+```ts
+import { Client } from "neironych-sdk";
+
+const api = new Client({
+  baseUrl: process.env.NEIRONYCH_API_ORIGIN!,
+  apiKey: process.env.NEIRONYCH_API_KEY!,
+});
+const models = await api.listModels();
+console.log(models.data.map(({ id }) => id));
+```
+
+| Method | Path | Semantics |
+| --- | --- | --- |
+| `listModels(options?)` | GET /v1/models | Public catalog; no generation |
+| `createVideo(payload, key, options?)` | POST /v1/videos/generations | Potentially billable; one submit with a caller-provided stable key |
+| `getVideo(requestId, options?)` | GET /v1/videos/{requestId} | One status check; stop polling on done, failed or expired |
+| `downloadVideo(requestId, options?)` | GET /v1/videos/{requestId}/content | Same-origin authenticated content, buffered into an ArrayBuffer |
+
+Set a bare HTTPS API origin without `/v1`. Every method accepts an optional
+`{ signal }` (AbortSignal); the default per-call budget with Node Fetch is
+30 seconds. No automatic retries or redirects. Before a billable submit,
+persist the exact payload and key. If the submit is interrupted or the
+response is ambiguous, never replace that key or silently switch model.
+`SubmissionUnknown` carries the original idempotency key and does not retry.
+`APIError` exposes safe-format error metadata without the raw response body
+or a generated vendor URL. Use bounded polling in your caller, and for large
+results use the authenticated content endpoint with a streaming consumer.
+
+CommonJS, browser use, text/image methods, SSE, upload and published npm
+artifacts are not included in this preview.
