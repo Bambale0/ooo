@@ -29,7 +29,7 @@ from app.catalog.schemas import (
     PricingRead,
 )
 from app.catalog.video_edit_pricing import EDIT_MODE, EDIT_MODEL, edit_markup, retail_rate, standard_partner_rate
-from app.contracts.registry import MODELS, OPERATOR_BLOCKLIST, SEEDANCE_26
+from app.contracts.registry import MODELS, OPERATOR_BLOCKLIST, SEEDANCE_26_FAMILY
 from app.infrastructure.config import get_settings
 
 router = APIRouter()
@@ -42,7 +42,7 @@ router = APIRouter()
     dependencies=[Depends(require_admin)],
 )
 async def create_model(payload: ModelCreate, db: DbSession) -> Model:
-    if payload.slug == SEEDANCE_26 and (payload.status != "disabled" or payload.has_successful_smoke):
+    if payload.slug in SEEDANCE_26_FAMILY and (payload.status != "disabled" or payload.has_successful_smoke):
         raise HTTPException(409, "seedance_26_use_reviewed_activation")
     if payload.slug in OPERATOR_BLOCKLIST and payload.status != "disabled":
         raise HTTPException(409, "operator_model_blocked")
@@ -76,7 +76,7 @@ async def update_model_enable_gates(
     model = model_result.scalar_one_or_none()
     if model is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="model_not_found")
-    if model.slug == SEEDANCE_26 and payload.has_successful_smoke and not model.has_successful_smoke:
+    if model.slug in SEEDANCE_26_FAMILY and payload.has_successful_smoke and not model.has_successful_smoke:
         raise HTTPException(409, "seedance_26_use_reviewed_activation")
     model.has_provider_integration = payload.has_provider_integration
     model.has_public_docs = payload.has_public_docs
@@ -128,7 +128,7 @@ async def enable_restricted_model(model_slug: str, db: DbSession) -> Model:
         or model.modality != {"chat": "llm", "image": "image", "video": "video"}[MODELS[model.slug]["category"]]
     ):
         raise HTTPException(status_code=409, detail="model_contract_not_supported")
-    if model.slug == SEEDANCE_26:
+    if model.slug in SEEDANCE_26_FAMILY:
         raise HTTPException(409, "seedance_26_use_reviewed_activation")
     if model.slug in OPERATOR_BLOCKLIST:
         raise HTTPException(409, "operator_model_blocked")

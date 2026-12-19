@@ -187,7 +187,7 @@ def test_seedance_frames_accept_explicit_adaptive_without_rewriting(model, last_
     }
     if last_frame:
         body["end_image"] = {"url": "https://example.org/last.jpg"}
-    if model == "seedance-2.6":
+    if model in {"seedance-2.6", "seedance-2.6-flash"}:
         # The new contract requires a prompt even for frame-conditioned requests.
         with pytest.raises(ValueError, match="prompt_required"):
             validate_request("videos/generations", body)

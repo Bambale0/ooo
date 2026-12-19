@@ -5,18 +5,22 @@ from decimal import Decimal, InvalidOperation
 from fastapi import HTTPException
 
 from app.catalog.margin_policy import minimum_partner_price
-from app.contracts.registry import MODELS, SEEDANCE_26
+from app.contracts.registry import MODELS, SEEDANCE_26, SEEDANCE_26_FAMILY
 
 PLANNED_GROSS_MARGIN = Decimal("0.35")
 
 USAGE_POLICY = "seedance-26-exact-video-input-v1"
 
 
-def seedance_26_price_plan(fx: Decimal, *, include_video_input: bool = True) -> list[dict[str, str]]:
+def seedance_26_price_plan(
+    fx: Decimal, *, include_video_input: bool = True, model_slug: str = SEEDANCE_26,
+) -> list[dict[str, str]]:
     """Calculate proposed RUB/sec; never writes prices or opens the model."""
     if not fx.is_finite() or not 0 < fx < Decimal("1000000000000"):
         raise HTTPException(422, "invalid_fx_rate")
-    procurement = MODELS[SEEDANCE_26]["procurement"]
+    if model_slug not in SEEDANCE_26_FAMILY:
+        raise ValueError("unrecognized_seedance_26_model")
+    procurement = MODELS[model_slug]["procurement"]
     rates = [("default", tier["label"], tier["price"]) for tier in procurement["tiers"]]
     if include_video_input:
         rates.extend(("video_input", tier, cost) for tier, cost in procurement["video_input_tiers"].items())

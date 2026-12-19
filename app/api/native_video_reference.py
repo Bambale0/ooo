@@ -3,8 +3,18 @@
 import json
 from html import escape
 
-REVIEWED_VIDEO_MODELS = {"kling-4.5-preview", "kling-4.0", "minimax-h3", "wan-3", "wan-3-prime", "happywan"}
+REVIEWED_VIDEO_MODELS = {"kling-4.5-preview", "kling-4.0", "minimax-h3", "wan-3", "wan-3-prime",
+                         "happywan", "seedance-2.6-flash"}
 EXAMPLES = {
+    "seedance-2.6-flash": [
+        {"model": "seedance-2.6-flash", "prompt": "Move smoothly between the frames", "duration": 5,
+         "resolution": "720p", "aspect_ratio": "adaptive",
+         "start_image": {"url": "https://media.example.com/first.png"},
+         "end_image": {"url": "https://media.example.com/last.png"}},
+        {"model": "seedance-2.6-flash", "prompt": "Follow the motion in @Video 1", "duration": 5,
+         "resolution": "1080p", "generate_audio": False,
+         "reference_videos": [{"url": "https://media.example.com/reference.mp4"}]},
+    ],
     "kling-4.5-preview": [
         {"model": "kling-4.5-preview", "prompt": "Track a blue ball across a table", "duration": 4,
          "draft": True},
@@ -53,6 +63,16 @@ EXAMPLES = {
 }
 
 LIMITS = {
+    "seedance-2.6-flash": (
+        "4–30 секунд; 720p, 1080p; до 10 фото, 5 видео и 5 аудио. Описание обязательно. "
+        "Для первого и последнего кадров используйте adaptive; не смешивайте кадры и референсы. "
+        "Аудио требует фото или видео. Видео и аудио: 2–30 секунд на файл, суммарно до 30 секунд на тип. "
+        "С входным видео применяется тариф video_input и подтверждённое usage.billed_seconds_exact.",
+        "4–30 seconds; 720p, 1080p; up to 10 images, 5 videos and 5 audio clips. A prompt is required. "
+        "Use adaptive for boundary frames; do not combine frames and references. "
+        "Audio requires a visual reference. Videos and audio: 2–30 seconds per file, 30 seconds total per type. "
+        "Video input uses the video_input rate and confirmed usage.billed_seconds_exact.",
+    ),
     "kling-4.5-preview": (
         "4–45 секунд; 1080p для готового видео, 480p только с draft: true. "
         "Поддерживаются текст, первый кадр или первый и последний кадры по HTTPS. "

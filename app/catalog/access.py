@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import and_, or_, select
 
 from app.catalog.models import Model, PartnerModelGrant
-from app.contracts.registry import OPERATOR_BLOCKLIST, SEEDANCE_26
+from app.contracts.registry import MODELS, OPERATOR_BLOCKLIST, SEEDANCE_26_FAMILY
 
 RESTRICTED_STATUS = "restricted"
 
@@ -17,8 +17,10 @@ RESTRICTED_STATUS = "restricted"
 def catalog_access_clause():
     """Keep held models and unverified Seedance 2.6 rows out of admission and public surfaces."""
     return and_(
-        Model.slug.not_in(OPERATOR_BLOCKLIST),
-        or_(Model.slug != SEEDANCE_26, and_(
+        Model.slug.not_in(OPERATOR_BLOCKLIST | {
+            slug for slug in SEEDANCE_26_FAMILY if MODELS[slug].get("publication_blocker")
+        }),
+        or_(Model.slug.not_in(SEEDANCE_26_FAMILY), and_(
             Model.status == "production",
             Model.has_provider_integration.is_(True),
             Model.has_public_docs.is_(True),
