@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.accounts.models import ApiKey, Partner
 from app.api.dependencies import DbSession, require_admin
+from app.billing.funding import BY_NOTE, PAYMENT_NOTES
 from app.billing.models import LedgerEntry
 from app.generations.models import Generation
 from app.media.models import MediaAsset
@@ -436,6 +437,8 @@ _MANUAL_LABELS = {
 
 
 def _manual_kind(note):
+    if note in BY_NOTE:
+        return "manual_" + BY_NOTE[note]
     label = " ".join((note or "").casefold().split())
     return next(("manual_" + k for k, labels in _MANUAL_LABELS.items() if label in labels), "manual_unknown")
 
@@ -445,7 +448,26 @@ async def growth_funding(db, start, end, partner_id=None):
     if partner_id is not None:
         owners = owners.where(Partner.id == str(partner_id))
     owners = owners.cte("funding_owners")
-    credits, _, refunds = _payment_sources(owners, end)
+    credits, proven, refunds = _payment_sources(owners, end)
+    # Rank across the entire history before filtering the reporting period.
+    purchases = select(proven.c.partner_id, proven.c.occurred_at).union_all(
+        select(LedgerEntry.partner_id, LedgerEntry.created_at).join(
+            owners, owners.c.id == LedgerEntry.partner_id,
+        ).where(
+            LedgerEntry.operation_type == "manual_adjustment", LedgerEntry.amount_rub > 0,
+            LedgerEntry.created_at < end, LedgerEntry.description.in_(PAYMENT_NOTES),
+        )
+    ).subquery()
+    buyers = select(
+        purchases.c.partner_id, _sum_flag(purchases.c.occurred_at < start).label("prior"),
+        func.count().label("total"),
+    ).group_by(purchases.c.partner_id).subquery()
+    first = select(literal("first_including_declared"), literal(0), literal(None)).select_from(buyers).where(
+        buyers.c.prior == 0,
+    )
+    repeat = select(literal("repeat_including_declared"), literal(0), literal(None)).select_from(buyers).where(
+        buyers.c.prior < 2, buyers.c.total >= 2,
+    )
     invoices = select(
         case((credits.c.proven == 1, credits.c.provider), else_="unverified_invoice").label("kind"),
         credits.c.amount, literal(None).label("note"),
@@ -463,12 +485,19 @@ async def growth_funding(db, start, end, partner_id=None):
     )
     fields = (
         "crypto_pay", "lava_top", "provider_refund", "unverified_invoice", "unverified_refund",
-        "manual_credit", "manual_debit", "manual_unknown", *("manual_" + k for k in _MANUAL_LABELS),
+        "manual_declared_payment", "manual_credit", "manual_debit", "manual_unknown",
+        *("manual_" + k for k in _MANUAL_LABELS),
     )
     counts = dict.fromkeys(fields, 0)
     amounts = dict.fromkeys(fields, Decimal(0))
-    for kind, amount, note in await db.execute(invoices.union_all(reversals, manual)):
+    counts.update(first_including_declared=0, repeat_including_declared=0)
+    for kind, amount, note in await db.execute(invoices.union_all(reversals, manual, first, repeat)):
+        if kind in ("first_including_declared", "repeat_including_declared"):
+            counts[kind] += 1
+            continue
         buckets = (kind, _manual_kind(note)) if kind == "manual_credit" else (kind,)
+        if kind == "manual_credit" and note in PAYMENT_NOTES:
+            buckets += ("manual_declared_payment",)
         for bucket in buckets:
             counts[bucket] += 1
             amounts[bucket] += abs(amount)
