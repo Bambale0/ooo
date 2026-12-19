@@ -31,7 +31,7 @@ type CreditsData = Shared & MutationData & { section: "credits"; creditLimit: st
   paymentEmail: string; methods: {id: string; label: string}[]; defaultMethod: string;
   idempotencyKey: string; rows: Invoice[] };
 type InvoicesData = Shared & MutationData & Paged & { section: "invoices"; status: string; rows: Invoice[] };
-type ReferralsData = Shared & Paged & { section:"referrals"; code:string; link:string; invited:number; earned:string;
+type ReferralsData = Shared & Paged & { section:"referrals"; code:string; link:string; webLink?:string; invited:number; earned:string;
   topupRate:string; developmentRate:string; rows:{id:string;createdAt:string;kind:string;base:string;rate:string;amount:string;adjustment:boolean}[] };
 type NotificationsData = Shared & Paged & {section:"notifications";csrf:string;rows:BroadcastMessage[]};
 type PlaygroundData = Shared & {section:"playground";csrf:string;modelId:string;generationId:string;scope:string};
@@ -292,15 +292,17 @@ function InvoicesView({data}:{data:InvoicesData}) {
 }
 function ReferralsView({data}:{data:ReferralsData}) {
   const [copyState,setCopyState]=useState("");
-  async function copy() {
-    try {await navigator.clipboard.writeText(data.link);setCopyState("Ссылка скопирована");}
+  const primaryLink=data.webLink||data.link;
+  async function copy(link:string) {
+    try {await navigator.clipboard.writeText(link);setCopyState("Ссылка скопирована");}
     catch {setCopyState("Не удалось скопировать. Выделите ссылку вручную.");}
   }
   return <div className="space-y-5">
     <Heading title="Партнёрская программа" description="Приглашайте клиентов и отслеживайте вознаграждение отдельно от API-баланса."><Link href="/partners">Условия программы <ArrowUpRight size={14}/></Link></Heading>
     <Metrics items={[{label:"Приглашено",value:number(data.invited),note:"Закреплённые рефералы"},{label:"Начислено",value:data.earned,note:"С учётом корректировок"},{label:"Пополнения API",value:data.topupRate,note:"Пожизненно"},{label:"Заказы на разработку",value:data.developmentRate,note:"После полной оплаты"}]}/>
-    <Panel title="Ваша партнёрская ссылка" subtitle="Привязка действует при первом посещении Telegram-бота.">
-      {data.link?<div className="space-y-3"><code className="block select-all break-all border border-cult-border p-4 text-sm" data-native-cursor>{data.link}</code><button className={primaryButton} onClick={()=>void copy()}>Копировать ссылку</button><p role="status" className="text-sm text-cult-muted">{copyState}</p></div>:<p className="text-sm">Ваш код: <code>{data.code}</code>. Ссылка временно недоступна.</p>}
+    <Panel title="Ваша партнёрская ссылка" subtitle={data.webLink?"По веб-ссылке можно зарегистрироваться без Telegram.":"Привязка действует при первом посещении Telegram-бота."}>
+      {primaryLink?<div className="space-y-3"><code className="block select-all break-all border border-cult-border p-4 text-sm" data-native-cursor>{primaryLink}</code><button className={primaryButton} onClick={()=>void copy(primaryLink)}>Копировать ссылку</button><p role="status" className="text-sm text-cult-muted">{copyState}</p></div>:<p className="text-sm">Ваш код: <code>{data.code}</code>. Ссылка временно недоступна.</p>}
+      {data.webLink&&data.link?<div className="space-y-3"><code className="block select-all break-all p-4 text-sm" data-native-cursor>{data.link}</code><button className={button} onClick={()=>void copy(data.link)}>Копировать ссылку для Telegram</button></div>:null}
     </Panel>
     <Panel title="История начислений" subtitle="Журнал вознаграждений и корректировок · UTC">
       {data.rows.length?<Table headers={["Дата","Операция","База","Ставка","Сумма","Статус"]}>{data.rows.map(row=><tr key={row.id}><td className={cell+" whitespace-nowrap"}>{date(row.createdAt)}</td><td className={cell}>{row.kind}</td><td className={cell+" whitespace-nowrap"}>{rub(row.base)}</td><td className={cell}>{row.rate}</td><td className={cell+" whitespace-nowrap"}>{rub(row.amount)}</td><td className={cell+(row.adjustment?" text-red-300":" text-acid")}>{row.adjustment?"Корректировка":"Начислено"}</td></tr>)}</Table>:<Empty>Поделитесь ссылкой: начисления появятся после подходящих оплаченных операций.</Empty>}

@@ -303,6 +303,7 @@ async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
             rate_percent,
             referral_stats,
         )
+        from app.referrals.web_context import share_link
 
         profile = await get_or_create_profile(db, partner.id)
         stats = await referral_stats(db, partner.id)
@@ -318,6 +319,7 @@ async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
         }
         data.update({
             "code": profile.code, "link": f"{bot_url}?start=ref_{quote(profile.code, safe='')}" if bot_url else "",
+            "webLink": share_link(profile.code),
             "invited": stats["invited"], "earned": _money(stats["balance_rub"]),
             "topupRate": rate_percent(API_TOPUP_RATE), "developmentRate": rate_percent(DEVELOPMENT_ORDER_RATE),
             "page": page, "pageSize": _PAGE_SIZE, "total": total,

@@ -756,7 +756,9 @@ def ledger_view(items: list[LedgerEntry], total: int, current: int, selected_typ
 def referrals_view(code: str, stats: dict, commissions: list, total: int, current: int) -> str:
     from app.api.public_ui import telegram_bot_url
     from app.referrals.service import API_TOPUP_RATE, DEVELOPMENT_ORDER_RATE, rate_percent
+    from app.referrals.web_context import share_link
 
+    web_link = share_link(code)
     bot_url = telegram_bot_url()
     link = f"{bot_url}?start=ref_{quote(code, safe='')}" if bot_url else ""
     title = _heading(
@@ -770,20 +772,29 @@ def referrals_view(code: str, stats: dict, commissions: list, total: int, curren
         ("Пополнения API", rate_percent(API_TOPUP_RATE), "Пожизненно"),
         ("Заказы на разработку", rate_percent(DEVELOPMENT_ORDER_RATE), "После полной оплаты"),
     ])
-    if link:
+    if web_link or link:
+        primary_link = web_link or link
         link_field = (
             '<div class="secret-field"><code id="referral-link">'
-            f'{_e(link)}</code><button class="button button-secondary" type="button" '
+            f'{_e(primary_link)}</code><button class="button button-secondary" type="button" '
             'data-copy-target="referral-link">Копировать ссылку</button></div>'
         )
+        if web_link and link:
+            link_field += (
+                '<div class="secret-field"><code id="referral-telegram-link">'
+                f'{_e(link)}</code><button class="button button-secondary" type="button" '
+                'data-copy-target="referral-telegram-link">Копировать ссылку для Telegram</button></div>'
+            )
     else:
         link_field = (
             f'<p>Ваш код: <code>{_e(code)}</code></p>'
             '<p>Ссылка временно недоступна. Обратитесь в поддержку.</p>'
         )
+    note = ('По веб-ссылке можно зарегистрироваться без Telegram.' if web_link
+            else 'Привязка действует при первом посещении Telegram-бота.')
     sharing = (
         '<section class="surface action-surface"><div><h2>Ваша партнёрская ссылка</h2>'
-        '<p>Привязка действует при первом посещении Telegram-бота.</p></div>'
+        f'<p>{_e(note)}</p></div>'
         f'<div>{link_field}</div></section>'
     )
     rows = []

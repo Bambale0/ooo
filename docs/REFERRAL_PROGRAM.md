@@ -30,3 +30,27 @@
 - существующие `LAVA_TOP_API_KEY`, `LAVA_TOP_OFFER_ID` и
   `LAVA_TOP_WEBHOOK_SECRET` используются для создания и подтверждения как
   API-пополнений, так и отдельных счетов по разработке.
+
+## Web referrals (GROWTH-03, off by default)
+
+`WEB_REFERRAL_CONTEXT_ENABLED=false` leaves the existing flow untouched. With
+the flag on, the API origin accepts `/r/<existing-code>`. A valid code belonging
+to an active partner is stored server-side for 24 hours; the browser receives
+an opaque, secure first-party cookie. Existing valid browser context is retained
+without extending its lifetime. All redirects are to the same-origin cabinet;
+invalid codes set no cookie. If storage is unavailable, the invite entry
+returns a retryable 503 instead of implying it was saved.
+
+With both this flag and `WEB_REFERRAL_ACTIVATION_ENABLED=true`, cabinet users
+also receive the web link and new Yandex registrations freeze the invitation
+decision in the consent and activation transaction. Direct sign-ups without
+a valid invite freeze a no-referrer decision. GitHub signup is not part of
+this rollout slice. No historical records or balances are backfilled.
+
+Before enabling production: apply and verify the additive schema, review the
+privacy notice for the first-party cookie, test both client journeys and credit/
+refund reconciliation in staging, and separately confirm frontend rollout.
+Concurrent first visits without a prior browser cookie are not a durable
+first-touch claim; the first successful signup transaction owns that decision.
+Rollback: disable activation and invitation flags; leave existing decisions and
+ledger entries intact.

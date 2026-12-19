@@ -128,8 +128,12 @@ async def register(
 ):
     from app.dashboard.web import _store_session
     from app.dashboard.yandex import _failure, configuration_errors, configured, session_response
+    from app.referrals.service import claim_web_attribution
+    from app.referrals.web_context import COOKIE as REFERRAL_COOKIE
+    from app.referrals.web_context import saved_referral_code
 
     settings = get_settings()
+    referral_activation = settings.web_referral_context_enabled and settings.web_referral_activation_enabled
     if not configured() or configuration_errors():
         return _failure(503, "yandex_login_unavailable")
     if request.headers.get("origin", "") != settings.public_api_base_url.rstrip("/"):
@@ -186,6 +190,8 @@ async def register(
             try:
                 async with db.begin_nested():
                     partner = await auto_activate_application(application.id, db)
+                    if referral_activation:
+                        await claim_web_attribution(db, partner, code=await saved_referral_code(request))
                     await db.flush()
             except HTTPException as exc:
                 if exc.status_code not in {409, 503}:
@@ -200,7 +206,10 @@ async def register(
         await db.commit()
         session = secrets.token_urlsafe(32)
         await _store_session(session, partner.id)
-        return session_response(session, model=data.get("model", ""), registered=identity is None)
+        response = session_response(session, model=data.get("model", ""), registered=identity is None)
+        if referral_activation and identity is None:
+            response.delete_cookie(REFERRAL_COOKIE, secure=True, httponly=True, samesite="lax", path="/")
+        return response
     except RedisError:
         await db.rollback()
         return _failure(503, "cabinet_session_unavailable")
