@@ -144,6 +144,7 @@ async def test_growth_funnel_requires_admin_and_bounded_aware_dates(client, admi
 
 async def test_growth_uses_real_native_and_credit_replay_paths(client, db_session, admin_headers, monkeypatch):
     import httpx
+
     from app.payments.service import credit_paid_invoice, record_confirmed_refund
     from tests.test_native_inference import setup
 
