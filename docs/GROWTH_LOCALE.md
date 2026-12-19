@@ -8,8 +8,10 @@ URL is `/models` for Russian and `/models?lang=en` for English; each declares
 the reciprocal language variants.
 
 Catalog labels, billing units, modes requiring product explanation, filter
-controls, empty states and docs links are covered. Dedicated model pages
-and their embedded playground are not translated by this slice; relevant
-links declare Russian. Category filtering remains available in the catalog.
-Separate localized category URLs, signup, cabinet, checkout, legal copy
-and locale persistence across authentication are follow-up work for #263.
+controls, empty states and docs links are covered. Public model and category
+pages also honor the explicit language. Their links, headings, model examples,
+pricing, metadata and applicable anonymous calls to action preserve English.
+Shared model contract limits, signed-in playground, downloadable instructions,
+signup, cabinet, checkout, legal copy and locale persistence across
+authentication remain follow-up work for #263. Legacy Russian content included
+on English pages is language-marked; downloadable copy is labeled Russian.
