@@ -336,3 +336,79 @@ def test_growth_guards_expensive_payload_filter_with_current_page():
         sql = " ".join(str(statement.compile(dialect=postgresql.dialect())).split())
         # A plain AND lets PostgreSQL evaluate the JSON predicates on unrelated tenants.
         assert "CASE WHEN (generations.partner_id IN (SELECT growth_cohort.id FROM growth_cohort)) THEN" in sql
+
+
+async def test_growth_activation_partitions_key_holders_without_inventing_failures(client, db_session, admin_headers):
+    db = db_session
+    idle, attempted, unknown, active, keyless = [
+        await partner(db, name) for name in ("idle", "attempted", "unknown", "active", "keyless")
+    ]
+    for owner in (idle, attempted, unknown, active):
+        await key(db, owner, owner.id)
+    await key(db, idle, "another")
+    await gen(db, idle, "playground:excluded", finalized=START)
+    await gen(db, idle, "trial", payload={"trial_telegram_id": "test"})
+    future = await gen(db, idle, "future", status="failed")
+    future.created_at = AS_OF
+    await gen(db, attempted, "failed", status="failed")
+    await gen(db, attempted, "pending", status="queued")
+    await gen(db, unknown, "legacy")
+    await gen(db, unknown, "error", status="failed")
+    await gen(db, active, "old")
+    await gen(db, active, "valid", finalized=START)
+    await gen(db, keyless, "keyless", finalized=START)
+    await db.commit()
+    data = (await client.get(URL, params=PARAMS, headers=admin_headers)).json()
+    assert data["activation"] == {
+        "no_recorded_attempt": 1, "attempt_without_success": 1,
+        "unverified_completion": 1, "verified_success": 1,
+    }
+    assert sum(data["activation"].values()) == data["counts"]["first_api_key_created"]
+    assert data["counts"]["first_api_success"] == 2
+    assert data["data_quality"]["completed_generations_without_timestamp"] == 2
+    csv_result = await client.get(URL + ".csv", params=PARAMS, headers=admin_headers)
+    assert "activation,no_recorded_attempt,1\r\n" in csv_result.text
+
+
+async def test_growth_history_reconciles_pages_and_resumes(client, db_session, admin_headers):
+    for name in ("early", "other"):
+        owner = await partner(db_session, name)
+        await key(db_session, owner, name)
+        await invoice(db_session, owner, name)
+    await gen(db_session, owner, "incomplete")
+    await partner(db_session, "late", created_at=START + timedelta(days=2))
+    await db_session.commit()
+    url = "/api/v1/reporting/growth/reconcile"
+    assert (await client.get(url, params=PARAMS)).status_code == 401
+    params = {**PARAMS, "batch_days": 2}
+    page = await client.get(url, params=params, headers=admin_headers)
+    assert page.status_code == 200
+    data = page.json()
+    assert data["next_from"] == "2025-12-03T00:00:00Z"
+    assert data["counts"]["partner_registered"] == 2
+    assert data["discrepancies"] == []
+    assert data["data_quality"]["completed_generations_without_timestamp"] == 1
+    assert data["alerts"] == ["completed_generations_without_timestamp"]
+    assert owner.id not in page.text
+    assert (await client.get(url, params=params, headers=admin_headers)).json() == data
+    final = await client.get(url, params={**PARAMS, "cohort_from": data["next_from"]}, headers=admin_headers)
+    assert final.json()["next_from"] is None
+    assert final.json()["counts"]["partner_registered"] == 1
+    assert final.json()["alerts"] == []
+    assert (await client.get(url, params={**PARAMS, "batch_days": 0}, headers=admin_headers)).status_code == 422
+    assert (await client.get(url, params={k: v for k, v in PARAMS.items() if k != "as_of"},
+                             headers=admin_headers)).status_code == 422
+
+
+async def test_growth_history_detects_orphan_ledger_without_changing_cash(client, db_session, admin_headers):
+    owner = await partner(db_session, "orphan")
+    await ledger(db_session, owner, "payment_credit", "payment-credit-retail:orphan", "10")
+    await ledger(db_session, owner, "payment_refund_adjustment", "payment-refund-retail:orphan", "-3")
+    await ledger(db_session, owner, "manual_adjustment", "manual-only", "100")
+    await db_session.commit()
+    response = await client.get("/api/v1/reporting/growth/reconcile", params=PARAMS, headers=admin_headers)
+    result = response.json()
+    assert result["discrepancies"] == ["topup_credited", "gross_credited_rub", "refunds_rub"]
+    assert result["cash"]["net_credited_rub"] == "0.00"
+    assert result["ledger"] == {"topup_credited": 1, "gross_credited_rub": "10.00", "refunds_rub": "3.00"}
+    assert response.headers["cache-control"] == "private, no-store"

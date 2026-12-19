@@ -58,7 +58,7 @@ def _cohort_query(cohort_from: datetime, cohort_to: datetime):
     )
 
 
-def _sources(cohort, as_of: datetime):
+def _sources(cohort, as_of: datetime, *, include_attempts=False):
     """Reusable evidence sets for counts and deterministic partner milestones."""
     key_events = select(ApiKey.id, ApiKey.partner_id, ApiKey.created_at.label("occurred_at")).join(
         cohort, cohort.c.id == ApiKey.partner_id,
@@ -77,13 +77,15 @@ def _sources(cohort, as_of: datetime):
         )),
         else_=func.coalesce(Generation.client_finalized_at, MediaAsset.created_at),
     )
+    completed = and_(Generation.status == "completed", Generation.public_error_code.is_(None))
     results = select(
+        completed.label("completed"),
         Generation.id, Generation.partner_id, completion_at.label("completed_at"),
         Generation.actual_charge_rub.label("charge"),
     ).join(cohort, cohort.c.id == Generation.partner_id).outerjoin(
         MediaAsset, and_(MediaAsset.generation_id == Generation.id, MediaAsset.partner_id == Generation.partner_id),
     ).where(
-        Generation.status == "completed", Generation.public_error_code.is_(None),
+        True if include_attempts else completed,
         Generation.created_at < as_of,
         # PostgreSQL may apply JSON extraction before the cohort join. Guard
         # it explicitly, including the cursor boundary for milestone pages.
@@ -105,7 +107,7 @@ def _sources(cohort, as_of: datetime):
     complete_results = select(
         results.c.id, results.c.partner_id, results.c.completed_at.label("occurred_at"),
         case((and_(results.c.charge > 0, paid_proof), 1), else_=0).label("paid"),
-    ).where(results.c.completed_at < as_of).cte("growth_complete_results")
+    ).where(results.c.completed, results.c.completed_at < as_of).cte("growth_complete_results")
 
     # An invoice status/redirect alone is not proof of money. The credit and its
     # matching append-only ledger row are written atomically by the existing
@@ -146,7 +148,13 @@ def _sources(cohort, as_of: datetime):
 
 def _projection(cohort_from: datetime, cohort_to: datetime, as_of: datetime):
     cohort = _cohort_query(cohort_from, cohort_to).cte("growth_cohort")
-    key_events, results, complete_results, credits, valid_credits, refunds = _sources(cohort, as_of)
+    key_events, results, complete_results, credits, valid_credits, refunds = _sources(
+        cohort, as_of, include_attempts=True,
+    )
+    missing = and_(results.c.completed, results.c.completed_at.is_(None))
+    attempts = select(
+        results.c.partner_id, _sum_flag(missing).label("gaps"),
+    ).group_by(results.c.partner_id).cte("growth_attempts")
     keys = select(key_events.c.partner_id, func.min(key_events.c.occurred_at).label("first_at")).group_by(
         key_events.c.partner_id,
     ).cte("growth_keys")
@@ -160,7 +168,13 @@ def _projection(cohort_from: datetime, cohort_to: datetime, as_of: datetime):
     refund_totals = select(refunds.c.partner_id, func.sum(refunds.c.amount).label("total")).where(
         refunds.c.proven == 1,
     ).group_by(refunds.c.partner_id).cte("growth_refund_totals")
+    keyed = keys.c.first_at.is_not(None)
+    without_success = and_(keyed, successes.c.first_at.is_(None))
     return select(
+        _sum_flag(and_(keyed, successes.c.first_at.is_not(None))).label("verified_success"),
+        _sum_flag(and_(without_success, attempts.c.partner_id.is_(None))).label("no_recorded_attempt"),
+        _sum_flag(and_(without_success, attempts.c.gaps > 0)).label("unverified_completion"),
+        _sum_flag(and_(without_success, attempts.c.gaps == 0)).label("attempt_without_success"),
         func.count(cohort.c.id).label("registered"),
         _sum_flag(keys.c.first_at.is_not(None)).label("key_created"),
         _sum_flag(successes.c.first_at.is_not(None)).label("success"),
@@ -171,19 +185,23 @@ def _projection(cohort_from: datetime, cohort_to: datetime, as_of: datetime):
         func.coalesce(func.sum(payments.c.gross), 0).label("gross"),
         func.coalesce(func.sum(refund_totals.c.total), 0).label("refunds"),
         select(func.count()).select_from(credits).where(credits.c.proven == 0).scalar_subquery().label("credit_gaps"),
-        select(func.count()).select_from(results).where(
-            results.c.completed_at.is_(None),
-        ).scalar_subquery().label("result_gaps"),
+        func.coalesce(func.sum(attempts.c.gaps), 0).label("result_gaps"),
         select(func.count()).select_from(refunds).where(refunds.c.proven == 0).scalar_subquery().label("refund_gaps"),
     ).select_from(cohort).outerjoin(keys, keys.c.partner_id == cohort.c.id).outerjoin(
         successes, successes.c.partner_id == cohort.c.id,
-    ).outerjoin(payments, payments.c.partner_id == cohort.c.id).outerjoin(
+    ).outerjoin(attempts, attempts.c.partner_id == cohort.c.id).outerjoin(
+        payments, payments.c.partner_id == cohort.c.id,
+    ).outerjoin(
         refund_totals, refund_totals.c.partner_id == cohort.c.id,
     )
 
 
 async def growth_funnel(db: AsyncSession, cohort_from: datetime, cohort_to: datetime, as_of: datetime) -> dict:
     row = (await db.execute(_projection(cohort_from, cohort_to, as_of))).mappings().one()
+    return _funnel_data(row, cohort_from, cohort_to, as_of)
+
+
+def _funnel_data(row, cohort_from, cohort_to, as_of):
     gross, refunds = Decimal(row["gross"]), Decimal(row["refunds"])
     return {
         "definition_version": 1,
@@ -199,10 +217,13 @@ async def growth_funnel(db: AsyncSession, cohort_from: datetime, cohort_to: date
             "repeat_topup_credited": row["repeat_topup"],
             "topup_credited": row["purchases"],
         },
+        "activation": {name: row[name] for name in (
+            "no_recorded_attempt", "attempt_without_success", "unverified_completion", "verified_success",
+        )},
         "cash": {"gross_credited_rub": _money(gross), "refunds_rub": _money(refunds),
                  "net_credited_rub": _money(gross - refunds)},
         "data_quality": {"credited_invoices_without_evidence": row["credit_gaps"],
-                         "completed_generations_without_timestamp": row["result_gaps"],
+                         "completed_generations_without_timestamp": int(row["result_gaps"]),
                          "refunds_without_evidence": row["refund_gaps"]},
     }
 
@@ -339,10 +360,57 @@ async def funnel_csv(
     writer.writerow(("meta", "definition_version", data["definition_version"]))
     for key in ("cohort_from", "cohort_to", "as_of"):
         writer.writerow(("meta", key, _utc(data[key])))
-    for section in ("counts", "cash", "data_quality"):
+    for section in ("counts", "cash", "data_quality", "activation"):
         for key, value in data[section].items():
             writer.writerow((section, key, value))
     return Response(output.getvalue(), media_type="text/csv", headers={
         "Cache-Control": "private, no-store",
         "Content-Disposition": 'attachment; filename="growth-funnel.csv"',
     })
+
+
+def _ledger_totals(start, end, cutoff):
+    # Independent reverse check. Keep orphan postings visible even when no
+    # matching invoice/refund exists. Never apply these amounts to balances.
+    owners = _cohort_query(start, end).subquery()
+    credit = and_(LedgerEntry.operation_type == "payment_credit",
+                  LedgerEntry.idempotency_key.startswith("payment-credit-retail:"))
+    refund = and_(LedgerEntry.operation_type == "payment_refund_adjustment",
+                  LedgerEntry.idempotency_key.startswith("payment-refund-retail:"))
+    return select(
+        _sum_flag(credit).label("ledger_count"),
+        func.coalesce(func.sum(case((credit, LedgerEntry.amount_rub), else_=0)), 0).label("ledger_gross"),
+        func.coalesce(func.sum(case((refund, -LedgerEntry.amount_rub), else_=0)), 0).label("ledger_refunds"),
+    ).select_from(LedgerEntry).join(owners, owners.c.id == LedgerEntry.partner_id).where(
+        LedgerEntry.created_at < cutoff, or_(credit, refund),
+    )
+
+
+@router.get("/reconcile")
+async def reconcile(
+    db: DbSession, response: Response,
+    cohort_from: Annotated[datetime, Query()], cohort_to: Annotated[datetime, Query()],
+    as_of: Annotated[datetime, Query()], batch_days: Annotated[int, Query(ge=1, le=31)] = 7,
+):
+    start, stop, cutoff = _normalize_range(cohort_from, cohort_to, as_of)
+    end = start + min(stop - start, timedelta(days=batch_days))
+    funnel_row = _projection(start, end, cutoff).subquery()
+    ledger_row = _ledger_totals(start, end, cutoff).subquery()
+    # Both single-row aggregates must see the same PostgreSQL statement snapshot.
+    query = select(funnel_row, ledger_row).select_from(funnel_row.join(ledger_row, literal(True)))
+    row = (await db.execute(query)).mappings().one()
+    report = _funnel_data(row, start, end, cutoff)
+    ledger = {
+        "topup_credited": row["ledger_count"], "gross_credited_rub": _money(row["ledger_gross"]),
+        "refunds_rub": _money(row["ledger_refunds"]),
+    }
+    expected = {**report["counts"], **report["cash"]}
+    discrepancies = [key for key, value in ledger.items() if expected[key] != value]
+    if sum(report["activation"].values()) != report["counts"]["first_api_key_created"]:
+        discrepancies.append("activation")
+    response.headers["Cache-Control"] = "private, no-store"
+    return {
+        **report, "ledger": ledger, "discrepancies": discrepancies,
+        "alerts": discrepancies + [key for key, value in report["data_quality"].items() if value],
+        "next_from": _utc(end) if end < stop else None,
+    }
