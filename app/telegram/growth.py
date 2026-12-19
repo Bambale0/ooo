@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from app.reporting.growth import growth_funding, growth_funnel
+from app.reporting.growth import growth_economics, growth_funding, growth_funnel
 from app.telegram.ui import format_msk, keyboard, show
 
 
@@ -18,6 +18,10 @@ async def show_growth(event, db, days: int) -> None:
     start = now - timedelta(days=days)
     report = await growth_funnel(db, start, now, now)
     funding = await growth_funding(db, start, now)
+    usage = await growth_economics(db, start, now)
+    margin = "нет полных данных"
+    if usage["margin_usdt"] is not None:
+        margin = f"{usage['margin_usdt']} USDT ({usage['margin_percent']}%)"
     amounts, operations = funding["amounts_rub"], funding["counts"]
     c, cash, gaps = report["counts"], report["cash"], report["data_quality"]
     activation = report["activation"]
@@ -63,6 +67,10 @@ async def show_growth(event, db, days: int) -> None:
         f"Возвраты по счетам: {amounts['provider_refund']} ₽",
         f"Итого после списаний и возвратов: {amounts['net_funding']} ₽",
         f"Оценка оплат до возвратов по счетам и пометкам: {amounts['estimated_payments']} ₽",
+        "",
+        f"Подтверждённый расход API: {usage['settled_rub']} ₽ ({usage['settled']} запросов)",
+        f"Валовая маржа API: {margin}",
+        f"Без сверки: {usage['unverified']}, без курса или закупки: {usage['missing_snapshots']}",
         "",
         "Исторические записи когорты без доказательства:",
         f"завершения: {gaps['completed_generations_without_timestamp']}, "
