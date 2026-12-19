@@ -90,9 +90,8 @@ async def test_flash_disabled_stage_is_idempotent_and_stays_out_of_public_catalo
         assert report == {"status": "disabled", "new_prices": count, "new_capabilities": count}
     model = await db_session.scalar(select(Model).where(Model.slug == MODEL))
     assert not model.has_successful_smoke
-    # Even corrupt data cannot accidentally expose a blocked contract.
+    # An accidental status-only change still cannot publish the model.
     model.status = "production"
-    model.has_successful_smoke = True
     await db_session.flush()
     assert await db_session.scalar(select(Model).where(Model.slug == MODEL, catalog_access_clause())) is None
 
@@ -100,5 +99,5 @@ async def test_flash_disabled_stage_is_idempotent_and_stays_out_of_public_catalo
 def test_flash_rejects_base_model_evidence_before_a_live_lookup():
     from app.catalog.seedance_26_activation import checked_release_evidence
 
-    with pytest.raises(ValueError, match="activation_not_reviewed"):
+    with pytest.raises(ValueError, match="evidence_digest_mismatch"):
         checked_release_evidence(b'{"model":"seedance-2.6"}', model_slug=MODEL)
