@@ -6,7 +6,7 @@ shared contract registry. The legacy schema exposes a smaller image-only subset.
 
 from urllib.parse import urlsplit
 
-from app.contracts.registry import KLING_PREVIEW
+from app.contracts.registry import KLING_PREVIEW, SEEDANCE_26_FLASH
 from app.providers.base import ProviderGenerationRequest
 
 SEEDANCE_MODELS = {"seedance-2.0", "seedance-2.0-mini", "seedance-2.0-fast", "seedance-2.5"}
@@ -28,7 +28,7 @@ GROK_RATIOS = {"16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"}
 
 def validate_video_request(payload: ProviderGenerationRequest) -> None:
     """Reject unsupported inputs before reserving funds or contacting the provider."""
-    if payload.model_slug in {"happywan", KLING_PREVIEW}:
+    if payload.model_slug in {"happywan", KLING_PREVIEW, SEEDANCE_26_FLASH}:
         raise ValueError("native_video_endpoint_required")
     if payload.model_slug in REVIEWED_NATIVE_MODELS:
         from app.contracts.registry import validate_request

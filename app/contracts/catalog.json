@@ -1034,6 +1034,25 @@
       "checked_at": "2026-12-18",
       "source": "https://argolink.io/en/models/seedance-2.6"
     },
+    "seedance-2.6-flash": {
+      "category": "video",
+      "endpoint": "/v1/videos/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "video",
+        "unit": "second",
+        "generation_per_unit": 0.0863,
+        "tiers": [
+          {"label": "720p", "price": 0.0863},
+          {"label": "1080p", "price": 0.173}
+        ],
+        "video_input_tiers": {"720p": 0.0514, "1080p": 0.103}
+      },
+      "video_input_mode": "video_input",
+      "publication_blocker": "provider_usage_smoke_pending",
+      "checked_at": "2026-12-19",
+      "source": "https://argolink.io/ru/models/seedance-2.6-flash"
+    },
     "seedance-2.5-flash": {
       "category": "video",
       "endpoint": "/v1/videos/generations",

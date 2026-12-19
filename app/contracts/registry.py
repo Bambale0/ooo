@@ -28,7 +28,9 @@ SEEDANCE = {name for name in MODELS if name.startswith("seedance-")}
 # limits (15s, 9 references, audio-needs-visual) that differ from the provider card.
 SEEDANCE_25_FAMILY = {"seedance-2.5", "seedance-2.5-self-developed-nsfw", "seedance-2.5-flash"}
 SEEDANCE_26 = "seedance-2.6"
-SEEDANCE_LONG_FAMILY = SEEDANCE_25_FAMILY | {SEEDANCE_26}
+SEEDANCE_26_FLASH = "seedance-2.6-flash"
+SEEDANCE_26_FAMILY = {SEEDANCE_26, SEEDANCE_26_FLASH}
+SEEDANCE_LONG_FAMILY = SEEDANCE_25_FAMILY | SEEDANCE_26_FAMILY
 KLING_MODELS = {"kling-4.0"}
 KLING_PREVIEW = "kling-4.5-preview"
 KLING_PREVIEW_RATIOS = {"21:9", "16:9", "4:3", "1:1", "3:4", "9:16"}
@@ -319,7 +321,7 @@ def video_reference_limits(model):
     seedance, kling, minimax, wan = _video_families(model)
     return (
         (10, 5, 5, 20)
-        if model == "seedance-2.5-flash"
+        if model in {"seedance-2.5-flash", SEEDANCE_26_FLASH}
         else (30, 10, 10, 50)
         if model in SEEDANCE_LONG_FAMILY
         else (9, 3, 3, 12)
@@ -530,11 +532,11 @@ def validate_video(original: dict[str, Any]) -> None:
     prompt = body.get("prompt", "")
     if (not prompt.strip() and not (refs or start)) or ((edit or extend or wan or minimax) and not prompt.strip()):
         raise ValueError("prompt_required")
-    if (kling or model == SEEDANCE_26) and not prompt.strip():
+    if (kling or model in SEEDANCE_26_FAMILY) and not prompt.strip():
         raise ValueError("prompt_required")
     if (seedance and len(prompt.encode()) > 40000) or (wan and len(prompt) > 20000) or (minimax and len(prompt) > 7000):
         raise ValueError("prompt_too_long")
-    if model == SEEDANCE_26 and len(prompt) > 15_000:
+    if model in SEEDANCE_26_FAMILY and len(prompt) > 15_000:
         raise ValueError("prompt_too_long")
     if kling and len(prompt) > (26000 if prompt.isascii() else 11000):
         raise ValueError("prompt_too_long")
@@ -558,7 +560,7 @@ def validate_video(original: dict[str, Any]) -> None:
                 raise ValueError("unsupported_generation_control")
         else:
             # Only these reviewed variants accept a silent result.
-            can_mute = model in {"seedance-2.5", "seedance-2.5-flash", SEEDANCE_26}
+            can_mute = model in {"seedance-2.5", "seedance-2.5-flash"} | SEEDANCE_26_FAMILY
             if (
                 can_mute
                 and "generate_audio" in body

@@ -19,7 +19,7 @@ from app.contracts.registry import (
     HAPPYWAN_MODEL,
     MODELS,
     PROTOCOLS,
-    SEEDANCE_26,
+    SEEDANCE_26_FAMILY,
     TEXT_BILLING_PROTOCOLS,
     image_reference_limit,
     request_warnings,
@@ -241,9 +241,9 @@ async def media_upload(request: Request, db: DbSession, auth: PartnerAuth = Depe
         raise HTTPException(422, "invalid_request_contract") from None
     if not isinstance(body, dict) or not isinstance(body.get("model"), str) or body["model"] not in MODELS:
         raise HTTPException(422, "unknown_model_contract")
-    if body["model"] == SEEDANCE_26 and (
+    if body["model"] in SEEDANCE_26_FAMILY and (
         auth.partner.status != "active"
-        or not await db.scalar(select(Model.id).where(Model.slug == SEEDANCE_26, catalog_access_clause()))
+        or not await db.scalar(select(Model.id).where(Model.slug == body["model"], catalog_access_clause()))
     ):
         raise HTTPException(404, "model_not_available")
     if body["model"] == HAPPYWAN_MODEL:

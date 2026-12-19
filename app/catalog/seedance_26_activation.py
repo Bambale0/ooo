@@ -14,25 +14,34 @@ from app.catalog.router import enable_model
 from app.catalog.seedance_26_pricing import PLANNED_GROSS_MARGIN, seedance_26_price_plan, seedance_26_usage
 from app.catalog.seedance_26_registration import require_matching_catalog
 from app.catalog.video_edit_pricing import published_new_partner_rate
-from app.contracts.registry import MODELS, OPERATOR_BLOCKLIST, SEEDANCE_26
+from app.contracts.registry import MODELS, OPERATOR_BLOCKLIST, SEEDANCE_26, SEEDANCE_26_FAMILY, SEEDANCE_26_FLASH
 from app.providers.models import ProviderModelCapability
 
 
-def checked_release_evidence(raw: bytes) -> None:
-    contract = MODELS[SEEDANCE_26]
+def checked_release_evidence(raw: bytes, *, model_slug: str = SEEDANCE_26) -> None:
+    if model_slug not in SEEDANCE_26_FAMILY:
+        raise ValueError("unrecognized_seedance_26_model")
+    contract = MODELS[model_slug]
     digest = bytes(contract.get("activation_evidence_sha256_bytes") or ())
-    if SEEDANCE_26 in OPERATOR_BLOCKLIST or contract.get("publication_blocker") or len(digest) != 32:
+    if model_slug in OPERATOR_BLOCKLIST or contract.get("publication_blocker") or len(digest) != 32:
         raise ValueError("seedance_26_activation_not_reviewed")
     if not raw or len(raw) > 16_384 or hashlib.sha256(raw).digest() != digest:
         raise ValueError("seedance_26_evidence_digest_mismatch")
     evidence = json.loads(raw, parse_float=Decimal)
-    if evidence.get("model") != SEEDANCE_26 or evidence.get("source") != "authenticated_provider_usage":
+    if evidence.get("model") != model_slug or evidence.get("source") != "authenticated_provider_usage":
         raise ValueError("seedance_26_bad_evidence_source")
     receipts = evidence.get("receipts")
-    if not isinstance(receipts, list) or len(receipts) != 2 or any(not isinstance(row, dict) for row in receipts):
+    expected_count = 4 if model_slug == SEEDANCE_26_FLASH else 2
+    if not isinstance(receipts, list) or len(receipts) != expected_count or any(
+        not isinstance(row, dict) for row in receipts
+    ):
         raise ValueError("seedance_26_missing_mode_evidence")
     if {row.get("mode") for row in receipts} != {"default", "video_input"}:
         raise ValueError("seedance_26_missing_mode_evidence")
+    if model_slug == SEEDANCE_26_FLASH and {
+        (row.get("mode"), row.get("resolution")) for row in receipts
+    } != {(mode, tier) for mode in ("default", "video_input") for tier in ("720p", "1080p")}:
+        raise ValueError("seedance_26_flash_missing_tier_evidence")
     ids = set()
     for row in receipts:
         identifier = str(UUID(row["request_id"]))
@@ -62,14 +71,16 @@ def checked_release_evidence(raw: bytes) -> None:
             raise ValueError("seedance_26_invalid_settled_receipt")
 
 
-async def activate_seedance_26(db, *, fx: Decimal, live: dict, evidence: bytes) -> dict:
-    checked_release_evidence(evidence)
-    require_matching_catalog(live)
-    model = await db.scalar(select(Model).where(Model.slug == SEEDANCE_26).with_for_update())
+async def activate_seedance_26(
+    db, *, fx: Decimal, live: dict, evidence: bytes, model_slug: str = SEEDANCE_26,
+) -> dict:
+    checked_release_evidence(evidence, model_slug=model_slug)
+    require_matching_catalog(live, model_slug=model_slug)
+    model = await db.scalar(select(Model).where(Model.slug == model_slug).with_for_update())
     if model is None or model.modality != "video" or model.status not in {"disabled", "production"}:
         raise ValueError("seedance_26_not_staged")
     live_already = model.status == "production"
-    plan = seedance_26_price_plan(fx)
+    plan = seedance_26_price_plan(fx, model_slug=model_slug)
     expected = {(row["mode"], row["resolution"]): row for row in plan}
     prices = list(await db.scalars(select(PartnerPrice).where(PartnerPrice.model_id == model.id).with_for_update()))
     caps = list(await db.scalars(select(ProviderModelCapability).where(
@@ -118,5 +129,5 @@ async def activate_seedance_26(db, *, fx: Decimal, live: dict, evidence: bytes) 
         # only after the manifest, pricing and inactive routes have all passed.
         model.has_provider_integration = model.has_public_docs = model.has_successful_smoke = True
         await db.flush()
-        await enable_model(SEEDANCE_26, db)
-    return {"model": SEEDANCE_26, "status": model.status, "active_routes": len(caps), "prices": len(prices)}
+        await enable_model(model_slug, db)
+    return {"model": model_slug, "status": model.status, "active_routes": len(caps), "prices": len(prices)}

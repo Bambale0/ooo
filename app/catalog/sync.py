@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.catalog.models import Model, PartnerPrice, PartnerPriceHistory
-from app.contracts.registry import CATALOG, MODELS, OBSERVATIONS, OPERATOR_BLOCKLIST
+from app.contracts.registry import CATALOG, MODELS, OBSERVATIONS, OPERATOR_BLOCKLIST, SEEDANCE_26, SEEDANCE_26_FLASH
 from app.providers.http_client import get_provider_http_client
 from app.providers.models import ProviderModelCapability
 
@@ -28,15 +28,16 @@ def effective_procurement(entry: dict) -> dict:
             )
             for tier in effective["tiers"]
         }
-    if entry.get("id") == "seedance-2.6":
+    if entry.get("id") in {SEEDANCE_26, SEEDANCE_26_FLASH}:
         # The catalog puts the 720p multiplier at the root and overrides the
-        # 1080p/4K multipliers per tier. The model card publishes 3-decimal rates.
+        # later multipliers per tier. Flash also has a four-decimal 720p rate.
         default_multiplier = Decimal(str(effective.pop("reference_video_multiplier")))
         tiers = effective["tiers"]
         effective["video_input_tiers"] = {
             tier["label"]: (
                 Decimal(str(tier["price"])) * Decimal(str(tier.get("reference_video_multiplier", default_multiplier)))
-            ).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+            ).quantize(Decimal("0.0001" if entry["id"] == SEEDANCE_26_FLASH else "0.001"),
+                       rounding=ROUND_HALF_UP)
             for tier in tiers
         }
         effective["tiers"] = [{"label": tier["label"], "price": tier["price"]} for tier in tiers]
