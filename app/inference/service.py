@@ -28,7 +28,7 @@ from app.contracts.registry import (
     MODELS,
     OBSERVATIONS,
     OPERATOR_BLOCKLIST,
-    SEEDANCE_26,
+    SEEDANCE_26_FAMILY,
     TEXT_BILLING_PROTOCOLS,
     image_tier,
     normalized_video,
@@ -162,9 +162,10 @@ async def reserve(
         )
     ).scalar_one_or_none()
     if model is None or model.slug in OPERATOR_BLOCKLIST or (
-        model.slug == SEEDANCE_26 and not (
+        model.slug in SEEDANCE_26_FAMILY and not (
             model.status == "production" and model.has_successful_smoke
             and model.has_public_docs and model.has_provider_integration
+            and not MODELS[model.slug].get("publication_blocker")
         )
     ):
         raise InferenceAdmissionError(404, "model_not_available", failure_stage="model_access")
@@ -351,7 +352,7 @@ async def reserve(
     if model.slug == HAPPYWAN_MODEL:
         snapshot["happywan_usage_policy"] = "output-plus-video-reference-v1"
         snapshot["happywan_video_input"] = bool(normalized_video(body).get("reference_videos"))
-    if model.slug == SEEDANCE_26:
+    if model.slug in SEEDANCE_26_FAMILY:
         video_spec = normalized_video(body)
         snapshot["seedance_26_usage_policy"] = SEEDANCE_26_USAGE_POLICY
         snapshot["seedance_26_output_seconds"] = video_spec.get("duration", 5)

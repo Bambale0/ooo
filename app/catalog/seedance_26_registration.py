@@ -10,16 +10,18 @@ from app.catalog.router import upsert_price
 from app.catalog.schemas import PartnerPriceUpsert
 from app.catalog.seedance_26_pricing import seedance_26_price_plan
 from app.catalog.sync import effective_procurement
-from app.contracts.registry import MODELS, SEEDANCE_26
+from app.contracts.registry import MODELS, SEEDANCE_26, SEEDANCE_26_FAMILY, SEEDANCE_26_FLASH
 from app.providers.models import ProviderModelCapability
 from app.providers.router import upsert_provider_capability
 from app.providers.schemas import ProviderCapabilityUpsert
 
 
-def require_matching_catalog(live: dict) -> None:
-    contract = MODELS[SEEDANCE_26]
+def require_matching_catalog(live: dict, *, model_slug: str = SEEDANCE_26) -> None:
+    if model_slug not in SEEDANCE_26_FAMILY:
+        raise ValueError("unrecognized_seedance_26_model")
+    contract = MODELS[model_slug]
     if (
-        live.get("id") != SEEDANCE_26
+        live.get("id") != model_slug
         or live.get("category") != contract["category"]
         or live.get("endpoint") != contract["endpoint"]
         or effective_procurement(live) != contract["procurement"]
@@ -27,17 +29,18 @@ def require_matching_catalog(live: dict) -> None:
         raise ValueError("seedance_26_provider_contract_drift")
 
 
-async def register_disabled_seedance_26(db, *, fx: Decimal, live: dict) -> dict:
+async def register_disabled_seedance_26(db, *, fx: Decimal, live: dict, model_slug: str = SEEDANCE_26) -> dict:
     """Stage verified catalog rates/capabilities without overwriting existing decisions."""
-    require_matching_catalog(live)
-    doc = model_document(SEEDANCE_26, "Seedance 2.6", "https://example.com")
+    require_matching_catalog(live, model_slug=model_slug)
+    title = "Seedance 2.6 Flash" if model_slug == SEEDANCE_26_FLASH else "Seedance 2.6"
+    doc = model_document(model_slug, title, "https://example.com")
     if not any(protocol == "videos/generations" for protocol, _ in doc.examples):
         raise ValueError("seedance_26_missing_native_docs")
-    plan = seedance_26_price_plan(fx)
-    model = await db.scalar(select(Model).where(Model.slug == SEEDANCE_26).with_for_update())
+    plan = seedance_26_price_plan(fx, model_slug=model_slug)
+    model = await db.scalar(select(Model).where(Model.slug == model_slug).with_for_update())
     if model is None:
         model = Model(
-            slug=SEEDANCE_26, name="Seedance 2.6", modality="video", status="disabled",
+            slug=model_slug, name=title, modality="video", status="disabled",
             has_public_docs=True, has_provider_integration=True, has_successful_smoke=False,
         )
         db.add(model)
@@ -65,7 +68,7 @@ async def register_disabled_seedance_26(db, *, fx: Decimal, live: dict) -> dict:
         price = price_map.get((mode, tier))
         if price is None:
             await upsert_price(PartnerPriceUpsert(
-                model_slug=SEEDANCE_26, mode=mode, resolution=tier, billing_unit="second",
+                model_slug=model_slug, mode=mode, resolution=tier, billing_unit="second",
                 provider_cost_usdt=cost, price_rub=retail,
             ), db)
             new_prices += 1
@@ -73,7 +76,7 @@ async def register_disabled_seedance_26(db, *, fx: Decimal, live: dict) -> dict:
             raise ValueError("seedance_26_existing_price_requires_review")
         if (mode, tier) not in cap_map:
             await upsert_provider_capability(ProviderCapabilityUpsert(
-                provider="argolink", model_slug=SEEDANCE_26, mode=mode, resolution=tier,
+                provider="argolink", model_slug=model_slug, mode=mode, resolution=tier,
                 billing_unit="second", provider_cost_ceiling_usdt=cost, is_active=False,
             ), db)
             new_caps += 1
