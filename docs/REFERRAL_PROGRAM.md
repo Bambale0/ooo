@@ -30,3 +30,20 @@
 - существующие `LAVA_TOP_API_KEY`, `LAVA_TOP_OFFER_ID` и
   `LAVA_TOP_WEBHOOK_SECRET` используются для создания и подтверждения как
   API-пополнений, так и отдельных счетов по разработке.
+
+## Web invite preview (GROWTH-03, off by default)
+
+`WEB_REFERRAL_CONTEXT_ENABLED=false` leaves the existing flow untouched. With
+the flag on, the API origin accepts `/r/<existing-code>`. A valid code belonging
+to an active partner is stored server-side for 24 hours; the browser receives
+an opaque, secure first-party cookie. Existing valid browser context is retained
+without extending its lifetime. All redirects are to the same-origin cabinet;
+invalid codes set no cookie. If storage is unavailable, the invite entry
+returns a retryable 503 instead of implying it was saved.
+
+This step does not claim an invitation at signup or create any commission. Do
+not publish the link or enable the flag in production until signup carries the
+context into authenticated consent/activation, canonical partner attribution is
+transactional, payout and refund tests pass, and the privacy notice covers the
+cookie. Concurrent first visits without a browser cookie are not a durable
+first-touch claim; the later registration transaction owns that decision.

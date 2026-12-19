@@ -1,0 +1,110 @@
+from types import SimpleNamespace
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from redis.exceptions import RedisError
+
+from app.accounts.models import Partner
+from app.infrastructure.config import get_settings
+from app.infrastructure.database import get_db_session
+from app.main import app
+from app.referrals.models import ReferralProfile
+
+
+@pytest.fixture
+async def web_referral(db_session, monkeypatch):
+    for code, state in (("ACTIVE123", "active"), ("ANOTHER12", "active"), ("BLOCKED12", "blocked")):
+        owner = Partner(company_name=code, project_name="Example", status=state)
+        db_session.add(owner)
+        await db_session.flush()
+        db_session.add(ReferralProfile(partner_id=owner.id, code=code))
+    await db_session.commit()
+
+    async def override_db():
+        yield db_session
+
+    app.dependency_overrides[get_db_session] = override_db
+    redis_url = get_settings().redis_url
+    data = {}
+    failed = False
+
+    class Store:
+        async def get(self, key):
+            return data.get(key)
+
+        async def set(self, key, value, *, ex, nx):
+            if failed:
+                raise RedisError()
+            assert nx and ex == 86400
+            data[key] = value
+            return True
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            pass
+
+    def fake_redis(url, **kwargs):
+        assert url == redis_url
+        return Store()
+
+    def fail():
+        nonlocal failed
+        failed = True
+
+    monkeypatch.setenv("WEB_REFERRAL_CONTEXT_ENABLED", "true")
+    get_settings.cache_clear()
+    monkeypatch.setattr("redis.asyncio.from_url", fake_redis)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="https://testserver") as client:
+        yield SimpleNamespace(http=client, data=data, fail=fail)
+    app.dependency_overrides.pop(get_db_session, None)
+    get_settings.cache_clear()
+
+
+async def test_valid_invite_sets_opaque_first_touch_and_discards_external_return(web_referral):
+    client = web_referral.http
+    r = await client.get("/r/ACTIVE123?next=https://elsewhere.test/")
+    assert r.status_code == 303
+    assert r.headers["location"] == "/cabinet"
+    cookie = r.headers["set-cookie"]
+    assert all(value in cookie for value in ("HttpOnly", "Secure", "SameSite=lax", "Path=/"))
+    assert "ACTIVE123" not in cookie
+    assert r.headers["cache-control"] == "no-store"
+    assert r.headers["referrer-policy"] == "no-referrer"
+    r = await client.get("/r/ANOTHER12")
+    assert r.status_code == 303
+    assert "set-cookie" not in r.headers
+    assert list(web_referral.data.values()) == ["ACTIVE123"]
+
+
+@pytest.mark.parametrize("code", ["unknown123", "BLOCKED12", "short"])
+async def test_invalid_or_inactive_invite_does_not_set_cookie(web_referral, code):
+    r = await web_referral.http.get(f"/r/{code}")
+    assert r.status_code == 303
+    assert "set-cookie" not in r.headers
+    assert not web_referral.data
+
+
+async def test_storage_failure_is_not_reported_as_a_saved_invite(web_referral):
+    web_referral.fail()
+    r = await web_referral.http.get("/r/ACTIVE123")
+    assert r.status_code == 503
+    assert "set-cookie" not in r.headers
+
+
+async def test_disabled_gate_keeps_route_closed(web_referral):
+    settings = get_settings()
+    settings.web_referral_context_enabled = False
+    r = await web_referral.http.get("/r/ACTIVE123")
+    assert r.status_code == 404
+    assert not web_referral.data
+
+
+async def test_expired_cookie_allows_a_new_invitation(web_referral):
+    client = web_referral.http
+    assert (await client.get("/r/ACTIVE123")).status_code == 303
+    web_referral.data.clear()
+    r = await client.get("/r/ANOTHER12")
+    assert "set-cookie" in r.headers
+    assert list(web_referral.data.values()) == ["ANOTHER12"]
