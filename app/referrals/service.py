@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.accounts.models import Partner
+from app.infrastructure.config import get_settings
 from app.referrals.models import ReferralAttribution, ReferralCommission, ReferralProfile
 
 API_TOPUP_RATE = Decimal("0.07")
@@ -46,9 +47,13 @@ async def bind_referral(db: AsyncSession, *, referred_telegram_id: str, code: st
     )
     if existing is not None:
         return False
+    partner = await db.scalar(select(Partner).where(Partner.telegram_id == referred_telegram_id).with_for_update())
+    if partner is not None and await _canonical_attribution(db, partner.id) is not None:
+        return False
     profile = None
     owner = None
-    if code and code.isalnum() and 8 <= len(code) <= 24:
+    admin = referred_telegram_id == get_settings().admin_telegram_id or (partner is not None and partner.is_admin)
+    if not admin and code and code.isascii() and code.isalnum() and 8 <= len(code) <= 24:
         profile = await db.scalar(select(ReferralProfile).where(ReferralProfile.code == code))
         if profile is not None:
             owner = await db.get(Partner, profile.partner_id)
@@ -58,7 +63,7 @@ async def bind_referral(db: AsyncSession, *, referred_telegram_id: str, code: st
     db.add(
         ReferralAttribution(
             referrer_partner_id=owner.id if owner else None,
-            referred_partner_id=await db.scalar(select(Partner.id).where(Partner.telegram_id == referred_telegram_id)),
+            referred_partner_id=partner.id if partner is not None else None,
             referred_telegram_id=referred_telegram_id,
             referral_code=profile.code if profile else None,
         )
@@ -67,7 +72,52 @@ async def bind_referral(db: AsyncSession, *, referred_telegram_id: str, code: st
     return owner is not None
 
 
+async def _canonical_attribution(db: AsyncSession, partner_id: str) -> ReferralAttribution | None:
+    return await db.scalar(
+        select(ReferralAttribution).where(ReferralAttribution.referred_partner_id == partner_id)
+    )
+
+
+async def claim_web_attribution(db: AsyncSession, partner: Partner, *, code: str | None) -> bool:
+    """Freeze first touch once for a newly activated web account, after consent.
+
+    A caller must own the activation transaction and obtain the code through
+    the server-side invite context, not a browser-supplied partner identifier.
+    """
+    buyer = await db.get(Partner, partner.id, with_for_update=True, populate_existing=True)
+    if buyer is None or buyer.status != "active" or buyer.telegram_id is not None:
+        return False
+    if await _canonical_attribution(db, buyer.id) is not None:
+        return False
+    # A new account has not referred anyone. This also prevents creating a
+    # cycle if an existing account ever reaches this activation-only path.
+    referred_anyone = await db.scalar(
+        select(ReferralAttribution.id).where(
+            ReferralAttribution.referrer_partner_id == buyer.id,
+        ).limit(1)
+    )
+    if referred_anyone is not None:
+        return False
+    referrer_id = None
+    if not buyer.is_admin and code and code.isascii() and code.isalnum() and 8 <= len(code) <= 24:
+        referrer_id = await db.scalar(
+            select(ReferralProfile.partner_id)
+            .join(Partner, Partner.id == ReferralProfile.partner_id)
+            .where(ReferralProfile.code == code, Partner.status == "active", Partner.id != buyer.id)
+        )
+    db.add(ReferralAttribution(
+        referred_partner_id=buyer.id,
+        referrer_partner_id=referrer_id,
+        referral_code=code if referrer_id is not None else None,
+    ))
+    await db.flush()
+    return referrer_id is not None
+
+
 async def claim_partner_attribution(db: AsyncSession, partner: Partner) -> ReferralAttribution | None:
+    canonical = await _canonical_attribution(db, partner.id)
+    if canonical is not None:
+        return canonical
     if partner.telegram_id is None:
         return None
     attribution = await db.scalar(
