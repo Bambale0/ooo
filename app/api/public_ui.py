@@ -118,9 +118,9 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         headline = ""
         description = ""
         action = (
-            '<a class="button primary" href="#playground">Попробовать модель ↗</a>'
-            '<a class="button" href="#examples">Примеры API</a>'
-            '<a class="button" href="#integrations">Интеграция</a>'
+            f'<a class="button primary" href="#playground">{t("Попробовать модель", "Try the model")} ↗</a>'
+            f'<a class="button" href="#examples">{t("Примеры API", "API examples")}</a>'
+            f'<a class="button" href="#integrations">{t("Интеграция", "Integration")}</a>'
         )
         side = ""
     elif pricing:
@@ -178,9 +178,10 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
     language = ""
     language_path = "/" if landing else escape(docs_href(legacy_path="/guide"), quote=True)
     catalog_page = pricing and seo_path is None
-    if catalog_page:
-        language_path = "/models"
-    if catalog_page or (not pricing and not partners):
+    localized_model_page = pricing and seo_path is not None and seo_path.startswith("/models/")
+    if catalog_page or localized_model_page:
+        language_path = escape(seo_path or "/models", quote=True)
+    if catalog_page or localized_model_page or (not pricing and not partners):
         language = (
             f'<nav class="language" aria-label="{t("Язык", "Language")}">'
             f'<a data-language href="{language_path}?lang=ru" lang="ru" {"aria-current=page" if ru else ""}>RU</a>'
