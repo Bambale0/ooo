@@ -4,8 +4,10 @@ One SQL statement provides a consistent snapshot without adding writes/locks to 
 payment or inference paths. Historical uncertainty is reported, not fabricated.
 """
 
+import csv
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from io import StringIO
 from typing import Annotated
 from uuid import UUID
 
@@ -19,6 +21,7 @@ from app.billing.models import LedgerEntry
 from app.generations.models import Generation
 from app.media.models import MediaAsset
 from app.payments.models import PaymentInvoice, PaymentRefund
+from app.reporting.growth_metrics import EVENTS, summarize
 
 router = APIRouter(prefix="/reporting/growth", dependencies=[Depends(require_admin)], include_in_schema=False)
 
@@ -210,13 +213,15 @@ def _ranked(source, name: str, *predicates):
     ).where(*predicates).cte(name)
 
 
-def _milestone_projection(cohort_from, cohort_to, as_of, cursor: UUID | None, limit: int):
+def _milestone_projection(cohort_from, cohort_to, as_of, cursor: UUID | None, limit: int | None):
     # Bound source scans to the page, including one sentinel for next_cursor.
     # Partner UUID is a stable keyset rather than a mutable offset.
     query = _cohort_query(cohort_from, cohort_to)
     if cursor is not None:
         query = query.where(Partner.id > str(cursor))
-    cohort = query.order_by(Partner.id).limit(limit + 1).cte("growth_cohort")
+    if limit is not None:
+        query = query.order_by(Partner.id).limit(limit + 1)
+    cohort = query.cte("growth_cohort")
     key_events, _, complete_results, _, valid_credits, _ = _sources(cohort, as_of)
     ranked_keys = _ranked(key_events, "growth_ranked_keys")
     ranked_success = _ranked(complete_results, "growth_ranked_results")
@@ -250,10 +255,7 @@ async def growth_milestones(db, cohort_from, cohort_to, as_of, cursor=None, limi
     items = []
     for row in rows[:limit]:
         item = {"partner_id": row["partner_id"], "registered_at": _utc(row["created_at"])}
-        for name in (
-            "first_api_key_created", "first_api_success", "first_paid_api_success",
-            "first_topup_credited", "repeat_topup_credited",
-        ):
+        for name in EVENTS:
             item[name] = (
                 {"source_id": row[name + "_id"], "occurred_at": _utc(row[name + "_at"])}
                 if row[name + "_id"] is not None else None
@@ -301,3 +303,43 @@ async def milestones(
     cohort_from, cohort_to, as_of = _normalize_range(cohort_from, cohort_to, as_of)
     response.headers["Cache-Control"] = "private, no-store"
     return await growth_milestones(db, cohort_from, cohort_to, as_of, cursor, limit)
+
+
+@router.get("/insights")
+async def insights(
+    db: DbSession, response: Response,
+    cohort_from: Annotated[datetime, Query()], cohort_to: Annotated[datetime, Query()],
+    as_of: Annotated[datetime | None, Query()] = None,
+):
+    start, end, cutoff = _normalize_range(cohort_from, cohort_to, as_of)
+    query = _milestone_projection(start, end, cutoff, None, None).order_by(None).subquery()
+    statement = select(query.c.created_at, *(query.c[name + "_at"] for name in EVENTS))
+    rows = (await db.execute(statement)).mappings()
+    response.headers["Cache-Control"] = "private, no-store"
+    return {
+        "definition_version": 1, "cohort_from": start, "cohort_to": end, "as_of": cutoff,
+        **summarize(rows, cutoff),
+    }
+
+
+@router.get("/funnel.csv")
+async def funnel_csv(
+    db: DbSession,
+    cohort_from: Annotated[datetime, Query()], cohort_to: Annotated[datetime, Query()],
+    as_of: Annotated[datetime | None, Query()] = None,
+):
+    start, end, cutoff = _normalize_range(cohort_from, cohort_to, as_of)
+    data = await growth_funnel(db, start, end, cutoff)
+    output = StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(("section", "metric", "value"))
+    writer.writerow(("meta", "definition_version", data["definition_version"]))
+    for key in ("cohort_from", "cohort_to", "as_of"):
+        writer.writerow(("meta", key, _utc(data[key])))
+    for section in ("counts", "cash", "data_quality"):
+        for key, value in data[section].items():
+            writer.writerow((section, key, value))
+    return Response(output.getvalue(), media_type="text/csv", headers={
+        "Cache-Control": "private, no-store",
+        "Content-Disposition": 'attachment; filename="growth-funnel.csv"',
+    })
