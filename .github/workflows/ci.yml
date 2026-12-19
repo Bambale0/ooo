@@ -124,6 +124,10 @@ jobs:
           CULT_FIXTURES_DIR: ${{ runner.temp }}/cult-fixtures
         run: python -m pytest -q
 
+      - name: Test Python SDK using mock transport
+        working-directory: sdk/python
+        run: python -m unittest discover -s tests
+
       - name: Set up Node for rendered-page visual checks
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
