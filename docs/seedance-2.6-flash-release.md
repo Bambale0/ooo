@@ -11,12 +11,17 @@ Disabled registration uses the same command with `--register-disabled --revision
 <APP_REVISION>`; it checks the live catalog, uses persisted FX and stages only
 the four Flash prices and inactive routes. This doesn't change other models.
 
-This contract is blocked pending model-specific authenticated completion
-evidence for both resolutions in both pricing modes. Do not copy the base 2.6
-receipts or enable the route manually. Following independent review, pin the
-new evidence digest and remove the Flash publication blocker in a separate
-reviewed change. Use `python -m app.catalog.activate_seedance_26 --model
+Authenticated tests on 2026-12-19 completed in both resolutions, with 4
+billable seconds for text and 7 exact billable seconds with a synthetic
+three-second reference. Results were present and all four provider request
+identities were distinct. The statuses supplied no separate settled USD
+receipt. Catalog-inferred total: USD 2.1180, approximately RUB 178.97 at
+84.50 RUB/USDT, below the approved RUB 210.00 cap. No repeat submits.
+Only the reviewed manifest digest is tracked; request IDs remain private.
+
+Use `python -m app.catalog.activate_seedance_26 --model
 seedance-2.6-flash --evidence-file <private-file>` for rollback-only verification
-before considering `--apply --revision <APP_REVISION>`. The activation checks
-exact cost/usage, four prices and capability rows, and partner price snapshots.
-Verify the exact deployed revision and the public catalog, docs and pricing.
+before `--apply --revision <APP_REVISION>`. The activation checks exact
+usage, four prices and capability rows, and partner price snapshots;
+a build alone does not open the model. Verify the exact deployed revision
+and the public catalog, docs and pricing.

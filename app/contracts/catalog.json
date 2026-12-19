@@ -1049,7 +1049,7 @@
         "video_input_tiers": {"720p": 0.0514, "1080p": 0.103}
       },
       "video_input_mode": "video_input",
-      "publication_blocker": "provider_usage_smoke_pending",
+      "activation_evidence_sha256_bytes": [194, 237, 193, 1, 108, 91, 114, 166, 185, 64, 3, 7, 188, 18, 97, 53, 60, 156, 201, 174, 54, 144, 21, 204, 244, 39, 167, 234, 134, 152, 190, 89],
       "checked_at": "2026-12-19",
       "source": "https://argolink.io/ru/models/seedance-2.6-flash"
     },
