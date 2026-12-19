@@ -9,7 +9,7 @@ from test_native_inference import setup
 from app.api.native_video_reference import EXAMPLES, REVIEWED_VIDEO_MODELS, render_native_video_reference
 from app.billing.models import LedgerEntry
 from app.catalog.models import Model
-from app.contracts.registry import KLING_PREVIEW, MODELS, validate_request, video_reserve_seconds
+from app.contracts.registry import KLING_PREVIEW, MODELS, SEEDANCE_26_FLASH, validate_request, video_reserve_seconds
 from app.generations.models import Generation
 from app.generations.service import dispatch_generation_to_provider, poll_generation_provider
 from app.infrastructure.config import get_settings
@@ -48,7 +48,7 @@ async def test_native_video_reference_accounting_and_idempotency(
                 "reference_video_seconds": 6 if references_supported else 0,
                 "billed_seconds": billed_seconds,
             }
-            if slug == "happywan":
+            if slug in {"happywan", SEEDANCE_26_FLASH}:
                 body["usage"]["billed_seconds_exact"] = 9.4
         else:
             body["error"] = {"code": "invalid_input", "message": "The source video is invalid."}
@@ -62,7 +62,7 @@ async def test_native_video_reference_accounting_and_idempotency(
     if slug == "happywan":
         retail = cost * Decimal("84.50") / Decimal("0.80")
     rates = [("default", tier, "second", retail, cost)]
-    if slug == "kling-4.0":
+    if slug in {"kling-4.0", SEEDANCE_26_FLASH}:
         default_cost = next(
             item["price"] for item in MODELS[slug]["procurement"]["tiers"] if item["label"] == tier
         )
@@ -74,6 +74,12 @@ async def test_native_video_reference_accounting_and_idempotency(
         db_session, monkeypatch, handler, model=slug, category="video",
         rates=rates,
     )
+    if slug == SEEDANCE_26_FLASH:
+        # Simulate the separately evidence-gated activation only in this test DB.
+        monkeypatch.delitem(MODELS[slug], "publication_blocker", raising=False)
+        model = await db_session.scalar(select(Model).where(Model.slug == slug))
+        model.has_provider_integration = model.has_public_docs = model.has_successful_smoke = True
+        await db_session.commit()
     monkeypatch.setattr("app.generations.service.get_partner_provider_adapter",
                         AsyncMock(return_value=ArgoLinkAdapter(api_key="upstream", client=upstream)))
     body = {"model": slug, "prompt": "Follow @Video 1", "resolution": tier, "duration": 4,
@@ -111,7 +117,7 @@ async def test_native_video_reference_accounting_and_idempotency(
         await poll_generation_provider(db_session, generation)
         await db_session.commit()
         entries = list(await db_session.scalars(select(LedgerEntry).where(LedgerEntry.generation_id == generation.id)))
-        billed = Decimal("9.4") if slug == "happywan" else Decimal(billed_seconds)
+        billed = Decimal("9.4") if slug in {"happywan", SEEDANCE_26_FLASH} else Decimal(billed_seconds)
         expected = retail * billed if outcome == "done" else Decimal(0)
         if slug == "happywan":
             expected = expected.quantize(Decimal("0.01"), rounding=ROUND_CEILING)
@@ -143,7 +149,7 @@ def test_native_wire_body_and_legacy_dto_use_reviewed_contract(slug):
         assert video_request_body(dto) == body
     legacy = ProviderGenerationRequest(generation_id="test", model_slug=slug, mode="default",
                                        resolution=tier, prompt="Animate", duration_seconds=5)
-    if slug in {"happywan", KLING_PREVIEW}:
+    if slug in {"happywan", KLING_PREVIEW, SEEDANCE_26_FLASH}:
         with pytest.raises(ValueError, match="native_video_endpoint_required"):
             video_request_body(legacy)
     else:
