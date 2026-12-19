@@ -476,3 +476,51 @@ async def test_funding_refund_is_counted_by_own_date(client, db_session, admin_h
     assert amounts["gross_credits"] == "0.00"
     assert amounts["net_funding"] == "-15.00"
     assert amounts["provider_refund"] == "15.00"
+
+
+async def test_manual_purpose_separates_declared_payments_from_notes(client, db_session, admin_headers):
+    db = db_session
+    a = await partner(db, "mixed", created_at=START - timedelta(days=2))
+    b = await partner(db, "bonus")
+    await invoice(db, a, "before", at=START - timedelta(days=1))
+    await ledger(db, a, "manual_adjustment", "typed-a", "200", note="[funding:v1:card] Оплата картой")
+    await ledger(db, a, "manual_adjustment", "third", "20", note="[funding:v1:cash] Оплата наличными")
+    await ledger(db, b, "manual_adjustment", "typed-b", "50", note="[funding:v1:bonus] Бонус")
+    await ledger(db, b, "manual_adjustment", "legacy", "100", note="карта")
+    await ledger(db, b, "manual_adjustment", "bad", "-5", note="[funding:v1:card] Оплата картой")
+    await ledger(db, b, "manual_adjustment", "unknown", "5", note="[funding:v1:card] другое")
+    await db.commit()
+    params = {"date_from": START.isoformat(), "date_to": END.isoformat()}
+    url = "/api/v1/reporting/growth/funding"
+    data = (await client.get(url, params=params, headers=admin_headers)).json()
+    assert data["amounts_rub"]["manual_declared_payment"] == "220.00"
+    assert data["amounts_rub"]["estimated_payments"] == "320.00"
+    assert data["amounts_rub"]["manual_bonus"] == "50.00"
+    assert data["counts"]["first_including_declared"] == 0
+    assert data["counts"]["repeat_including_declared"] == 1
+    assert data["counts"]["manual_declared_payment"] == 2
+    assert data["counts"]["manual_unknown"] == 1
+
+
+def test_reserved_purpose_is_not_free_text():
+    from pydantic import ValidationError
+
+    from app.billing.schemas import ManualAdjustmentCreate
+
+    with pytest.raises(ValidationError, match="reserved_funding_marker"):
+        ManualAdjustmentCreate(
+            partner_id=str(uuid4()), amount_rub=Decimal("10"), idempotency_key="manual-test",
+            description="[funding:v1:card] Оплата картой",
+        )
+
+
+async def test_two_manual_payments_same_period_count_both_milestones(client, db_session, admin_headers):
+    owner = await partner(db_session, "twice")
+    for i in range(3):
+        await ledger(db_session, owner, "manual_adjustment", f"tx{i}", "10",
+                     note="[funding:v1:crypto] Оплата криптовалютой")
+    await db_session.commit()
+    params = {"date_from": START.isoformat(), "date_to": END.isoformat()}
+    data = (await client.get("/api/v1/reporting/growth/funding", params=params, headers=admin_headers)).json()
+    assert data["counts"]["first_including_declared"] == data["counts"]["repeat_including_declared"] == 1
+    assert data["amounts_rub"]["manual_declared_payment"] == "30.00"

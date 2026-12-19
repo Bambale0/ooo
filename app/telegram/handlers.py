@@ -798,6 +798,10 @@ async def admin_callback(event, db, dialog, data: str) -> None:
 
         reset(dialog)
         await menu(event)
+    elif data.startswith("admin_purpose:"):
+        from app.telegram.admin_forms import choose_purpose
+
+        await choose_purpose(event, db, dialog, data)
     elif data.startswith("admin_form:"):
         from app.telegram.admin_forms import start
 
