@@ -454,3 +454,9 @@ No provider POST, reserve, ledger entry or partner debit occurs. Bare 503,
 post-acceptance errors and fence persistence failures never authorize fallback.
 Quota exhaustion fails closed without another tombstone or receipt. The bounded
 per-partner lookup uses a concurrent partial index, excluding ordinary history.
+
+## P2 — внешний статус API (GROWTH-08)
+
+- [ ] Независимый хост и доступность страницы при недоступном gateway проверены.
+- [ ] Тесты отсутствующих/устаревших измерений, мониторинг publisher и проверка публичного содержимого.
+- [ ] Назначен ответственный за инциденты и утверждена [методика](docs/PUBLIC_STATUS.md).
