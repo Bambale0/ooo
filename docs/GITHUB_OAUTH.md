@@ -1,8 +1,15 @@
 # GitHub OAuth foundation (#264)
 
-This slice implements and tests only the GitHub-hosted authorization URL and
-server-side exchange for a verified numeric GitHub user ID. No route is enabled,
-no app is registered, and existing authentication is unchanged.
+This slice includes the GitHub-hosted authorization URL, server-side exchange,
+and browser-bound start/callback routes. The routes return 404 by default; they
+can only sign in a verified GitHub identity already linked to an active partner.
+No app is registered, no login button is present, and existing authentication
+is unchanged.
+
+Configuration (disabled unless all settings are valid): `GITHUB_OAUTH_ENABLED`
+(default `false`), `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, and
+`GITHUB_CALLBACK_URL`. Keep the flag off outside isolated integration testing
+until the schema and registration gates below are met.
 
 [GitHub OAuth web flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)
 
@@ -21,7 +28,9 @@ no app is registered, and existing authentication is unchanged.
   on fixed provider hosts without redirects. Do not fetch email or retain
   GitHub tokens. Identify the user only by the verified numeric ID, never by
   username or email.
-- Use `PartnerIdentity(provider="github", subject=<verified numeric ID>)` and
+- The current DB check accepts only Yandex identities and pending applications
+  accept only Telegram/Yandex. An additive migration and signup integration are
+  still required. Use `PartnerIdentity(provider="github", subject=<verified numeric ID>)` and
   the existing transactional signup/consent activation flow. Never merge by
   email, reseed keys, or change balances. Explicit authenticated account
   linking is a separate step, after fresh authentication; absent GitHub email
