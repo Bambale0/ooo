@@ -298,3 +298,41 @@ async def test_growth_milestone_details_choose_earliest_with_stable_ties(client,
     assert (await client.get(url, params={**no_as_of, "cursor": a.id}, headers=admin_headers)).status_code == 422
     assert (await client.get(url, params=PARAMS, headers={"Authorization": "Bearer partner-key"})).status_code == 401
     assert page.headers["cache-control"] == "private, no-store"
+
+
+async def test_growth_insights_and_csv_match_verified_cohort(client, db_session, admin_headers):
+    owner = await partner(db_session, "hidden-owner")
+    await partner(db_session, "hidden-admin", admin=True)
+    await invoice(db_session, owner, "hidden-invoice")
+    await invoice(db_session, owner, "hidden-repeat", at=START + timedelta(days=2))
+    await invoice(db_session, owner, "unverified", proof=False)
+    await db_session.commit()
+    for path in ("insights", "funnel.csv"):
+        url = "/api/v1/reporting/growth/" + path
+        assert (await client.get(url, params=PARAMS)).status_code == 401
+        result = await client.get(url, headers=admin_headers, params=PARAMS)
+        assert result.status_code == 200
+        assert result.headers["cache-control"] == "private, no-store"
+        assert owner.id not in result.text and "hidden" not in result.text
+        if path == "insights":
+            data = result.json()
+            assert data["repeat"]["D7"] == {"eligible": 1, "converted": 1}
+            assert data["repeat"]["D30"] == {"eligible": 0, "converted": 0}
+            assert data["counts"]["partner_registered"] == 1
+            assert data["time_seconds"]["repeat"]["median"] == 172800
+        else:
+            assert result.headers["content-type"].startswith("text/csv")
+            assert "counts,repeat_topup_credited,1\r\n" in result.text
+            assert "cash,gross_credited_rub,200.00\r\n" in result.text
+            assert "data_quality,credited_invoices_without_evidence,1\r\n" in result.text
+
+
+def test_growth_guards_expensive_payload_filter_with_current_page():
+    from sqlalchemy.dialects import postgresql
+
+    from app.reporting.growth import _milestone_projection, _projection
+
+    for statement in (_projection(START, END, AS_OF), _milestone_projection(START, END, AS_OF, None, 1)):
+        sql = " ".join(str(statement.compile(dialect=postgresql.dialect())).split())
+        # A plain AND lets PostgreSQL evaluate the JSON predicates on unrelated tenants.
+        assert "CASE WHEN (generations.partner_id IN (SELECT growth_cohort.id FROM growth_cohort)) THEN" in sql
