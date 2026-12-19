@@ -145,23 +145,28 @@ async def accrue_commission(
     existing = await db.scalar(select(ReferralCommission).where(ReferralCommission.event_key == event_key))
     if existing is not None:
         return existing
-    if referred_telegram_id is None:
+    if referred_telegram_id is None and referred_partner_id is None:
         return None
     attribution = None
     if referred_partner_id is not None:
         attribution = await db.scalar(
             select(ReferralAttribution).where(ReferralAttribution.referred_partner_id == referred_partner_id)
         )
-    if attribution is None:
+    if attribution is None and referred_telegram_id is not None:
         attribution = await db.scalar(
             select(ReferralAttribution).where(ReferralAttribution.referred_telegram_id == referred_telegram_id)
         )
-        if attribution is not None and referred_partner_id is not None and attribution.referred_partner_id is None:
-            attribution.referred_partner_id = referred_partner_id
+        if attribution is not None and referred_partner_id is not None:
+            if attribution.referred_partner_id not in (None, referred_partner_id):
+                return None
+            if attribution.referred_partner_id is None:
+                attribution.referred_partner_id = referred_partner_id
     if attribution is None or attribution.referrer_partner_id is None:
         return None
     amount = Decimal(amount_rub) if amount_rub is not None else commission_amount(base_amount_rub, rate)
     amount = amount.quantize(RUB_CENT, rounding=ROUND_HALF_UP)
+    if amount == 0 and amount_rub is None:
+        return None
     if amount <= 0:
         raise ValueError("commission amount must be positive")
     if reverse:
@@ -169,6 +174,7 @@ async def accrue_commission(
     commission = ReferralCommission(
         referrer_partner_id=attribution.referrer_partner_id,
         referred_telegram_id=referred_telegram_id,
+        referred_partner_id=attribution.referred_partner_id,
         kind=kind,
         event_key=event_key,
         source_id=source_id,
@@ -179,6 +185,41 @@ async def accrue_commission(
     db.add(commission)
     await db.flush()
     return commission
+
+
+async def reverse_topup_commission(
+    db: AsyncSession, *, payment_id: str, refund_id: str, amount_rub: Decimal, cumulative_rub: Decimal,
+) -> ReferralCommission | None:
+    """Compensate the original ledger entry, never the current referral edge."""
+    event_key = f"api-topup-refund:{refund_id}"
+    existing = await db.scalar(select(ReferralCommission).where(ReferralCommission.event_key == event_key))
+    if existing is not None:
+        return existing
+    original = await db.scalar(select(ReferralCommission).where(
+        ReferralCommission.event_key == f"api-topup:{payment_id}",
+        ReferralCommission.kind == "api_topup",
+    ))
+    if original is None:
+        return None
+    prior_refunds = cumulative_rub - amount_rub
+    previous = min(original.amount_rub, commission_amount(prior_refunds, original.rate)) if prior_refunds else 0
+    current = min(original.amount_rub, commission_amount(cumulative_rub, original.rate))
+    if current <= previous:
+        return None
+    reversal = ReferralCommission(
+        referrer_partner_id=original.referrer_partner_id,
+        referred_partner_id=original.referred_partner_id,
+        referred_telegram_id=original.referred_telegram_id,
+        kind="api_topup_refund",
+        event_key=event_key,
+        source_id=refund_id,
+        base_amount_rub=amount_rub,
+        rate=original.rate,
+        amount_rub=previous - current,
+    )
+    db.add(reversal)
+    await db.flush()
+    return reversal
 
 
 async def referral_stats(db: AsyncSession, partner_id: str) -> dict[str, Decimal | int]:

@@ -47,11 +47,16 @@ class ReferralCommission(Base):
         CheckConstraint("base_amount_rub > 0", name="referral_commission_positive_base"),
         CheckConstraint("rate > 0 AND rate <= 1", name="referral_commission_valid_rate"),
         CheckConstraint("amount_rub <> 0", name="referral_commission_nonzero_amount"),
+        CheckConstraint(
+            "referred_partner_id IS NOT NULL OR referred_telegram_id IS NOT NULL",
+            name="referral_commission_has_identity",
+        ),
     )
 
     id: Mapped[str] = uuid_pk()
     referrer_partner_id: Mapped[str] = mapped_column(ForeignKey("partners.id"), nullable=False, index=True)
-    referred_telegram_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    referred_partner_id: Mapped[str | None] = mapped_column(ForeignKey("partners.id"), index=True)
+    referred_telegram_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     kind: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     event_key: Mapped[str] = mapped_column(String(180), nullable=False)
     source_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
