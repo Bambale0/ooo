@@ -109,6 +109,10 @@ def _sources(cohort, as_of: datetime, *, include_attempts=False):
         case((and_(results.c.charge > 0, paid_proof), 1), else_=0).label("paid"),
     ).where(results.c.completed, results.c.completed_at < as_of).cte("growth_complete_results")
 
+    return key_events, results, complete_results, *_payment_sources(cohort, as_of)
+
+
+def _payment_sources(cohort, as_of):
     # An invoice status/redirect alone is not proof of money. The credit and its
     # matching append-only ledger row are written atomically by the existing
     # payment service; matching the amount and owner fails closed on drift.
@@ -126,7 +130,8 @@ def _sources(cohort, as_of: datetime, *, include_attempts=False):
                       operation="payment_credit", amount=PaymentInvoice.requested_rub, as_of=as_of),
     )
     credits = select(
-        PaymentInvoice.id, PaymentInvoice.partner_id, PaymentInvoice.requested_rub.label("amount"),
+        PaymentInvoice.id, PaymentInvoice.partner_id, PaymentInvoice.provider,
+        PaymentInvoice.requested_rub.label("amount"),
         PaymentInvoice.credited_at.label("occurred_at"),
         case((invoice_proven, 1), else_=0).label("proven"),
     ).join(cohort, cohort.c.id == PaymentInvoice.partner_id).where(
@@ -139,11 +144,12 @@ def _sources(cohort, as_of: datetime, *, include_attempts=False):
     )
     refunds = select(
         valid_credits.c.partner_id, PaymentRefund.amount_rub.label("amount"),
+        PaymentRefund.created_at.label("occurred_at"),
         case((and_(PaymentRefund.amount_rub > 0, refund_proven), 1), else_=0).label("proven"),
     ).join(valid_credits, valid_credits.c.id == PaymentRefund.payment_invoice_id).where(
         PaymentRefund.created_at < as_of,
     ).cte("growth_refunds")
-    return key_events, results, complete_results, credits, valid_credits, refunds
+    return credits, valid_credits, refunds
 
 
 def _projection(cohort_from: datetime, cohort_to: datetime, as_of: datetime):
@@ -414,3 +420,91 @@ async def reconcile(
         "alerts": discrepancies + [key for key, value in report["data_quality"].items() if value],
         "next_from": _utc(end) if end < stop else None,
     }
+
+
+# Exact legacy labels only. Free text is neither payment evidence nor export data.
+_MANUAL_LABELS = {
+    "card": {"карта", "card", "karta", "пополнила на карту", "закинула на карту"},
+    "crypto": {"крипта", "крипт", "cripta", "crypto", "юсдт", "usdt"},
+    "cash": {"оплата наличкой", "наличные"},
+    "payment": {"оплата"},
+    "test": {"тест", "тест апи", "последний тест", "test", "tst", "ntcns"},
+    "bonus": {"бонус", "bonus", "стартовые", "start"},
+    "debt": {"долг", "долги"},
+    "refund": {"возврат", "refund"},
+}
+
+
+def _manual_kind(note):
+    label = " ".join((note or "").casefold().split())
+    return next(("manual_" + k for k, labels in _MANUAL_LABELS.items() if label in labels), "manual_unknown")
+
+
+async def growth_funding(db, start, end, partner_id=None):
+    owners = select(Partner.id).where(Partner.is_admin.is_(False))
+    if partner_id is not None:
+        owners = owners.where(Partner.id == str(partner_id))
+    owners = owners.cte("funding_owners")
+    credits, _, refunds = _payment_sources(owners, end)
+    invoices = select(
+        case((credits.c.proven == 1, credits.c.provider), else_="unverified_invoice").label("kind"),
+        credits.c.amount, literal(None).label("note"),
+    ).where(credits.c.occurred_at >= start)
+    reversals = select(
+        case((refunds.c.proven == 1, "provider_refund"), else_="unverified_refund"),
+        refunds.c.amount, literal(None),
+    ).where(refunds.c.occurred_at >= start)
+    manual = select(
+        case((LedgerEntry.amount_rub > 0, "manual_credit"), else_="manual_debit"),
+        LedgerEntry.amount_rub, LedgerEntry.description,
+    ).join(owners, owners.c.id == LedgerEntry.partner_id).where(
+        LedgerEntry.operation_type == "manual_adjustment", LedgerEntry.amount_rub != 0,
+        LedgerEntry.created_at >= start, LedgerEntry.created_at < end,
+    )
+    fields = (
+        "crypto_pay", "lava_top", "provider_refund", "unverified_invoice", "unverified_refund",
+        "manual_credit", "manual_debit", "manual_unknown", *("manual_" + k for k in _MANUAL_LABELS),
+    )
+    counts = dict.fromkeys(fields, 0)
+    amounts = dict.fromkeys(fields, Decimal(0))
+    for kind, amount, note in await db.execute(invoices.union_all(reversals, manual)):
+        buckets = (kind, _manual_kind(note)) if kind == "manual_credit" else (kind,)
+        for bucket in buckets:
+            counts[bucket] += 1
+            amounts[bucket] += abs(amount)
+    verified = amounts["crypto_pay"] + amounts["lava_top"]
+    amounts["gross_credits"] = verified + amounts["manual_credit"]
+    amounts["net_funding"] = amounts["gross_credits"] - amounts["manual_debit"] - amounts["provider_refund"]
+    amounts["estimated_payments"] = verified + sum(
+        amounts["manual_" + kind] for kind in ("card", "crypto", "cash", "payment")
+    )
+    return {
+        "definition_version": 1, "date_from": _utc(start), "date_to": _utc(end),
+        "counts": counts, "amounts_rub": {k: _money(v) for k, v in amounts.items()},
+    }
+
+
+@router.get("/funding")
+async def funding(db: DbSession, response: Response, date_from: datetime, date_to: datetime,
+                  partner_id: UUID | None = None):
+    start, end, _ = _normalize_range(date_from, date_to, None)
+    response.headers["Cache-Control"] = "private, no-store"
+    return await growth_funding(db, start, end, partner_id)
+
+
+@router.get("/funding.csv")
+async def funding_csv(db: DbSession, date_from: datetime, date_to: datetime, partner_id: UUID | None = None):
+    start, end, _ = _normalize_range(date_from, date_to, None)
+    data = await growth_funding(db, start, end, partner_id)
+    output = StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(("section", "metric", "value"))
+    for key in ("definition_version", "date_from", "date_to"):
+        writer.writerow(("meta", key, data[key]))
+    for section in ("counts", "amounts_rub"):
+        for key, value in data[section].items():
+            writer.writerow((section, key, value))
+    return Response(output.getvalue(), media_type="text/csv", headers={
+        "Cache-Control": "private, no-store",
+        "Content-Disposition": 'attachment; filename="growth-funding.csv"',
+    })

@@ -346,4 +346,6 @@ async def test_growth_funnel_is_reachable_in_admin_menu(cabinet, db_session):
     assert "Нет записанных попыток: 0" in screen[-1].text
     assert "Первый успешный API-запрос: 0" in screen[-1].text
     assert "Чистые пополнения: 0.00 ₽" in screen[-1].text
+    assert "Все партнёры за 30 дн." in screen[-1].text
+    assert "Ручные начисления: 0.00 ₽" in screen[-1].text
     assert "admin_growth:7" in button_data(screen)

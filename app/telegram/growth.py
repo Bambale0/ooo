@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from app.reporting.growth import growth_funnel
+from app.reporting.growth import growth_funding, growth_funnel
 from app.telegram.ui import format_msk, keyboard, show
 
 
@@ -17,6 +17,8 @@ async def show_growth(event, db, days: int) -> None:
     now = datetime.now(UTC)
     start = now - timedelta(days=days)
     report = await growth_funnel(db, start, now, now)
+    funding = await growth_funding(db, start, now)
+    amounts, operations = funding["amounts_rub"], funding["counts"]
     c, cash, gaps = report["counts"], report["cash"], report["data_quality"]
     activation = report["activation"]
     registered = c["partner_registered"]
@@ -41,12 +43,25 @@ async def show_growth(event, db, days: int) -> None:
         f"Завершение без доказательств: {activation['unverified_completion']}",
         f"Подтверждённый успех: {activation['verified_success']}",
         "",
+        "Новые партнёры · подтверждённые счета",
         f"Пополнения: {cash['gross_credited_rub']} ₽",
         f"Возвраты: {cash['refunds_rub']} ₽",
         f"Чистые пополнения: {cash['net_credited_rub']} ₽",
         "Это движение средств на баланс, не выручка от расходования API.",
         "",
-        "Исторические записи без доказательства:",
+        f"Все партнёры за {days} дн. · по дате операции",
+        f"Crypto Pay: {amounts['crypto_pay']} ₽ ({operations['crypto_pay']})",
+        f"Lava: {amounts['lava_top']} ₽ ({operations['lava_top']})",
+        f"Ручные начисления: {amounts['manual_credit']} ₽ ({operations['manual_credit']})",
+        f"Из них по пометкам: карта {amounts['manual_card']} ₽, крипта {amounts['manual_crypto']} ₽",
+        f"Без классификации: {amounts['manual_unknown']} ₽",
+        f"Всего зачислено: {amounts['gross_credits']} ₽",
+        f"Ручные списания: {amounts['manual_debit']} ₽",
+        f"Возвраты по счетам: {amounts['provider_refund']} ₽",
+        f"Итого после списаний и возвратов: {amounts['net_funding']} ₽",
+        f"Оценка оплат до возвратов по счетам и пометкам: {amounts['estimated_payments']} ₽",
+        "",
+        "Исторические записи когорты без доказательства:",
         f"завершения: {gaps['completed_generations_without_timestamp']}, "
         f"пополнения: {gaps['credited_invoices_without_evidence']}, возвраты: {gaps['refunds_without_evidence']}",
     ]
