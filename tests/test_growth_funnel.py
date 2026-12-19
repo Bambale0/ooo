@@ -46,10 +46,10 @@ async def gen(db, owner, name, *, status="completed", finalized=None, result=Non
     return g
 
 
-async def ledger(db, owner, op, idem, amount, *, at=START, generation_id=None):
+async def ledger(db, owner, op, idem, amount, *, at=START, generation_id=None, note=None):
     db.add(LedgerEntry(partner_id=owner.id, operation_type=op, amount_rub=Decimal(amount),
                        balance_after_rub=Decimal("0"), idempotency_key=idem, created_at=at,
-                       generation_id=generation_id))
+                       generation_id=generation_id, description=note))
     await db.flush()
 
 
@@ -412,3 +412,67 @@ async def test_growth_history_detects_orphan_ledger_without_changing_cash(client
     assert result["cash"]["net_credited_rub"] == "0.00"
     assert result["ledger"] == {"topup_credited": 1, "gross_credited_rub": "10.00", "refunds_rub": "3.00"}
     assert response.headers["cache-control"] == "private, no-store"
+
+
+async def test_funding_uses_posting_period_and_separates_estimates(client, db_session, admin_headers):
+    db = db_session
+    a = await partner(db, "existing", created_at=START - timedelta(days=30))
+    b = await partner(db, "new")
+    staff = await partner(db, "staff", admin=True)
+    await invoice(db, a, "lava")
+    crypto = await invoice(db, b, "crypto", amount="80")
+    crypto.provider, crypto.provider_invoice_id = "crypto_pay", 123
+    await invoice(db, b, "unverified", proof=False)
+    for i, (note, amount) in enumerate([
+        (" карта ", "11.25"), ("Крипта", "22"), ("Тест", "10"), ("долг", "7"),
+        ("возврат", "3"), ("private@example.com", "4"), ("Карта", "-5"), ("бонус", "2"),
+    ]):
+        await ledger(db, a, "manual_adjustment", f"manual-{i}", amount, note=note)
+    await ledger(db, staff, "manual_adjustment", "staff", "111", note="карта")
+    await ledger(db, a, "manual_adjustment", "later", "111", at=END)
+    await ledger(db, a, "generation_reserve_release", "reserve", "222")
+    await db.commit()
+    url = "/api/v1/reporting/growth/funding"
+    params = {"date_from": START.isoformat(), "date_to": END.isoformat()}
+    for path in (url, url + ".csv"):
+        assert (await client.get(path, params=params)).status_code == 401
+    result = await client.get(url, params=params, headers=admin_headers)
+    assert result.status_code == 200
+    assert "private@example.com" not in result.text
+    data = result.json()
+    assert data["amounts_rub"]["crypto_pay"] == "80.00"
+    assert data["amounts_rub"]["lava_top"] == "100.00"
+    assert data["amounts_rub"]["manual_credit"] == "59.25"
+    assert data["amounts_rub"]["manual_debit"] == "5.00"
+    assert data["amounts_rub"]["gross_credits"] == "239.25"
+    assert data["amounts_rub"]["net_funding"] == "234.25"
+    assert data["amounts_rub"]["estimated_payments"] == "213.25"
+    assert data["counts"]["manual_credit"] == 7
+    assert data["counts"]["manual_unknown"] == 1
+    assert data["counts"]["manual_bonus"] == 1
+    assert data["counts"]["unverified_invoice"] == 1
+    params["partner_id"] = a.id
+    export = await client.get(url + ".csv", params=params, headers=admin_headers)
+    assert "amounts_rub,gross_credits,159.25" in export.text
+    assert "private@example.com" not in export.text
+    assert export.headers["cache-control"] == "private, no-store"
+    assert (await client.get(URL, params=PARAMS, headers=admin_headers)).json()["counts"]["topup_credited"] == 1
+
+
+async def test_funding_refund_is_counted_by_own_date(client, db_session, admin_headers):
+    owner = await partner(db_session, "old", created_at=START - timedelta(days=10))
+    old = await invoice(db_session, owner, "prior", at=START - timedelta(days=1))
+    old.status = "partially_refunded"
+    refund = PaymentRefund(payment_invoice_id=old.id, amount_rub=Decimal("15"),
+                           idempotency_key="later-refund", reason="test", created_at=START)
+    db_session.add(refund)
+    await db_session.flush()
+    await ledger(db_session, owner, "payment_refund_adjustment", f"payment-refund-retail:{refund.id}", "-15")
+    await db_session.commit()
+    params = {"date_from": START.isoformat(), "date_to": END.isoformat()}
+    url = "/api/v1/reporting/growth/funding"
+    response = await client.get(url, params=params, headers=admin_headers)
+    amounts = response.json()["amounts_rub"]
+    assert amounts["gross_credits"] == "0.00"
+    assert amounts["net_funding"] == "-15.00"
+    assert amounts["provider_refund"] == "15.00"
