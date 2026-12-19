@@ -325,3 +325,14 @@ async def test_growth_insights_and_csv_match_verified_cohort(client, db_session,
             assert "counts,repeat_topup_credited,1\r\n" in result.text
             assert "cash,gross_credited_rub,200.00\r\n" in result.text
             assert "data_quality,credited_invoices_without_evidence,1\r\n" in result.text
+
+
+def test_growth_guards_expensive_payload_filter_with_current_page():
+    from sqlalchemy.dialects import postgresql
+
+    from app.reporting.growth import _milestone_projection, _projection
+
+    for statement in (_projection(START, END, AS_OF), _milestone_projection(START, END, AS_OF, None, 1)):
+        sql = " ".join(str(statement.compile(dialect=postgresql.dialect())).split())
+        # A plain AND lets PostgreSQL evaluate the JSON predicates on unrelated tenants.
+        assert "CASE WHEN (generations.partner_id IN (SELECT growth_cohort.id FROM growth_cohort)) THEN" in sql

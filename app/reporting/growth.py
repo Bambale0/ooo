@@ -84,7 +84,10 @@ def _sources(cohort, as_of: datetime):
         MediaAsset, and_(MediaAsset.generation_id == Generation.id, MediaAsset.partner_id == Generation.partner_id),
     ).where(
         Generation.status == "completed", Generation.public_error_code.is_(None),
-        Generation.created_at < as_of, _commercial_generation(),
+        Generation.created_at < as_of,
+        # PostgreSQL may apply JSON extraction before the cohort join. Guard
+        # it explicitly, including the cursor boundary for milestone pages.
+        case((Generation.partner_id.in_(select(cohort.c.id)), _commercial_generation()), else_=False),
     ).cte("growth_results")
     # A paid success additionally needs a real settlement ledger record. The
     # adjustment can be zero or positive for legacy reserved jobs; the immutable
