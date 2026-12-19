@@ -118,7 +118,8 @@ async def test_external_docs_origin_keeps_api_and_public_reference_separate(clie
     assert f'<link rel="canonical" href="{docs}?lang=en">' in page.text
     assert f'href="{docs}?lang=ru"' in page.text
     assert api in page.text
-    assert f'href="{api}/"' in page.text
+    assert f'href="{api}/?lang=en"' in page.text
+    assert f'href="{api}/price?lang=en"' in page.text
     assert f'href="{docs}?lang=ru#connect"' in (await client.get("/")).text
     selected = await client.get("/docs", params={"model": "seedance-2.5"})
     assert f'{docs}?lang=ru&amp;integration=1&amp;model=seedance-2.5&amp;format=pdf' in selected.text
