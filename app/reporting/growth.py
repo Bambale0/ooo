@@ -537,3 +537,86 @@ async def funding_csv(db: DbSession, date_from: datetime, date_to: datetime, par
         "Cache-Control": "private, no-store",
         "Content-Disposition": 'attachment; filename="growth-funding.csv"',
     })
+
+
+async def growth_economics(db, start, end, partner_id=None):
+    """Recognize usage once, on settlement. A legacy reserve may predate the range."""
+    entry = LedgerEntry
+    usage = entry.operation_type.in_(("generation_usage_charge", "generation_usage_adjustment"))
+    posted = func.max(case((usage, entry.created_at)))
+    history = select(
+        entry.generation_id, entry.partner_id, func.sum(entry.amount_rub).label("net"),
+        _sum_flag(usage).label("events"),
+        _sum_flag(and_(usage, entry.idempotency_key == literal("generation-usage:") + entry.generation_id))
+        .label("canonical"),
+    ).where(
+        entry.created_at < end, entry.generation_id.is_not(None),
+        entry.operation_type.in_((
+            "generation_reserve", "generation_reserve_release", "generation_late_charge",
+            "generation_usage_adjustment", "generation_usage_charge",
+        )),
+    )
+    if partner_id is not None:
+        history = history.where(entry.partner_id == str(partner_id))
+    history = history.group_by(entry.partner_id, entry.generation_id).having(posted >= start).cte("usage_history")
+    g = Generation
+    query = select(
+        history.c.net, history.c.events, history.c.canonical, g.status, g.billing_status,
+        g.actual_charge_rub, g.rub_per_usdt_snapshot, g.actual_provider_cost_usdt,
+    ).select_from(history).join(Partner, Partner.id == history.c.partner_id).outerjoin(
+        g, and_(g.id == history.c.generation_id, g.partner_id == history.c.partner_id),
+    ).where(
+        Partner.is_admin.is_(False),
+        case((g.id.is_(None), True), else_=_commercial_generation()),
+    )
+    settled = unverified = missing = 0
+    total = revenue = cost = Decimal(0)
+    rows = await db.stream(query.execution_options(yield_per=500))
+    try:
+        async for net, events, canonical, status, billing, charge, fx, actual in rows:
+            if (events != 1 or canonical != 1 or status != "completed" or billing != "charged"
+                    or charge is None or charge <= 0 or charge != -net):
+                unverified += 1
+                continue
+            settled += 1
+            total += charge
+            if not fx or fx < 0 or actual is None or actual < 0:
+                missing += 1
+                continue
+            revenue += charge / fx
+            cost += actual
+    finally:
+        await rows.close()
+    complete = bool(settled and not missing and not unverified)
+    margin = revenue - cost
+    return {
+        "definition_version": 1, "date_from": start.isoformat(), "date_to": end.isoformat(),
+        "settled": settled, "settled_rub": _money(total), "unverified": unverified,
+        "missing_snapshots": missing,
+        "revenue_usdt": f"{revenue:.6f}" if complete else None,
+        "cost_usdt": f"{cost:.6f}" if complete else None,
+        "margin_usdt": f"{margin:.6f}" if complete else None,
+        "margin_percent": f"{margin * 100 / revenue:.2f}" if complete else None,
+    }
+
+
+@router.get("/economics")
+async def economics(db: DbSession, response: Response, date_from: datetime, date_to: datetime,
+                    partner_id: UUID | None = None):
+    start, end, _ = _normalize_range(date_from, date_to, None)
+    response.headers["Cache-Control"] = "private, no-store"
+    return await growth_economics(db, start, end, partner_id)
+
+
+@router.get("/economics.csv")
+async def economics_csv(db: DbSession, date_from: datetime, date_to: datetime, partner_id: UUID | None = None):
+    start, end, _ = _normalize_range(date_from, date_to, None)
+    data = await growth_economics(db, start, end, partner_id)
+    output = StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(("metric", "value"))
+    writer.writerows(data.items())
+    return Response(output.getvalue(), media_type="text/csv", headers={
+        "Cache-Control": "private, no-store",
+        "Content-Disposition": 'attachment; filename="growth-economics.csv"',
+    })
