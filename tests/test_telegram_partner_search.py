@@ -343,6 +343,7 @@ async def test_growth_funnel_is_reachable_in_admin_menu(cabinet, db_session):
     screen = await feed(user=999, callback="admin_growth:30")
     assert "Воронка API" in screen[-1].text
     assert "Регистрации: 1" in screen[-1].text
+    assert "Нет записанных попыток: 0" in screen[-1].text
     assert "Первый успешный API-запрос: 0" in screen[-1].text
     assert "Чистые пополнения: 0.00 ₽" in screen[-1].text
     assert "admin_growth:7" in button_data(screen)

@@ -336,3 +336,35 @@ def test_growth_guards_expensive_payload_filter_with_current_page():
         sql = " ".join(str(statement.compile(dialect=postgresql.dialect())).split())
         # A plain AND lets PostgreSQL evaluate the JSON predicates on unrelated tenants.
         assert "CASE WHEN (generations.partner_id IN (SELECT growth_cohort.id FROM growth_cohort)) THEN" in sql
+
+
+async def test_growth_activation_partitions_key_holders_without_inventing_failures(client, db_session, admin_headers):
+    db = db_session
+    idle, attempted, unknown, active, keyless = [
+        await partner(db, name) for name in ("idle", "attempted", "unknown", "active", "keyless")
+    ]
+    for owner in (idle, attempted, unknown, active):
+        await key(db, owner, owner.id)
+    await key(db, idle, "another")
+    await gen(db, idle, "playground:excluded", finalized=START)
+    await gen(db, idle, "trial", payload={"trial_telegram_id": "test"})
+    future = await gen(db, idle, "future", status="failed")
+    future.created_at = AS_OF
+    await gen(db, attempted, "failed", status="failed")
+    await gen(db, attempted, "pending", status="queued")
+    await gen(db, unknown, "legacy")
+    await gen(db, unknown, "error", status="failed")
+    await gen(db, active, "old")
+    await gen(db, active, "valid", finalized=START)
+    await gen(db, keyless, "keyless", finalized=START)
+    await db.commit()
+    data = (await client.get(URL, params=PARAMS, headers=admin_headers)).json()
+    assert data["activation"] == {
+        "no_recorded_attempt": 1, "attempt_without_success": 1,
+        "unverified_completion": 1, "verified_success": 1,
+    }
+    assert sum(data["activation"].values()) == data["counts"]["first_api_key_created"]
+    assert data["counts"]["first_api_success"] == 2
+    assert data["data_quality"]["completed_generations_without_timestamp"] == 2
+    csv_result = await client.get(URL + ".csv", params=PARAMS, headers=admin_headers)
+    assert "activation,no_recorded_attempt,1\r\n" in csv_result.text

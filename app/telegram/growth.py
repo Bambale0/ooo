@@ -18,6 +18,7 @@ async def show_growth(event, db, days: int) -> None:
     start = now - timedelta(days=days)
     report = await growth_funnel(db, start, now, now)
     c, cash, gaps = report["counts"], report["cash"], report["data_quality"]
+    activation = report["activation"]
     registered = c["partner_registered"]
     paying = c["first_topup_credited"]
     repeated = c["repeat_topup_credited"]
@@ -33,6 +34,12 @@ async def show_growth(event, db, days: int) -> None:
         f"Первое пополнение: {paying} ({_rate(paying, registered)})",
         f"Повторное пополнение: {repeated} ({_rate(repeated, paying)} от платящих)",
         f"Всего подтверждённых пополнений: {c['topup_credited']}",
+        "",
+        "Партнёры с API-ключом",
+        f"Нет записанных попыток: {activation['no_recorded_attempt']}",
+        f"Попытка без подтверждённого успеха: {activation['attempt_without_success']}",
+        f"Завершение без доказательств: {activation['unverified_completion']}",
+        f"Подтверждённый успех: {activation['verified_success']}",
         "",
         f"Пополнения: {cash['gross_credited_rub']} ₽",
         f"Возвраты: {cash['refunds_rub']} ₽",
