@@ -5,7 +5,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "20261220_telegram_locale"
-down_revision = "20261212_broadcast_popup"
+down_revision = "20261220_github_identity"
 branch_labels = None
 depends_on = None
 

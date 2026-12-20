@@ -14,10 +14,9 @@ This is a user-facing preview: onboarding, menus, API keys, invoices, history,
 support, development requests and invoice screens, trial entry, referrals, and
 model-document navigation are covered.
 Published legal and model PDF content stays in Russian. Registration outcomes,
-support replies/closure, top-up credit, and referral events use the recipient’s
+support replies/closure, top-up credit, referral events, and development status/invoice notices use the recipient’s
 saved Telegram language, defaulting to Russian for missing language, disabled
 flag, and administrators. Queued notifications keep their original wording.
-Development status/invoice copy and Telegram staging verification remain launch
-checks. Do not enable the flag in production without that review. The schema
+Telegram staging verification remains a launch check. Do not enable the flag in production without that review. The schema
 addition must be deployed before enabling; disabling the flag prevents creating
 new English notifications.

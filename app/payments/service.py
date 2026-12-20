@@ -744,26 +744,11 @@ async def record_confirmed_refund(
     payment.status = (
         "refunded" if Decimal(payment.refunded_rub) == Decimal(payment.requested_rub) else "partially_refunded"
     )
-    from app.referrals.service import API_TOPUP_RATE, accrue_commission, commission_amount
+    from app.referrals.service import reverse_topup_commission
 
-    old_commission = (
-        commission_amount(Decimal(payment.refunded_rub) - amount, API_TOPUP_RATE)
-        if payment.refunded_rub != amount
-        else Decimal("0")
-    )
-    new_commission = commission_amount(Decimal(payment.refunded_rub), API_TOPUP_RATE)
-    referral_reversal = new_commission - old_commission
-    reversal = await accrue_commission(
-        db,
-        referred_telegram_id=partner.telegram_id,
-        referred_partner_id=partner.id,
-        kind="api_topup_refund",
-        source_id=refund.id,
-        event_key=f"api-topup-refund:{refund.id}",
-        base_amount_rub=amount,
-        rate=API_TOPUP_RATE,
-        reverse=True,
-        amount_rub=referral_reversal,
+    reversal = await reverse_topup_commission(
+        db, payment_id=payment.id, refund_id=refund.id,
+        amount_rub=amount, cumulative_rub=Decimal(payment.refunded_rub),
     )
     if reversal is not None:
         from app.telegram.service import notify

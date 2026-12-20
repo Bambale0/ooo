@@ -440,6 +440,7 @@ async def admin_callback(event, db, dialog, data: str) -> None:
                 row.telegram_id,
                 f"Статус вашей заявки {row.id[:8]} на разработку бота: {STATUSES[status]}.",
                 f"development-status:{row.id}:{status}",
+                translation=(f"notice.development_status.{status}", row.id[:8]),
             )
         await db.commit()
         await admin_request(event, db, row.id)

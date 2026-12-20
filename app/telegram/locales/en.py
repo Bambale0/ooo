@@ -482,4 +482,27 @@ STRINGS = {'account.deleted': 'Your account was deleted. Access and API keys are
     "notice.referral_credit": 'Referral reward: {:.2f} ₽ (7% of the referred user’s top-up).',
     "notice.referral_reversal": 'Referral adjustment: {:.2f} ₽ following a refunded top-up.',
     "notice.referral_development": 'Referral reward: {:.2f} ₽ (20% of the fully paid development order).',
+    "notice.development_status.new": (
+        'Your bot development request {} is now received.'
+    ),
+    "notice.development_status.in_progress": (
+        'Your bot development request {} is now in progress.'
+    ),
+    "notice.development_status.completed": (
+        'Your bot development request {} is now completed.'
+    ),
+    "notice.development_paid.advance": (
+        'Payment confirmed for request {}: 30% deposit, {:.2f} ₽.'
+    ),
+    "notice.development_issued.advance": (
+        'Invoice for request {}: 30% deposit, {:.2f} ₽.\nPay: {}\nThe receipt will be sent '
+        'to {}.'
+    ),
+    "notice.development_paid.final": (
+        'Payment confirmed for request {}: 70% balance, {:.2f} ₽.'
+    ),
+    "notice.development_issued.final": (
+        'Invoice for request {}: 70% balance, {:.2f} ₽.\nPay: {}\nThe receipt will be sent '
+        'to {}.'
+    ),
 }
