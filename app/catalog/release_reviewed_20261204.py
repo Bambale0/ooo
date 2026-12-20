@@ -21,12 +21,12 @@ from app.catalog.models import Model, PartnerPrice, PartnerPriceSnapshot
 from app.catalog.procurement import supports_free_rate
 from app.catalog.router import enable_model, update_model_enable_gates, upsert_price
 from app.catalog.schemas import ModelEnableGateUpdate, PartnerPriceUpsert
-from app.catalog.sync import effective_procurement, variants
+from app.catalog.sync import effective_procurement, fetch_live_catalog, variants
 from app.catalog.video_edit_pricing import published_new_partner_rate
 from app.contracts.registry import MODELS, OBSERVATIONS, validate_request
 from app.infrastructure.config import get_settings
 from app.infrastructure.database import SessionLocal, engine
-from app.providers.http_client import close_provider_http_clients, get_provider_http_client
+from app.providers.http_client import close_provider_http_clients
 from app.providers.models import ProviderModelCapability
 from app.providers.router import upsert_provider_capability
 from app.providers.schemas import ProviderCapabilityUpsert
@@ -188,14 +188,9 @@ async def run(models, *, apply, revision):
     ):
         raise SystemExit("apply requires the explicit deployed APP_REVISION")
     try:
-        response = await get_provider_http_client("argolink").get("/api/catalog/v1/models?page_size=100")
-        response.raise_for_status()
-        data = json.loads(response.text, parse_float=Decimal)
-        if data["revision"] not in REVIEWED_LIVE_REVISIONS:
+        provider_revision, live = await fetch_live_catalog()
+        if provider_revision not in REVIEWED_LIVE_REVISIONS:
             raise SystemExit("provider catalog revision changed; review required")
-        live = {row["id"]: row for row in data["items"]}
-        if len(live) != len(data["items"]):
-            raise SystemExit("duplicate model IDs in provider catalog")
         rows = []
         for slug in models:
             async with SessionLocal() as db:
@@ -217,7 +212,7 @@ async def run(models, *, apply, revision):
                     await db.rollback()
                     row = {"model": slug, "status": "error", "reason": type(exc).__name__}
                 rows.append(row)
-        print(json.dumps({"applied": apply, "provider_revision": data["revision"], "models": rows}, indent=2))
+        print(json.dumps({"applied": apply, "provider_revision": provider_revision, "models": rows}, indent=2))
     finally:
         await close_provider_http_clients()
         await engine.dispose()
