@@ -14,9 +14,15 @@ if TYPE_CHECKING:
     from app.generations.models import Generation
 
 
-async def lock_partner_for_update(db: AsyncSession, partner_id: str) -> Partner:
+async def lock_partner_for_update(
+    db: AsyncSession, partner_id: str, *, allow_key_share: bool = False
+) -> Partner:
+    # Financial updates do not modify referenced keys. PostgreSQL NO KEY UPDATE
+    # still serializes writers, without upgrading a child FK KEY SHARE lock
+    # to an incompatible FOR UPDATE. Keep the stronger default for other callers.
     result = await db.execute(
-        select(Partner).where(Partner.id == partner_id).with_for_update().execution_options(populate_existing=True)
+        select(Partner).where(Partner.id == partner_id)
+        .with_for_update(key_share=allow_key_share).execution_options(populate_existing=True)
     )
     partner = result.scalar_one_or_none()
     if partner is None:
@@ -103,7 +109,7 @@ async def apply_partner_balance_change(
         return existing
 
     await _lock_generation_for_money(db, partner.id, generation_id, customer_debit=amount < 0)
-    locked_partner = await lock_partner_for_update(db, partner.id)
+    locked_partner = await lock_partner_for_update(db, partner.id, allow_key_share=True)
     await _lock_financial_key(db, "partner-ledger", idempotency_key)
     existing = await _find_ledger_entry_by_idempotency_key(db, idempotency_key)
     if existing is not None:
@@ -149,7 +155,7 @@ async def apply_cost_coverage_change(
         return existing
 
     await _lock_generation_for_money(db, partner.id, generation_id, customer_debit=False)
-    locked_partner = await lock_partner_for_update(db, partner.id)
+    locked_partner = await lock_partner_for_update(db, partner.id, allow_key_share=True)
     await _lock_financial_key(db, "coverage-ledger", idempotency_key)
     existing = await _find_coverage_entry_by_idempotency_key(db, idempotency_key)
     if existing is not None:
@@ -292,7 +298,7 @@ async def settle_confirmed_partner_charge(db: AsyncSession, generation: Generati
         raise ValueError("invalid_original_partner_reserve")
     if reserve is not None:
         await settle_generation_reserve(db, generation)
-    partner = await lock_partner_for_update(db, generation.partner_id)
+    partner = await lock_partner_for_update(db, generation.partner_id, allow_key_share=True)
     adjustment = (Decimal(generation.partner_price_rub) if reserve is not None else Decimal(0)) - amount
     await apply_partner_balance_change(
         db=db,
@@ -346,7 +352,7 @@ async def set_partner_credit_limit(
     limit = exact_rub_amount(credit_limit_rub)
     if limit < 0:
         raise HTTPException(422, "invalid_credit_limit")
-    partner = await lock_partner_for_update(db, partner_id)
+    partner = await lock_partner_for_update(db, partner_id, allow_key_share=True)
     if partner.status == "deleted":
         raise HTTPException(409, "partner_deleted")
     previous = Decimal(partner.credit_limit_rub)
