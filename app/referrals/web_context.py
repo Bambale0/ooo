@@ -47,6 +47,11 @@ async def _lookup(store, token: str) -> str | None:
     return code if isinstance(code, str) and _CODE.fullmatch(code) else None
 
 
+def has_referral_cookie(request: Request) -> bool:
+    """Check only cookie shape; never infer that an invitation is still valid."""
+    return _TOKEN.fullmatch(request.cookies.get(COOKIE, "")) is not None
+
+
 async def saved_referral_code(request: Request) -> str | None:
     """Read the opaque browser context; activation must validate the code again."""
     token = request.cookies.get(COOKIE, "")

@@ -76,20 +76,31 @@ async def begin_signup(subject: str, *, model: str = "") -> HTMLResponse:
     return response
 
 
-def _form(data: dict, *, message: str = "", status: int = 200) -> HTMLResponse:
+def _form(data: dict, request: Request, *, message: str = "", status: int = 200) -> HTMLResponse:
     from app.dashboard.web import _document
     from app.dashboard.yandex import _failure
 
     settings = get_settings()
     if not settings.terms_url or not settings.privacy_policy_url:
         return _failure(503, "yandex_login_unavailable")
+    from app.referrals.web_context import has_referral_cookie
+
+    referral_notice = ""
+    if (settings.web_referral_context_enabled and settings.web_referral_activation_enabled
+            and has_referral_cookie(request)):
+        referral_notice = (
+            '<p>При переходе по партнёрской ссылке браузер сохраняет приглашение на 24 часа '
+            'с помощью файла cookie. Если приглашение ещё действует, при создании аккаунта '
+            'мы закрепим его за вами. Партнёр может получить вознаграждение за подтверждённое '
+            'пополнение API-баланса. Ваша цена от этого не меняется.</p>'
+        )
     csrf, version = escape(data["csrf"], quote=True), escape(data["legal_version"])
     response = _document("Регистрация через Яндекс ID", (
         '<section class="login-card"><h1>Регистрация через Яндекс ID</h1>'
         '<p>Яндекс ID подтверждён. Telegram для регистрации и входа не требуется.</p>'
         '<p>Если у вас уже есть аккаунт с балансом, войдите в него и подключите Яндекс '
         'в настройках. Эта регистрация создаёт отдельный аккаунт.</p>'
-        f'<p role="status">{escape(message)}</p>'
+        f'{referral_notice}<p role="status">{escape(message)}</p>'
         '<form class="signup-form" method="post" action="/cabinet/yandex/register">'
         f'<input type="hidden" name="csrf" value="{csrf}">'
         '<label>Компания или имя<input name="company_name" required minlength="2" maxlength="255"></label>'
@@ -118,7 +129,7 @@ async def registration_page(request: Request):
         data = await _read(request.cookies.get(_COOKIE, ""))
     except RedisError:
         return _failure(503, "cabinet_session_unavailable")
-    return _form(data) if data else _failure(403, "invalid_or_expired_oauth_state")
+    return _form(data, request) if data else _failure(403, "invalid_or_expired_oauth_state")
 
 
 @router.post("/cabinet/yandex/register", include_in_schema=False)
@@ -150,9 +161,9 @@ async def register(
         company_name, project_name = company_name.strip(), project_name.strip()
         if (not (2 <= len(company_name) <= 255 and 2 <= len(project_name) <= 255)
                 or any(ord(ch) < 32 for ch in company_name + project_name)):
-            return _form(data, message="Укажите имя или компанию и проект (от 2 до 255 символов).", status=422)
+            return _form(data, request, message="Укажите имя или компанию и проект (от 2 до 255 символов).", status=422)
         if accepted_terms != "yes" or accepted_privacy != "yes":
-            return _form(data, message="Для регистрации примите оба документа.", status=422)
+            return _form(data, request, message="Для регистрации примите оба документа.", status=422)
         subject = data["subject"]
         # The same lock is used by activation and pool assignment. Concurrent
         # browser flows for one subject cannot create accounts or claim keys twice.
@@ -197,7 +208,9 @@ async def register(
                 if exc.status_code not in {409, 503}:
                     raise
                 await db.commit()
-                return _form(data, message="Регистрация временно недоступна. Повторите попытку позже.", status=503)
+                return _form(
+                    data, request, message="Регистрация временно недоступна. Повторите попытку позже.", status=503,
+                )
         if partner is None or partner.status != "active":
             return _failure(403, "partner_account_not_active")
         if await _read(token, consume=True) != data:

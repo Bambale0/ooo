@@ -257,6 +257,10 @@ async def test_web_invite_claims_only_after_consent_without_telegram(browser, oa
     rejected = await browser.post("/cabinet/yandex/register", data={**fields, "accepted_privacy": ""},
                                   headers={"origin": "https://testserver"})
     assert rejected.status_code == 422
+    notice = "сохраняет приглашение на 24 часа"
+    assert notice in rejected.text
+    assert notice in (await browser.get("/cabinet/yandex/register")).text
+    assert invite.code not in rejected.text
     assert await db_session.scalar(select(ReferralAttribution)) is None
     response = await browser.post("/cabinet/yandex/register", data=fields, headers={"origin": "https://testserver"})
     assert response.status_code == 200

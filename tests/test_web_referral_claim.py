@@ -1,8 +1,40 @@
-from sqlalchemy import select
+import os
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.accounts.models import Partner
+from app.infrastructure.database import Base
 from app.referrals import service
 from app.referrals.models import ReferralAttribution
+
+
+@pytest.fixture(params=["sqlite", pytest.param("postgres", marks=pytest.mark.integration)])
+async def db_backend(request, db_session):
+    if request.param == "sqlite":
+        yield db_session
+        return
+    url = os.getenv("TEST_POSTGRES_DATABASE_URL")
+    if not url:
+        pytest.skip("CI PostgreSQL is not configured")
+    schema = "web_referral_" + uuid4().hex
+    control = create_async_engine(url)
+    async with control.begin() as connection:
+        await connection.execute(text(f'CREATE SCHEMA "{schema}"'))
+    engine = create_async_engine(url, connect_args={"server_settings": {"search_path": schema}})
+    try:
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        async with factory() as session:
+            yield session
+    finally:
+        await engine.dispose()
+        async with control.begin() as connection:
+            await connection.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+        await control.dispose()
 
 
 async def partner(db, name, *, is_admin=False):
@@ -12,7 +44,8 @@ async def partner(db, name, *, is_admin=False):
     return row
 
 
-async def test_web_canonical_claim_survives_repeat_and_later_telegram_link(db_session):
+async def test_web_canonical_claim_survives_repeat_and_later_telegram_link(db_backend):
+    db_session = db_backend
     first = await partner(db_session, "first")
     other = await partner(db_session, "other")
     visitor = await partner(db_session, "visitor")
@@ -30,7 +63,8 @@ async def test_web_canonical_claim_survives_repeat_and_later_telegram_link(db_se
     assert rows[0].referrer_partner_id == first.id
 
 
-async def test_admin_self_referral_and_direct_first_touch_do_not_earn(db_session):
+async def test_admin_self_referral_and_direct_first_touch_do_not_earn(db_backend):
+    db_session = db_backend
     owner = await partner(db_session, "owner")
     visitor = await partner(db_session, "visitor")
     admin = await partner(db_session, "admin", is_admin=True)
@@ -43,7 +77,8 @@ async def test_admin_self_referral_and_direct_first_touch_do_not_earn(db_session
     assert all(row.referrer_partner_id is None for row in rows)
 
 
-async def test_web_only_credit_and_reversal_use_original_commission(db_session):
+async def test_web_only_credit_and_reversal_use_original_commission(db_backend):
+    db_session = db_backend
     from decimal import Decimal
 
     from app.payments.models import PaymentInvoice
@@ -80,7 +115,8 @@ async def test_web_only_credit_and_reversal_use_original_commission(db_session):
     assert all(row.referrer_partner_id == owner.id and row.referred_telegram_id is None for row in rows)
 
 
-async def test_refund_without_original_commission_never_creates_a_referrer_debit(db_session):
+async def test_refund_without_original_commission_never_creates_a_referrer_debit(db_backend):
+    db_session = db_backend
     from decimal import Decimal
 
     from app.payments.models import PaymentInvoice

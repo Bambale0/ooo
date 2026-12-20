@@ -108,3 +108,52 @@ async def test_expired_cookie_allows_a_new_invitation(web_referral):
     r = await client.get("/r/ANOTHER12")
     assert "set-cookie" in r.headers
     assert list(web_referral.data.values()) == ["ANOTHER12"]
+
+
+@pytest.mark.integration
+async def test_real_redis_preserves_first_touch_until_expiry(client, db_session, monkeypatch):
+    import os
+
+    import redis.asyncio as redis
+    from starlette.requests import Request
+
+    from app.referrals import web_context
+
+    if not os.getenv("TEST_POSTGRES_DATABASE_URL"):
+        pytest.skip("CI Redis is not configured")
+    store_url = get_settings().redis_url
+    monkeypatch.setattr(get_settings(), "web_referral_context_enabled", True)
+    for code in ("LIVEFIRST1", "LIVESECOND2"):
+        owner = Partner(company_name=code, project_name="Example")
+        db_session.add(owner)
+        await db_session.flush()
+        db_session.add(ReferralProfile(partner_id=owner.id, code=code))
+    await db_session.commit()
+    tokens = []
+    async with redis.from_url(store_url, decode_responses=True) as store:
+        try:
+            assert (await client.get("https://testserver/r/LIVEFIRST1")).status_code == 303
+            first_token = client.cookies[web_context.COOKIE]
+            tokens.append(first_token)
+            first_key = web_context._key(first_token)
+            assert 0 < await store.ttl(first_key) <= web_context.TTL_SECONDS
+            # A second click must not extend the first invitation's TTL.
+            assert await store.expire(first_key, 120)
+            second = await client.get("https://testserver/r/LIVESECOND2")
+            assert "set-cookie" not in second.headers
+            assert 0 < await store.ttl(first_key) <= 120
+            request = Request({
+                "type": "http",
+                "headers": [(b"cookie", f"{web_context.COOKIE}={first_token}".encode())],
+            })
+            assert await web_context.saved_referral_code(request) == "LIVEFIRST1"
+            assert await store.expire(first_key, 0)
+            assert await web_context.saved_referral_code(request) is None
+            assert (await client.get("https://testserver/r/LIVESECOND2")).status_code == 303
+            new_token = client.cookies[web_context.COOKIE]
+            tokens.append(new_token)
+            assert new_token != first_token
+            assert await store.get(web_context._key(new_token)) == "LIVESECOND2"
+        finally:
+            if tokens:
+                await store.delete(*(web_context._key(token) for token in tokens))

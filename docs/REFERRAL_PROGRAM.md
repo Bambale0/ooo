@@ -36,7 +36,8 @@
 `WEB_REFERRAL_CONTEXT_ENABLED=false` leaves the existing flow untouched. With
 the flag on, the API origin accepts `/r/<existing-code>`. A valid code belonging
 to an active partner is stored server-side for 24 hours; the browser receives
-an opaque, secure first-party cookie. Existing valid browser context is retained
+an opaque, secure first-party cookie. Invited users see its purpose, lifetime,
+and commission implications before signup. Existing valid browser context is retained
 without extending its lifetime. All redirects are to the same-origin cabinet;
 invalid codes set no cookie. If storage is unavailable, the invite entry
 returns a retryable 503 instead of implying it was saved.
@@ -47,10 +48,30 @@ decision in the consent and activation transaction. Direct sign-ups without
 a valid invite freeze a no-referrer decision. GitHub signup is not part of
 this rollout slice. No historical records or balances are backfilled.
 
-Before enabling production: apply and verify the additive schema, review the
-privacy notice for the first-party cookie, test both client journeys and credit/
-refund reconciliation in staging, and separately confirm frontend rollout.
+### Release checklist
+
+1. On a PostgreSQL copy with synthetic or authorized scrubbed data, migrate to
+   `20261220_web_referral_identity` and run `alembic check`. Preserve existing
+   Telegram decisions and commission records and verify that an old client
+   can continue generating entries with Telegram IDs only. Do not backfill.
+2. On the exact staging build and API hostname, verify the disabled path,
+   then enable both web-referral flags on staging only. Use two different
+   existing invitation codes in one browser: the second must neither replace
+   the first nor renew its 24-hour lifetime. Test a new Yandex signup with
+   consent and an existing account sign-in, in Safari on a physical iPhone
+   as well as a desktop browser. Verify that only the new account is
+   attributed and that Telegram deep links remain unchanged.
+3. Reconcile staging fixtures for ₽1,000 credited exactly once and two
+   confirmed refunds (₽333.33 + ₽666.67): referral ledger must show a
+   ₽70 credit and exact net ₽0, even when confirmations are replayed.
+   Confirm no reversal is created for a payment with no original commission.
+4. Review the published privacy notice for the first-party cookie and the
+   retained attribution. Check frontend/API version parity and the public
+   redirect before enabling production. Confirm service health, schema
+   revision and a recoverable backup first.
+
 Concurrent first visits without a prior browser cookie are not a durable
 first-touch claim; the first successful signup transaction owns that decision.
 Rollback: disable activation and invitation flags; leave existing decisions and
-ledger entries intact.
+ledger entries intact. The migration deliberately refuses a downgrade once
+web-only rows exist.
