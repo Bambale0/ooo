@@ -115,6 +115,26 @@
       }
     });
   });
+  document.querySelectorAll('[data-agent-download-target]').forEach(button => {
+    button.addEventListener('click', () => {
+      const source = document.getElementById(button.dataset.agentDownloadTarget);
+      if (!source) return;
+      const filename = button.dataset.agentFilename;
+      // This download is a readable, local CMD/PowerShell launcher.
+      const cmdHeader = "@echo off\r\nsetlocal\r\nset \"_NEURONYCH_SETUP_FILE=%~f0\"\r\npowershell.exe -NoProfile -Command \"$raw=Get-Content -Raw -LiteralPath $env:_NEURONYCH_SETUP_FILE; $body=($raw -split '(?m)^# POWERSHELL-SOURCE\\r?$',2)[1]; & ([scriptblock]::Create($body))\"\r\nif errorlevel 1 pause\r\nexit /b\r\n# POWERSHELL-SOURCE\r\n";
+      const content = filename.endsWith('.cmd')
+        ? cmdHeader + source.textContent.replace(/\r?\n/g, '\r\n') + '\r\n'
+        : source.textContent + '\n';
+      const url = URL.createObjectURL(new Blob([content], {type: 'text/plain;charset=utf-8'}));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+  });
   document.querySelectorAll('select[data-agent-model]').forEach(select => {
     select.addEventListener('change', () => {
       document.querySelectorAll('[data-agent-template]').forEach(code => {
