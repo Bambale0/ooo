@@ -105,6 +105,7 @@ async def test_concurrent_yandex_signup_preserves_account_and_key_ownership(monk
         async def signup(index):
             request = Request({
                 "type": "http", "method": "POST", "path": "/cabinet/yandex/register",
+                "query_string": b"",
                 "headers": [(b"origin", origin.encode()),
                             (b"cookie", f"{yandex_signup._COOKIE}={tokens[index]}".encode())],
             })

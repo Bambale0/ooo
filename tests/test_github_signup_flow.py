@@ -223,3 +223,25 @@ async def test_expired_session_and_identity_conflict(browser, github, web_partne
     assert (await _finish(browser, await _start(browser, "link"))).status_code == 409
     identity = await db_session.scalar(select(PartnerIdentity))
     assert identity.partner_id == saved_id
+
+
+async def test_english_signup_keeps_bound_locale_and_authoritative_consent(browser, github):
+    from app.dashboard.account_locale import COOKIE
+
+    started = await _start(browser, entry="/cabinet?lang=en")
+    assert browser.cookies[COOKIE] == "en"
+    browser.cookies.delete(COOKIE)
+    callback = await _finish(browser, started)
+    assert callback.status_code == 200 and '<html lang="en">' in callback.text
+    form = await browser.get("/cabinet/github/register")
+    assert form.status_code == 200
+    assert "Russian originals below are authoritative" in form.text
+    assert 'name="accepted_terms" value="yes" required' in form.text
+    assert 'name="accepted_privacy" value="yes" required' in form.text
+    assert f'href="{ORIGIN}/terms"' in form.text
+    token = re.search(r'name="csrf" value="([^"]+)"', form.text).group(1)
+    response = await browser.post(
+        "/cabinet/github/register", headers={"origin": ORIGIN},
+        data={"csrf": token, "company_name": "Company", "project_name": "Project"},
+    )
+    assert response.status_code == 422 and "Accept both documents" in response.text
