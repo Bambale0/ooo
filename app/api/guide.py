@@ -179,10 +179,13 @@ async def guide(
 @router.get("/price", response_class=HTMLResponse, include_in_schema=False)
 @router.get("/prices", response_class=HTMLResponse, include_in_schema=False)
 @router.get("/models", response_class=HTMLResponse, include_in_schema=False)
-async def prices(db: DbSession):
+async def prices(db: DbSession, lang: str = Query(default="ru", pattern="^(ru|en)$")):
     rows = await _priced_rows(db)
-    response = page("Каталог нейросетей API — модели и цены в рублях | Нейроныч",
-                    render_catalog(rows, await _catalog_fx(db, rows)), pricing=True)
+    title = (
+        "AI model catalog and prices in RUB | Neironych"
+        if lang == "en" else "Каталог нейросетей API — модели и цены в рублях | Нейроныч"
+    )
+    response = page(title, render_catalog(rows, await _catalog_fx(db, rows), lang=lang), lang, pricing=True)
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -226,42 +229,68 @@ _CATEGORIES = {
 
 
 @router.get("/models/{slug}", response_class=HTMLResponse, include_in_schema=False)
-async def model_detail(slug: str, db: DbSession, request: Request):
+async def model_detail(
+    slug: str, db: DbSession, request: Request, lang: str = Query(default="ru", pattern="^(ru|en)$"),
+):
+    def t(ru: str, en: str) -> str:
+        return en if lang == "en" else ru
+
+    suffix = "?lang=en" if lang == "en" else ""
+    detail_lang = ' lang="ru"' if lang == "en" else ""
     public_analytics = True
     rows = [(model, price) for model, price in await _priced_rows(db) if model.slug in MODELS]
     if slug in _CATEGORIES:
-        modality, heading = _CATEGORIES[slug]
+        modality, localized_heading = _CATEGORIES[slug]
+        heading = t(localized_heading, {
+            "video": "Video generation models",
+            "image": "Image generation models",
+            "text": "Language models and LLMs",
+        }[slug])
         rows = [(model, price) for model, price in rows if model.modality == modality]
         if not rows:
             raise HTTPException(status_code=404)
-        description = f"{heading} через единый API Нейроныч. Сравните доступные модели, режимы и тарифы в рублях."
+        description = t(
+            f"{heading} через единый API Нейроныч. Сравните доступные модели, режимы и тарифы в рублях.",
+            f"{heading} through Neironych API. Compare available models, modes and rates in RUB.",
+        )
     else:
         rows = [(model, price) for model, price in rows if model.slug == slug]
         if not rows:
             raise HTTPException(status_code=404)
         model = rows[0][0]
         name = "Seedance 2.0" if model.slug == "seedance-2.0" else model.name
-        capability = {"video": "генерация видео", "image": "генерация изображений",
-                      "llm": "работа с текстом"}.get(model.modality, "генерация контента")
+        capability = {
+            "video": t("генерация видео", "video generation"),
+            "image": t("генерация изображений", "image generation"),
+            "llm": t("работа с текстом", "text generation"),
+        }.get(model.modality, t("генерация контента", "content generation"))
         heading = f"{name} API — {capability}"
-        description = (f"{name} через API Нейроныч: {capability}, актуальные тарифы в рублях, "
-                       "поддерживаемые конфигурации и документация для разработчиков.")
+        description = t(
+            f"{name} через API Нейроныч: {capability}, актуальные тарифы в рублях, "
+            "поддерживаемые конфигурации и документация для разработчиков.",
+            f"{name} through Neironych API: {capability}, current RUB prices, supported configurations "
+            "and developer documentation.",
+        )
         if slug == "nano-banana-3":
             has_8k = "8k" in nano3_resolutions() and any(
                 price.mode == "default" and price.resolution.upper() == "8K"
                 and price.billing_unit == "generation" for _, price in rows
             )
-            suffix = " в 8K" if has_8k else ""
-            heading = f"{name} API — генерация и редактирование изображений{suffix}"
-            description = (
-                f"{name} через API Нейроныч: генерация и редактирование изображений{suffix}, "
-                "до 14 референсов, цены в рублях за изображение и примеры запросов."
+            capability = t("генерация и редактирование изображений", "image generation and editing")
+            if has_8k:
+                capability += t(" в 8K", " in 8K")
+            heading = f"{name} API — {capability}"
+            description = t(
+                f"{name} через API Нейроныч: {capability}, "
+                "до 14 референсов, цены в рублях за изображение и примеры запросов.",
+                f"{name} through Neironych API: {capability}, "
+                "up to 14 reference images, RUB prices per image and request examples.",
             )
-    docs = escape(docs_href(), quote=True)
+    docs = escape(docs_href(suffix), quote=True)
     content = (
-        '<nav class="model-breadcrumb" aria-label="Хлебные крошки">'
-        '<a href="/">Главная</a> <span aria-hidden="true">/</span> '
-        '<a href="/models">Все модели API</a> <span aria-hidden="true">/</span> '
+        f'<nav class="model-breadcrumb" aria-label="{t("Хлебные крошки", "Breadcrumb")}">'
+        f'<a href="/{suffix}">{t("Главная", "Home")}</a> <span aria-hidden="true">/</span> '
+        f'<a href="/models{suffix}">{t("Все модели API", "All API models")}</a> <span aria-hidden="true">/</span> '
         f'<span aria-current="page">{escape(heading)}</span></nav>'
     )
     if slug in _CATEGORIES:
@@ -274,11 +303,21 @@ async def model_detail(slug: str, db: DbSession, request: Request):
                      "Возможности ввода, параметры и тарификация отличаются у разных моделей."),
         }
         first, second = category_notes[slug]
+        if lang == "en":
+            first, second = {
+                "video": ("Use cases: text-to-video, image animation and video references.",
+                          "Duration, resolution and billing depend on the model and mode."),
+                "image": ("Use cases: illustrations, product images and image editing.",
+                          "Size, quality and reference support depend on the model."),
+                "text": ("Use cases: assistants, text workflows and automation.",
+                         "Inputs, parameters and billing differ across models."),
+            }[slug]
         content += (
-            '<section class="motion-category-guide"><h2>Как выбрать модель</h2>'
+            f'<section class="motion-category-guide"><h2>{t("Как выбрать модель", "How to choose a model")}</h2>'
             f"<p>{first} {second}</p>"
-            "<p>Сравните тарифы ниже и откройте страницу модели для проверки параметров и API-примеров.</p>"
-            f'<a href="{docs}#models">Справочник API ↗</a></section>'
+            f'<p>{t("Сравните тарифы и откройте модель, чтобы проверить параметры и примеры API.",
+                    "Compare prices and open a model to check its parameters and API examples.")}</p>'
+            f'<a href="{docs}#models">{t("Справочник API", "API reference")} ↗</a></section>'
         )
     if slug not in _CATEGORIES:
         from app.dashboard.playground_ui import playground_view
@@ -294,48 +333,67 @@ async def model_detail(slug: str, db: DbSession, request: Request):
             for protocol, example in doc.examples
         )
         details = "".join(f"<li>{escape(item)}</li>" for item in doc.details)
-        details_html = f"<ul>{details}</ul>" if details else (
-            '<p>Используйте параметры из проверенных примеров API.</p>'
+        details_note = '<p>Detailed limits are currently available in Russian.</p>' if lang == "en" else ""
+        details_html = details_note + f"<ul{detail_lang}>{details}</ul>" if details else (
+            f'<p>{t("Используйте параметры из проверенных примеров API.",
+                    "Use the parameters shown in the verified API examples.")}</p>'
         )
         cabinet = escape(base_url + "/cabinet?" + urlencode({"section": "playground", "model": slug}), quote=True)
         partner, session_id = await _partner_from_cookie(request, db)
         public_analytics = partner is None
         if partner is not None and session_id is not None and available():
             sandbox = (
-                '<h2>Песочница</h2><p>Настройте параметры модели, добавьте референсы и рассчитайте '
-                'стоимость запроса в рабочем пространстве API.</p>'
-                f'<a class="button primary" href="{cabinet}">Открыть песочницу →</a>'
+                f'<h2>{t("Песочница", "Playground")}</h2><p>'
+                + t("Настройте параметры модели, добавьте референсы и рассчитайте стоимость запроса "
+                    "в рабочем пространстве API.",
+                    "Set model parameters, add references and estimate the request cost in the API workspace.")
+                + '</p>'
+
+                + f'<a class="button primary" href="{cabinet}">{t("Открыть песочницу", "Open the playground")} →</a>'
             )
         elif partner is not None and session_id is not None:
             csrf = _csrf_for_session(session_id, get_settings().telegram_bot_token or "")
-            sandbox = playground_view(csrf, model=slug, embedded=True)
+            sandbox = f"<div{detail_lang}>" + playground_view(csrf, model=slug, embedded=True) + "</div>"
         else:
             sandbox = (
-                '<h2>Песочница</h2><p>Проверьте модель на собственном запросе. '
-                'Войдите в личный кабинет, чтобы рассчитать стоимость и выполнить платную генерацию.</p>'
-                f'<a class="button primary" href="{cabinet}">Войти и попробовать модель →</a>'
+                f'<h2>{t("Песочница", "Playground")}</h2><p>'
+                + t("Проверьте модель на собственном запросе. Войдите в личный кабинет, "
+                    "чтобы рассчитать стоимость и выполнить платную генерацию.",
+                    "Try your own request. Sign in to estimate the cost and run a paid generation.")
+                + '</p>'
+
+                + f'<a class="button primary" href="{cabinet}">'
+                f'{t("Войти и попробовать модель", "Sign in to try the model")} →</a>'
             )
         category = {"video": "video", "image": "image", "llm": "text"}.get(model.modality)
-        category_link = f'<a href="/models/{category}">Другие модели этой категории ↗</a>' if category else ""
+        category_link = (
+            f'<a href="/models/{category}{suffix}">'
+            f'{t("Другие модели этой категории", "More models in this category")} ↗</a>'
+        ) if category else ""
         content += (
-            '<nav class="model-section-nav" aria-label="Разделы модели">'
-            '<a href="#model-overview">Возможности</a><a href="#playground">Песочница</a>'
-            '<a href="#examples">Примеры</a><a href="#integrations">Интеграция</a>'
-            '<a href="#model-tariffs">Тарифы</a></nav>'
+            f'<nav class="model-section-nav" aria-label="{t("Разделы модели", "Model sections")}">'
+            f'<a href="#model-overview">{t("Возможности", "Capabilities")}</a>'
+            f'<a href="#playground">{t("Песочница", "Playground")}</a>'
+            f'<a href="#examples">{t("Примеры", "Examples")}</a>'
+            f'<a href="#integrations">{t("Интеграция", "Integration")}</a>'
+            f'<a href="#model-tariffs">{t("Тарифы", "Pricing")}</a></nav>'
             f'<section id="model-overview" class="model-profile"><p class="eyebrow">01 / MODEL PROFILE</p>'
-            f'<h2>О модели {escape(name)}</h2><p>{escape(description)}</p>'
+            f'<h2>{t("О модели", "About")} {escape(name)}</h2><p>{escape(description)}</p>'
             f'<p>Model ID: <code>{escape(slug)}</code></p><p>Endpoint: <code>{endpoint}</code></p>'
-            '<h3>Особенности и параметры API</h3>' + details_html + category_link + '</section>'
+            f'<h3>{t("Особенности и параметры API", "Capabilities and API parameters")}</h3>'
+            + details_html + category_link + '</section>'
             '<section id="playground" class="model-playground"><p class="eyebrow">02 / LIVE PLAYGROUND</p>'
             + sandbox + '</section>'
             '<section id="examples" class="model-profile"><p class="eyebrow">03 / API EXAMPLES</p>'
-            '<h2>Примеры запросов</h2>' + example_html + '</section>'
+            f'<h2>{t("Примеры запросов", "Request examples")}</h2>' + example_html + '</section>'
         )
-        root = docs_href("?lang=ru&integration=1")
-        content += render_model_selection([model], base_url, root, slug)
-    content += '<section id="model-tariffs" aria-label="Модели и тарифы">'
-    content += render_catalog(rows, await _catalog_fx(db, rows), directory=slug in _CATEGORIES) + "</section>"
-    response = page(f"{heading} — цены в рублях | Нейроныч", content, pricing=True,
+        root = docs_href(f"?lang={lang}&integration=1")
+        content += render_model_selection([model], base_url, root, slug, lang=lang)
+    content += f'<section id="model-tariffs" aria-label="{t("Модели и тарифы", "Models and pricing")}">'
+    content += render_catalog(rows, await _catalog_fx(db, rows), directory=slug in _CATEGORIES, lang=lang)
+    content += "</section>"
+    title = t(f"{heading} — цены в рублях | Нейроныч", f"{heading} — prices in RUB | Neironych")
+    response = page(title, content, lang, pricing=True,
                     seo_path=model_path(slug), seo_headline=heading, seo_description=description,
                     model_page=slug not in _CATEGORIES,
                     public_analytics=public_analytics,
@@ -356,12 +414,13 @@ async def robots():
 @router.get("/sitemap.xml", include_in_schema=False)
 async def sitemap(db: DbSession):
     models = {model.slug: model.modality for model, _ in await _priced_rows(db) if model.slug in MODELS}
-    paths = ["/", "/?lang=en", "/models", "/partners"]
+    paths = ["/", "/?lang=en", "/models", "/models?lang=en", "/partners"]
     # Sitemap entries must belong to the same host as the sitemap.
     if not get_settings().public_docs_url or canonical_url("/docs") == canonical_url("/") + "docs":
         paths.extend(["/docs", "/docs?lang=en"])
     paths.extend(model_path(slug) for slug, (modality, _) in _CATEGORIES.items() if modality in models.values())
     paths.extend(model_path(slug) for slug in sorted(models))
+    paths.extend(path + "?lang=en" for path in list(paths) if path.startswith("/models/"))
     return Response(sitemap_xml(paths), media_type="application/xml", headers={"Cache-Control": "no-store"})
 
 
