@@ -13,6 +13,7 @@ from app.media.router import router as media_router
 from app.payments.router import router as payments_router
 from app.providers.router import router as providers_router
 from app.reporting.growth import router as growth_router
+from app.reporting.sales import router as sales_router
 
 api_router = APIRouter()
 api_router.include_router(health_router, tags=["health"])
@@ -30,3 +31,4 @@ api_router.include_router(router_generations, tags=["Partner Dashboard"])
 api_router.include_router(router_analytics, tags=["Partner Dashboard"])
 api_router.include_router(router_invoices, tags=["Partner Dashboard"])
 api_router.include_router(growth_router)
+api_router.include_router(sales_router)

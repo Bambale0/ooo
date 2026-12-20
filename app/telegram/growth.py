@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
+from app.infrastructure.config import get_settings
 from app.reporting.growth import growth_economics, growth_funding, growth_funnel
 from app.telegram.ui import format_msk, keyboard, show
 
@@ -76,6 +77,11 @@ async def show_growth(event, db, days: int) -> None:
         f"завершения: {gaps['completed_generations_without_timestamp']}, "
         f"пополнения: {gaps['credited_invoices_without_evidence']}, возвраты: {gaps['refunds_without_evidence']}",
     ]
+    settings = get_settings()
+    sales = [("Продажи", settings.public_api_base_url.rstrip("/") + f"/cabinet/admin/sales?days={days}")]
+    if not settings.founder_sales_enabled:
+        sales = []
     await show(event, "\n".join(lines), keyboard(
-        ("7 дней", "admin_growth:7"), ("30 дней", "admin_growth:30"), back="admin_menu",
+        ("7 дней", "admin_growth:7"), ("30 дней", "admin_growth:30"),
+        *sales, back="admin_menu",
     ))

@@ -234,6 +234,8 @@ def page_html(
         '<a href="/cabinet/admin/web-referrals" class="nav-item">Веб-рефералы · админ</a>'
         if settings.admin_telegram_id and partner.telegram_id == settings.admin_telegram_id else ""
     )
+    if admin_link and settings.founder_sales_enabled:
+        admin_link += f'<a href="/cabinet/admin/sales?lang={language}" class="nav-item">Sales · admin</a>'
     notification_label = label("Уведомления") + (f" ({unread_count})" if unread_count else "")
     other_locale = "ru" if language == "en" else "en"
     other_label = "Русский" if language == "en" else "English"
