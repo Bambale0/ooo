@@ -14,6 +14,7 @@ from app.generations import models as generation_models  # noqa: F401
 from app.infrastructure.config import get_settings
 from app.infrastructure.database import Base
 from app.media import models as media_models  # noqa: F401
+from app.onboarding import models as onboarding_models  # noqa: F401
 from app.payments import models as payment_models  # noqa: F401
 from app.providers import models as provider_models  # noqa: F401
 from app.referrals import models as referral_models  # noqa: F401

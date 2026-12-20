@@ -253,7 +253,10 @@ def _milestone_projection(cohort_from, cohort_to, as_of, cursor: UUID | None, li
         query = query.where(Partner.id > str(cursor))
     if limit is not None:
         query = query.order_by(Partner.id).limit(limit + 1)
-    cohort = query.cte("growth_cohort")
+    return _project_milestones(query.cte("growth_cohort"), as_of)
+
+
+def _project_milestones(cohort, as_of):
     key_events, _, complete_results, _, valid_credits, _ = _sources(cohort, as_of)
     ranked_keys = _ranked(key_events, "growth_ranked_keys")
     ranked_success = _ranked(complete_results, "growth_ranked_results")
@@ -274,6 +277,16 @@ def _milestone_projection(cohort_from, cohort_to, as_of, cursor: UUID | None, li
         ).outerjoin(source, and_(source.c.partner_id == cohort.c.id, source.c.position == position))
     return statement.order_by(cohort.c.id)
 
+
+async def partner_growth_milestone_flags(db, partner_id: str, as_of: datetime) -> dict[str, bool]:
+    """Shared onboarding evidence scoped to one authenticated canonical account."""
+    cohort = select(Partner.id, Partner.created_at).where(
+        Partner.id == partner_id, Partner.is_admin.is_(False), Partner.status == "active",
+    ).cte("growth_cohort")
+    row = (await db.execute(_project_milestones(cohort, as_of))).mappings().one_or_none()
+    return {name: row is not None and row[name + "_id"] is not None for name in (
+        "first_api_key_created", "first_topup_credited", "first_api_success", "first_paid_api_success",
+    )}
 
 def _utc(value: datetime) -> str:
     # SQLite fixtures lose tzinfo on load; production timestamptz is aware.

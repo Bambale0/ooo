@@ -2,7 +2,7 @@ from decimal import Decimal
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import AwareDatetime, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     telegram_bot_token: str | None = None
     telegram_bot_username: str | None = None
     telegram_english_enabled: bool = False
+    onboarding_enabled: bool = False
+    onboarding_cohort_from: AwareDatetime | None = None
     yandex_client_id: str | None = None
     yandex_client_secret: SecretStr | None = None
     yandex_callback_url: str | None = None
