@@ -148,8 +148,12 @@ async def home(lang: str = Query(default="ru", pattern="^(ru|en)$")):
 
 
 @router.get("/partners", response_class=HTMLResponse, include_in_schema=False)
-async def partners():
-    return referral_marketing_page()
+async def partners(db: DbSession):
+    from app.referrals.web_switch import web_referrals_enabled
+
+    response = referral_marketing_page(web_enabled=await web_referrals_enabled(db))
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @router.get("/docs", response_class=HTMLResponse, include_in_schema=False)

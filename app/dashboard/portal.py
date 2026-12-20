@@ -303,6 +303,8 @@ async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
             rate_percent,
             referral_stats,
         )
+        from app.referrals.web_context import share_link
+        from app.referrals.web_switch import web_referrals_enabled
 
         profile = await get_or_create_profile(db, partner.id)
         stats = await referral_stats(db, partner.id)
@@ -318,6 +320,7 @@ async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
         }
         data.update({
             "code": profile.code, "link": f"{bot_url}?start=ref_{quote(profile.code, safe='')}" if bot_url else "",
+            "webLink": share_link(profile.code, enabled=await web_referrals_enabled(db)),
             "invited": stats["invited"], "earned": _money(stats["balance_rub"]),
             "topupRate": rate_percent(API_TOPUP_RATE), "developmentRate": rate_percent(DEVELOPMENT_ORDER_RATE),
             "page": page, "pageSize": _PAGE_SIZE, "total": total,
@@ -345,16 +348,22 @@ async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
             } for key in keys]
         elif section == "settings":
             from app.accounts.models import PartnerIdentity
+            from app.dashboard.github_login import available as github_available
             from app.dashboard.yandex import configuration_errors, configured
 
             linked = (await db.execute(select(PartnerIdentity.id).where(
                 PartnerIdentity.partner_id == partner.id, PartnerIdentity.provider == "yandex",
             ))).scalar_one_or_none() is not None if configured() else False
+            github_ready = github_available()
+            github_linked = github_ready and await db.scalar(select(PartnerIdentity.id).where(
+                PartnerIdentity.partner_id == partner.id, PartnerIdentity.provider == "github",
+            )) is not None
             data.update({
                 "company": partner.company_name, "project": partner.project_name,
                 "partnerId": partner.id, "telegramId": partner.telegram_id,
                 "paymentEmail": partner.payment_email or "", "yandexLinked": linked,
                 "yandexAvailable": bool(configured() and not configuration_errors()),
+                "githubAvailable": github_ready, "githubLinked": github_linked,
             })
         elif section == "credits":
             from app.payments.methods import LABELS, available_methods
@@ -490,7 +499,11 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
             .order_by(ReferralCommission.created_at.desc(), ReferralCommission.id.desc())
         )
         commissions, total = await _page_items(db, query, current_page)
-        body = referrals_view(profile.code, stats, commissions, total, current_page)
+        from app.referrals.web_switch import web_referrals_enabled
+
+        body = referrals_view(
+            profile.code, stats, commissions, total, current_page, web_enabled=await web_referrals_enabled(db),
+        )
     elif section == "overview":
         usage = await _usage(db, partner.id, 30)
         recent = (
@@ -606,7 +619,15 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
             linked = (await db.execute(select(PartnerIdentity.id).where(
                 PartnerIdentity.partner_id == partner.id, PartnerIdentity.provider == "yandex",
             ))).scalar_one_or_none() is not None
-        body = settings_view(partner, csrf, yandex_linked=linked)
+        from app.dashboard.github_login import available as github_available
+
+        github_ready = github_available()
+        github_linked = github_ready and await db.scalar(select(PartnerIdentity.id).where(
+            PartnerIdentity.partner_id == partner.id, PartnerIdentity.provider == "github",
+        )) is not None
+        body = settings_view(
+            partner, csrf, yandex_linked=linked, github_available=github_ready, github_linked=github_linked,
+        )
     return page_html(partner, section, body, csrf, notice=notice, unread_count=await unread_count(db, partner.id))
 
 

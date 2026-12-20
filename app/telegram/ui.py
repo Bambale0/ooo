@@ -7,6 +7,8 @@ from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
+from app.telegram.i18n import t
+
 logger = logging.getLogger(__name__)
 MSK = ZoneInfo("Europe/Moscow")
 
@@ -20,16 +22,16 @@ def format_msk(value: object, fmt: str = "%d.%m.%Y %H:%M") -> str:
     if not isinstance(value, datetime):
         return str(value or "—")
     aware = value.replace(tzinfo=UTC) if value.tzinfo is None else value
-    return f"{aware.astimezone(MSK).strftime(fmt)} МСК"
+    return f"{aware.astimezone(MSK).strftime(fmt)} {t('time.moscow')}"
 
 
 def transaction_label(operation_type: str) -> str:
-    return {
-        "generation_charge": "Списание",
-        "payment_credit": "Пополнение",
-        "payment_refund_adjustment": "Возврат платежа",
-        "manual_adjustment": "Корректировка баланса",
-    }.get(operation_type, "Операция")
+    return t({
+        "generation_charge": "status.20",
+        "payment_credit": "status.21",
+        "payment_refund_adjustment": "status.22",
+        "manual_adjustment": "status.23",
+    }.get(operation_type, "status.24"))
 
 
 def keyboard(*buttons: tuple[str, str], back: str | None = "main_menu") -> InlineKeyboardMarkup:
@@ -40,7 +42,7 @@ def keyboard(*buttons: tuple[str, str], back: str | None = "main_menu") -> Inlin
         else:
             builder.button(text=label, callback_data=data, style="primary")
     if back:
-        builder.button(text="← Назад", callback_data=back, style="primary")
+        builder.button(text=t('button.back'), callback_data=back, style="primary")
     return builder.adjust(1).as_markup()
 
 
@@ -48,14 +50,14 @@ def home_keyboard(*, admin: bool = False) -> InlineKeyboardMarkup:
     """Mobile-first bot actions; Studio only launches from native Telegram controls."""
     builder = InlineKeyboardBuilder()
     actions = [
-        ("Заказать разработку бота", "5372981976804366741", "dev:start"),
-        ("Баланс", "5375296873982604963", "balance"),
-        ("API-ключи", "5330115548900501467", "api_keys:0"),
-        ("История", "5431736674147114227", "history:0"),
-        ("Партнёрская программа", "5357080225463149588", "referrals"),
-        ("Документация", "5373098009640836781", "docs"),
-        ("Поддержка", "5465300082628763143", "support"),
-        ("Ещё", "5449428597922079323", "more_menu"),
+        (t('button.development'), "5372981976804366741", "dev:start"),
+        (t('button.balance'), "5375296873982604963", "balance"),
+        (t('button.keys'), "5330115548900501467", "api_keys:0"),
+        (t('button.history'), "5431736674147114227", "history:0"),
+        (t('button.referrals'), "5357080225463149588", "referrals"),
+        (t('button.docs'), "5373098009640836781", "docs"),
+        (t('button.support'), "5465300082628763143", "support"),
+        (t('button.more'), "5449428597922079323", "more_menu"),
     ]
     if admin:
         actions.append(("Администратор", "5330115548900501467", "admin_menu"))
@@ -109,27 +111,27 @@ async def show(
 
 
 STATUS = {
-    "queued": "В очереди",
-    "submitting": "Отправляется",
-    "processing": "Выполняется",
-    "completed": "Готово",
-    "failed": "Ошибка",
-    "cancelled": "Отменено",
-    "reconciliation_required": "Проверяется оператором",
-    "active": "Ожидает оплаты",
-    "creating": "Счёт создаётся",
-    "creation_unknown": "Создание счёта проверяется оператором",
-    "paid": "Оплачен",
-    "paid_waiting_credit": "Оплачен, ожидает зачисления",
-    "credited": "Зачислен",
-    "expired": "Срок истёк",
-    "refunded": "Возвращён",
-    "partially_refunded": "Частичный возврат",
-    "open": "Открыто",
-    "in_progress": "В работе",
-    "closed": "Закрыто",
+    "queued": "status.0",
+    "submitting": "status.1",
+    "processing": "status.2",
+    "completed": "status.3",
+    "failed": "status.4",
+    "cancelled": "status.5",
+    "reconciliation_required": "status.6",
+    "active": "status.7",
+    "creating": "status.8",
+    "creation_unknown": "status.9",
+    "paid": "status.10",
+    "paid_waiting_credit": "status.11",
+    "credited": "status.12",
+    "expired": "status.13",
+    "refunded": "status.14",
+    "partially_refunded": "status.15",
+    "open": "status.16",
+    "in_progress": "status.17",
+    "closed": "status.18",
 }
 
 
 def status_label(value: str) -> str:
-    return STATUS.get(value, "Проверяется")
+    return t(STATUS.get(value, "status.19"))
