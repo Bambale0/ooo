@@ -504,7 +504,7 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
     elif section == "playground":
         from app.dashboard.playground_ui import playground_view
 
-        body = playground_view(csrf, model=request.query_params.get("model", "")[:80])
+        body = playground_view(csrf, model=request.query_params.get("model", "")[:80], language=language)
     elif section == "referrals":
         from app.referrals.models import ReferralCommission
         from app.referrals.service import get_or_create_profile, referral_stats
@@ -569,7 +569,9 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
                     select(Generation).where(Generation.id == selected_id, Generation.partner_id == partner.id)
                 )
             ).scalar_one_or_none()
-        body = logs_view(generations, total, current_page, selected_status, selected_model, detail)
+        body = logs_view(
+            generations, total, current_page, selected_status, selected_model, detail, language=language,
+        )
     elif section == "integration":
         from app.api.model_integration import documented_models, model_download, render_model_selection
 

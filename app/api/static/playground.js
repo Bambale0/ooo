@@ -3,6 +3,11 @@
   'use strict';
   const root = document.getElementById('pg-app');
   if (!root) return;
+  const english = document.documentElement.lang === 'en';
+  const stateEn = new Map([
+    ['queued','Queued'],['submitting','Submitting'],['processing','Processing'],
+    ['completed','Completed'],['failed','Failed'],['cancelled','Cancelled'],['timeout','Timed out'],
+  ]);
   const el = id => document.getElementById(`pg-${id}`);
   const csrf = document.querySelector('meta[name="playground-csrf"]').content;
   const selectedModel = root.dataset.model || '';
@@ -287,10 +292,10 @@
       if (!url) return;
       const media = document.createElement(item.video ? 'video' : 'img');
       media.src = url; media.setAttribute('referrerpolicy', 'no-referrer');
-      if (item.video) { media.controls = true; media.preload = 'metadata'; } else media.alt = 'Результат генерации';
+      if (item.video) { media.controls = true; media.preload = 'metadata'; } else media.alt = english ? 'Generation result' : 'Результат генерации';
       el('preview').append(media);
       if (!url.startsWith('data:')) {
-        const link = document.createElement('a'); link.href = url; link.textContent = 'Открыть результат ↗';
+        const link = document.createElement('a'); link.href = url; link.textContent = english ? 'Open result ↗' : 'Открыть результат ↗';
         link.target = '_blank'; link.rel = 'noopener noreferrer'; link.referrerPolicy = 'no-referrer';
         el('preview').append(link);
       }
@@ -300,15 +305,22 @@
     clearTimeout(timer);
     try {
       const {data} = await api(`results/${encodeURIComponent(id)}`);
-      el('result-status').textContent = `${data.status} · ${id}` +
-        (data.charge_rub !== null ? ` · Списано ${data.charge_rub} ₽` : ' · Списание уточняется');
+      el('result-status').textContent = `${english ? stateEn.get(data.status) || data.status : data.status} · ${id}` +
+        (data.charge_rub !== null
+          ? ` · ${english ? 'Charged' : 'Списано'} ${data.charge_rub} ₽`
+          : english ? ' · Charge pending' : ' · Списание уточняется');
       el('response').textContent = json(data); preview(data.response || {});
       if (!['completed', 'failed', 'cancelled', 'timeout'].includes(data.status)) {
         timer = setTimeout(() => poll(id), 3000);
       }
     } catch (error) {
-      status(`Статус недоступен: ${error.message}. Проверим повторно.`);
-      if (![401, 403, 404].includes(error.status)) timer = setTimeout(() => poll(id), 10000);
+      const retry = ![401, 403, 404].includes(error.status);
+      if (english) {
+        el('result-status').textContent = retry ? 'Result unavailable. Retrying.' : 'Result unavailable.';
+      } else {
+        status(`Статус недоступен: ${error.message}. Проверим повторно.`);
+      }
+      if (retry) timer = setTimeout(() => poll(id), 10000);
     }
   }
   el('form').addEventListener('submit', async event => {
@@ -333,7 +345,7 @@
     sent = null; idem = crypto.randomUUID(); storage.set(operationKey, idem);
     storage.remove(resultKey); clearTimeout(timer); freeze(false); parameters(); el('quote').disabled = false;
     el('preview').replaceChildren(); el('response').textContent = '';
-    el('result-status').textContent = 'Запрос ещё не отправлен.';
+    el('result-status').textContent = english ? 'No request submitted yet.' : 'Запрос ещё не отправлен.';
     if (!selectedModel) history.replaceState(null, '', '/cabinet?section=playground');
     status('Новый запрос подготовлен. Отправка создаст отдельную платную генерацию.');
   });
@@ -353,9 +365,11 @@
       const queryId = new URLSearchParams(location.search).get('generation_id');
       const resultId = queryId && /^[0-9a-f-]{36}$/.test(queryId) ? queryId : storage.get(resultKey);
       if (resultId) { freeze(true); el('quote').disabled = true;
-        el('request').textContent = 'Исходный JSON не сохраняется в браузере. Открыт результат из истории.';
+        el('request').textContent = english ? 'Original request JSON is not stored in the browser. Result opened from history.'
+          : 'Исходный JSON не сохраняется в браузере. Открыт результат из истории.';
         el('curl').textContent = ''; await poll(resultId);
-        status('Восстановлен статус последнего запроса. Для новой генерации нажмите «Новый запрос».'); }
+        status(english ? 'Opened from request history. Select New request to start another generation.'
+          : 'Восстановлен статус последнего запроса. Для новой генерации нажмите «Новый запрос».'); }
     } catch (error) { status(`Не удалось загрузить песочницу: ${error.message}. Обновите страницу.`); }
   })();
   window.addEventListener('pagehide', () => clearTimeout(timer));

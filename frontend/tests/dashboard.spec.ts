@@ -370,3 +370,45 @@ test("English API keys preserve secure actions, one-time disclosure and errors",
   await expect(page.getByTestId("new-api-key")).toHaveCount(0);
   expect(attempts).toBe(2);
 });
+
+test("English history keeps raw status filters, exact charges and locale for result links", async ({page}) => {
+  const gen = {id:"7bbfc891-3a4f-4ef7-a6c3-51a7b0df13fc",model:"model-id",status:"completed",amount:"18.50",
+    createdAt:"2026-12-01T10:00:00Z",finalizedAt:"2026-12-01T10:01:00Z",prompt:"<script>synthetic()</script>",
+    mode:"text-to-video",resolution:"720p",duration:4};
+  await page.route("**/cabinet/workspace-data*", route => {
+    const params = new URL(route.request().url()).searchParams;
+    expect(params.get("lang")).toBe("en");
+    return route.fulfill({json:{section:"logs",docsUrl:"/docs",balanceDisplay:"420.75 ₽",
+      total:26,page:1,pageSize:25,status:"completed",model:"model-id",rows:[gen],
+      detail:params.get("generation")===gen.id?gen:null}});
+  });
+  await page.goto("/cabinet-ui/?section=logs&lang=en");
+  await expect(page.getByRole("heading",{name:"Request history"})).toBeVisible();
+  await expect(page.getByLabel("Status")).toHaveValue("completed");
+  await expect(page.getByText("18.50 ₽",{exact:true})).toBeVisible();
+  await expect(page.getByRole("link",{name:"Next"})).toHaveAttribute("href",/lang=en&page=2/);
+  await page.getByRole("link",{name:/^7bbfc891/}).click();
+  await expect(page.getByRole("link",{name:"Open result in Playground"})).toHaveAttribute(
+    "href", "/cabinet?section=playground&generation_id="+gen.id+"&lang=en",
+  );
+  await expect(page.getByText(gen.prompt,{exact:true})).toBeVisible();
+});
+
+test("English Playground history result preserves GET identity and shows neutral read error", async ({page}) => {
+  const id = "7bbfc891-3a4f-4ef7-a6c3-51a7b0df13fc";
+  await page.route("**/cabinet/workspace-data*", route => route.fulfill({json:{
+    section:"playground",docsUrl:"/docs",balanceDisplay:"420.75 ₽",scope:"synthetic",
+    csrf:"test-csrf",modelId:"",generationId:id,
+  }}));
+  await page.route("**/cabinet/playground/catalog", route => route.fulfill({json:{models:[],keys:[]}}));
+  await page.route("**/cabinet/playground/results/*", route => {
+    expect(route.request().method()).toBe("GET");
+    expect(new URL(route.request().url()).pathname).toBe("/cabinet/playground/results/"+id);
+    return route.fulfill({status:404,json:{detail:"synthetic_not_found"}});
+  });
+  await page.goto("/cabinet-ui/?section=playground&generation_id="+id+"&lang=en");
+  await expect(page.getByRole("heading",{name:"Result",exact:true})).toBeVisible();
+  await expect(page.getByText("Result unavailable.",{exact:true})).toBeVisible();
+  await expect(page.getByText("synthetic_not_found")).toHaveCount(0);
+  await expect(page.getByRole("link",{name:"Request history"})).toHaveAttribute("href","/cabinet-ui/?section=logs&lang=en");
+});
