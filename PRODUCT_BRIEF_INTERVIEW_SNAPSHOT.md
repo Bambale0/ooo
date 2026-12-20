@@ -1394,7 +1394,8 @@ Public changelog:
 - только изменения нашего API и моделей
 - provider incidents туда не попадают
 
-Отдельной public status page нет.
+Отдельная публичная status page разрешена по GROWTH-08. Независимый хост и
+публикация требуют отдельной проверки. См. [методику](docs/PUBLIC_STATUS.md).
 
 ## 42. API change notifications
 
