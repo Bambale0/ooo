@@ -11,13 +11,17 @@ class PartnerApplication(Base):
     __tablename__ = "partner_applications"
     __table_args__ = (
         CheckConstraint(
-            "(telegram_id IS NOT NULL) <> (yandex_subject IS NOT NULL)", name="application_login_identity"
+            "((telegram_id IS NOT NULL) AND yandex_subject IS NULL AND github_subject IS NULL) OR "
+            "((yandex_subject IS NOT NULL) AND telegram_id IS NULL AND github_subject IS NULL) OR "
+            "((github_subject IS NOT NULL) AND telegram_id IS NULL AND yandex_subject IS NULL)",
+            name="application_login_identity"
         ),
     )
 
     id: Mapped[str] = uuid_pk()
     telegram_id: Mapped[str | None] = mapped_column(String(64), index=True)
     yandex_subject: Mapped[str | None] = mapped_column(String(128), unique=True)
+    github_subject: Mapped[str | None] = mapped_column(String(128), unique=True)
     company_name: Mapped[str] = mapped_column(String(255), nullable=False)
     project_name: Mapped[str] = mapped_column(String(255), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending", index=True)
@@ -32,6 +36,8 @@ class PartnerApplication(Base):
             return self.telegram_id
         if self.yandex_subject is not None:
             return "yandex:" + self.yandex_subject
+        if self.github_subject is not None:
+            return "github:" + self.github_subject
         raise ValueError("application_identity_required")
 
 
@@ -99,7 +105,7 @@ class PartnerIdentity(Base):
     __table_args__ = (
         UniqueConstraint("provider", "subject", name="uq_partner_identity_subject"),
         UniqueConstraint("partner_id", "provider", name="uq_partner_identity_provider"),
-        CheckConstraint("provider = 'yandex'", name="partner_identity_provider"),
+        CheckConstraint("provider IN ('yandex', 'github')", name="partner_identity_provider"),
     )
 
     id: Mapped[str] = uuid_pk()

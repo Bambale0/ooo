@@ -826,7 +826,10 @@ def referrals_view(
     )
 
 
-def settings_view(partner: Partner, csrf: str, *, yandex_linked: bool = False) -> str:
+def settings_view(
+    partner: Partner, csrf: str, *, yandex_linked: bool = False,
+    github_available: bool = False, github_linked: bool = False,
+) -> str:
     title = _heading(
         "АККАУНТ / SETTINGS", "Настройки",
         "Данные партнёра, контактная информация и безопасность сессии.",
@@ -866,11 +869,22 @@ def settings_view(partner: Partner, csrf: str, *, yandex_linked: bool = False) -
             f'<input type="hidden" name="csrf" value="{_e(csrf)}">'
             '<button type="submit" class="button button-secondary">Подключить Яндекс ID</button></form>'
         )
+    github = ""
+    if github_linked:
+        github = '<p>GitHub подключён. Вы можете войти в этот же аккаунт.</p>'
+    elif github_available:
+        github = (
+            '<p>Чтобы подключить GitHub, заново войдите в ваш текущий аккаунт (не более 5 минут назад).</p>'
+            '<form method="post" action="/cabinet/github/start">'
+            '<input type="hidden" name="mode" value="link">'
+            f'<input type="hidden" name="csrf" value="{_e(csrf)}">'
+            '<button type="submit" class="button button-secondary">Подключить GitHub</button></form>'
+        )
     security = (
         '<section class="surface settings-card"><h2>Безопасность</h2>'
-        '<p>Вход — через подтверждённый Яндекс ID или Telegram-аккаунт. '
+        '<p>Вход — через один из подтверждённых способов. '
         'Сеанс хранится на сервере и может быть закрыт в любой момент.</p>'
-        f'{yandex}'
+        f'{yandex}{github}'
         '<form method="post" action="/cabinet/logout">'
         f'<input type="hidden" name="csrf" value="{_e(csrf)}">'
         '<button type="submit" class="button button-secondary">Выйти из аккаунта</button></form></section>'

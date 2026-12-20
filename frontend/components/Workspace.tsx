@@ -26,7 +26,7 @@ type Invoice = { id: string; createdAt: string; method: string; amount: string; 
   status: string; url: string | null; canCancel: boolean };
 type KeysData = Shared & MutationData & { section: "keys"; keys: AccountKey[] };
 type SettingsData = Shared & MutationData & { section: "settings"; company: string; project: string;
-  partnerId: string; telegramId: string | null; paymentEmail: string; yandexLinked: boolean; yandexAvailable: boolean };
+  partnerId: string; telegramId: string | null; paymentEmail: string; yandexLinked: boolean; yandexAvailable: boolean; githubAvailable?: boolean; githubLinked?: boolean };
 type CreditsData = Shared & MutationData & { section: "credits"; creditLimit: string; availableBalance: string;
   paymentEmail: string; methods: {id: string; label: string}[]; defaultMethod: string;
   idempotencyKey: string; rows: Invoice[] };
@@ -247,6 +247,8 @@ function SettingsView({data}:{data:SettingsData}) {
     <Panel title="Безопасность" subtitle="Сеанс хранится на сервере и может быть закрыт в любой момент.">
       <div className="space-y-4">{data.yandexLinked?<p className="text-sm text-acid">Яндекс ID подключён.</p>:data.yandexAvailable?<><p className="text-sm text-cult-muted">Перед подключением Яндекс ID войдите заново через Telegram (не более 5 минут назад).</p>
         <form method="post" action="/cabinet/yandex/start"><input type="hidden" name="csrf" value={data.csrf}/><input type="hidden" name="mode" value="link"/><button className={button}>Подключить Яндекс ID</button></form></>:null}
+        {data.githubLinked?<p className="text-sm text-acid">GitHub подключён.</p>:data.githubAvailable?<><p className="text-sm text-cult-muted">Перед подключением GitHub заново войдите в этот аккаунт (не более 5 минут назад).</p>
+        <form method="post" action="/cabinet/github/start"><input type="hidden" name="csrf" value={data.csrf}/><input type="hidden" name="mode" value="link"/><button className={button}>Подключить GitHub</button></form></>:null}
         <form method="post" action="/cabinet/logout"><input type="hidden" name="csrf" value={data.csrf}/><button className={button}>Выйти из аккаунта</button></form></div>
     </Panel>
   </div>;
