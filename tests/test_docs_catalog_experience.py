@@ -187,3 +187,71 @@ async def test_happywan_html_uses_public_price_fx_without_repricing_other_models
     assert fixed_price_page.status_code == 200
     assert "10.27 ₽" in fixed_price_page.text
     assert calls == 5
+
+
+async def test_public_catalog_english_empty_state_and_canonical(client):
+    response = await client.get("/prices?lang=en")
+    assert response.status_code == 200
+    assert '<html lang="en">' in response.text
+    assert "Ordering is not open yet" in response.text
+    assert 'href="/models?lang=en"' in response.text
+    assert re.search(r'<link rel="canonical" href="[^"]+/models\?lang=en">', response.text)
+    assert 'hreflang="ru"' in response.text
+    assert 'href="/docs?lang=en"' in response.text
+
+
+async def test_public_catalog_english_keeps_price_and_contract_from_same_rows(client, db_session):
+    model = Model(slug="gpt-6-astra", name="Example <model>", modality="llm", status="production")
+    db_session.add(model)
+    await db_session.flush()
+    db_session.add(PartnerPrice(
+        model_id=model.id, mode="default", resolution="default",
+        price_rub=Decimal("9.55"), billing_unit="million_tokens",
+        provider_cost_usdt=Decimal("999.99"),
+    ))
+    await db_session.flush()
+    ru = (await client.get("/models")).text
+    en = (await client.get("/models?lang=en")).text
+    assert "Models and pricing" in en
+    assert "Sort by" in en
+    assert "No matches" in en
+    assert "per 1 million tokens" in en
+    assert "Example &lt;model&gt;" in en
+    assert 'href="/guide?lang=en#text"' in en
+    assert 'href="/docs?lang=en&amp;model=gpt-6-astra#integrations"' in en
+    assert 'href="/models/gpt-6-astra?lang=en"' in en
+    for invariant in ('data-price="9.55"', "/v1/responses", "gpt-6-astra", "9.55 ₽"):
+        assert invariant in en and invariant in ru
+    assert "999.99" not in en
+    assert "за 1 млн токенов" not in en
+
+
+async def test_public_model_pages_keep_language_and_exact_tariff(client, db_session):
+    model = Model(slug="gpt-6-astra", name="Example Astra", modality="llm", status="production")
+    db_session.add(model)
+    await db_session.flush()
+    db_session.add(PartnerPrice(
+        model_id=model.id, mode="default", resolution="default",
+        price_rub=Decimal("9.55"), billing_unit="million_tokens",
+        provider_cost_usdt=Decimal("999.99"),
+    ))
+    await db_session.flush()
+    category = await client.get("/models/text?lang=en")
+    assert category.status_code == 200
+    assert "Language models and LLMs" in category.text
+    assert 'href="/models/gpt-6-astra?lang=en"' in category.text
+    detail = await client.get("/models/gpt-6-astra?lang=en")
+    assert detail.status_code == 200
+    assert '<html lang="en">' in detail.text
+    assert "Sign in to try the model" in detail.text
+    assert "Request examples" in detail.text and "POST /v1/responses" in detail.text
+    assert "9.55 ₽" in detail.text and "999.99" not in detail.text
+    assert 'href="/models?lang=en"' in detail.text
+    assert 'href="/models/text?lang=en"' in detail.text
+    assert 'href="/models/gpt-6-astra?lang=ru" lang="ru"' in detail.text
+    assert '/models/gpt-6-astra?lang=en">' in detail.text
+    assert 'hreflang="ru"' in detail.text
+    assert "private, no-store" in detail.headers["Cache-Control"]
+    assert detail.headers["Vary"] == "Cookie"
+    assert (await client.get("/models/unavailable?lang=en")).status_code == 404
+    assert '<html lang="ru">' in (await client.get("/models/gpt-6-astra")).text

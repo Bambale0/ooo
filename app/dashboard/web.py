@@ -126,7 +126,7 @@ def _safe(value: object) -> str:
 
 
 def _document(
-    title: str, body: str, *, login: bool = False, csrf: str = "", telegram_studio: bool = False,
+    title: str, body: str, *, login: bool = False, csrf: str = "", telegram_studio: bool = False, language: str = "ru",
 ) -> HTMLResponse:
     extra = (
         f'<script src="/ui/cabinet.js?v={4 if telegram_studio else 2}" defer></script>'
@@ -135,31 +135,40 @@ def _document(
         if login
         else ""
     )
+    english = language == "en"
+    root_lang = "en" if english else "ru"
+    nav = (
+        '<nav aria-label="Main navigation"><a href="/?lang=en">Home</a><a href="/prices?lang=en">Pricing</a>'
+        f'<a href="{_safe(docs_href("?lang=en"))}">Docs</a>'
+        '<a aria-current="page" href="/cabinet?lang=en">Dashboard</a></nav>'
+        if english else '<nav aria-label="Основная навигация">'
+        '<a href="/">Главная</a><a href="/prices">Тарифы</a>'
+        f'<a href="{_safe(docs_href())}">Документация</a>'
+        '<a aria-current="page" href="/cabinet">Личный кабинет</a></nav>'
+    )
+    skip = "Skip to content" if english else "К содержимому"
+    footer = "Partner dashboard" if english else "Партнёрский кабинет"
     html = (
-        '<!doctype html><html lang="ru"><head><meta charset="utf-8">'
+        f'<!doctype html><html lang="{root_lang}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         '<meta name="color-scheme" content="dark">'
         f'<title>{_safe(title)} — Нейроныч</title>'
         '<link rel="icon" href="/ui/logo-mark.svg" type="image/svg+xml">'
         '<link rel="stylesheet" href="/ui/cabinet.css?v=4">'
         '<link rel="stylesheet" href="/ui/cult.css?v=1">'
-        f'{extra}</head><body class="cult-auth"><a class="skip" href="#main">К содержимому</a>'
+        f'{extra}</head><body class="cult-auth"><a class="skip" href="#main">{skip}</a>'
         '<header class="topbar"><a class="brand" href="/">'
         '<img src="/ui/logo-mark.svg" alt="" width="36" height="36"> Нейроныч'
         '<span>API PLATFORM</span></a>'
-        '<nav aria-label="Основная навигация">'
-        '<a href="/">Главная</a><a href="/prices">Тарифы</a>'
-        f'<a href="{_safe(docs_href())}">Документация</a>'
-        '<a aria-current="page" href="/cabinet">Личный кабинет</a></nav></header>'
-        f'<main id="main" class="workspace">{body}</main>'
-        '<footer class="footer">Нейроныч · Партнёрский кабинет</footer></body></html>'
+        f'{nav}<main id="main" class="workspace">{body}</main>'
+        f'<footer class="footer">Нейроныч · {footer}</footer></body></html>'
     )
     # Native same-origin POST forms need a non-null Origin in real browsers.
     # same-origin still suppresses the referrer on every external navigation.
     return HTMLResponse(html, headers={**_HEADERS, "Referrer-Policy": "same-origin"})
 
 
-def _login_page(csrf: str, *, model: str = "", telegram_studio: bool = False) -> HTMLResponse:
+def _login_page(csrf: str, *, model: str = "", telegram_studio: bool = False, language: str = "ru") -> HTMLResponse:
     from app.dashboard.github_login import available as github_available
     from app.dashboard.yandex import configuration_errors, configured
 
@@ -167,6 +176,13 @@ def _login_page(csrf: str, *, model: str = "", telegram_studio: bool = False) ->
     telegram_ready = bool(re.fullmatch(r"[A-Za-z0-9_]{5,32}", bot))
     yandex_ready = not telegram_studio and configured() and not configuration_errors()
     github_ready = not telegram_studio and github_available()
+    if language == "en" and not telegram_studio:
+        from app.dashboard.account_locale import english_login
+
+        return _document(
+            "Sign in", english_login(csrf, model, bot if telegram_ready else "", yandex_ready, github_ready),
+            login=True, csrf=csrf, language="en",
+        )
     if not telegram_ready and not yandex_ready and not github_ready:
         body = (
             '<section class="login-card"><p class="eyebrow">Личный кабинет</p>'
@@ -212,6 +228,8 @@ def _login_page(csrf: str, *, model: str = "", telegram_studio: bool = False) ->
             f'<input type="hidden" name="model" value="{escape(model, quote=True)}">'
             '<button type="submit" class="outline">Продолжить с GitHub</button></form>'
         )
+    if not telegram_studio:
+        body += '<a href="/cabinet?lang=en" lang="en">English</a>'
     body += '</section>'
     return _document("Вход", body, login=True, csrf=csrf, telegram_studio=telegram_studio)
 
@@ -259,7 +277,15 @@ async def cabinet(request: Request, db: DbSession) -> HTMLResponse:
         model = (
             request.query_params.get("model", "")[:80] if request.query_params.get("section") == "playground" else ""
         )
-        response = _login_page(csrf, model=model)
+        from app.dashboard.account_locale import COOKIE as locale_cookie
+        from app.dashboard.account_locale import account_locale
+
+        language = account_locale(request)
+        response = _login_page(csrf, model=model, language=language)
+        if request.query_params.get("lang") in {"en", "ru"}:
+            response.set_cookie(
+                locale_cookie, language, max_age=31536000, secure=True, httponly=True, samesite="lax", path="/",
+            )
         response.set_cookie(
             _LOGIN_COOKIE, csrf, max_age=_AUTH_TTL, secure=True, httponly=True, samesite="strict", path="/"
         )

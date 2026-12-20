@@ -29,6 +29,7 @@ class GitHubBrowserContractTests(unittest.IsolatedAsyncioTestCase):
         )
         self.state = {}
         self.logins = []
+        self.login_languages = []
 
         async def save(state, browser, flow):
             self.state[state, browser] = flow
@@ -41,8 +42,9 @@ class GitHubBrowserContractTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(verifier), 43)
             return "713"
 
-        async def login(db, subject, *, model):
+        async def login(db, subject, *, model, language):
             self.logins.append(subject)
+            self.login_languages.append(language)
             return PlainTextResponse("verified")
 
         context = patch.multiple(
@@ -99,6 +101,7 @@ class GitHubBrowserContractTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(replay.status_code, 403)
         self.assertEqual(self.logins, ["713"])
+        self.assertEqual(self.login_languages, ["ru"])
 
     async def test_denial_consumes_state_without_logging_in(self):
         start = await self.start()

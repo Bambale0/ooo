@@ -98,6 +98,8 @@ async def test_public_docs_are_self_contained_without_private_surface(client, la
     # The pricing link deliberately targets the configured API host: the docs
     # host must not proxy pricing or other account/internal endpoints.
     pricing_url = get_settings().public_api_base_url.rstrip("/") + "/price"
+    if lang == "en":
+        pricing_url += "?lang=en"
     assert all(
         not link.startswith("http") or link in {pricing_url, telegram_bot_url()} for link in parsed.links
     )

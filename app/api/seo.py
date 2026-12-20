@@ -20,7 +20,9 @@ def model_path(slug: str) -> str:
 
 
 def seo_head(title: str, description: str, path: str, lang: str) -> str:
-    url = canonical_url(path + ("?lang=en" if lang == "en" and path in {"/", "/docs"} else ""))
+    localized = path in {"/", "/docs", "/models"} or path.startswith("/models/")
+    suffix = "?lang=en" if lang == "en" and localized else ""
+    url = canonical_url(path + suffix)
     image = canonical_url("/ui/neuronych.webp")
     esc = lambda value: escape(value, quote=True)  # noqa: E731
     tags = [f'<link rel="canonical" href="{esc(url)}">', '<meta name="robots" content="index,follow">']
@@ -41,7 +43,7 @@ def seo_head(title: str, description: str, path: str, lang: str) -> str:
         "twitter:image": image,
     }.items():
         tags.append(f'<meta name="{key}" content="{esc(value)}">')
-    if path in {"/", "/docs"}:
+    if localized:
         for locale, suffix in [("ru", ""), ("en", "?lang=en"), ("x-default", "")]:
             tags.append(f'<link rel="alternate" hreflang="{locale}" href="{esc(canonical_url(path + suffix))}">')
     website = {"@type": "WebSite", "@id": canonical_url("/#website"), "url": canonical_url("/"), "name": "Нейроныч API"}
@@ -67,8 +69,8 @@ def seo_head(title: str, description: str, path: str, lang: str) -> str:
                 {"@type": "ListItem", "position": i, "name": name, "item": item}
                 for i, (name, item) in enumerate(
                     [
-                        ("Нейроныч API", canonical_url("/")),
-                        ("Модели", canonical_url("/models")),
+                        ("Neironych API" if lang == "en" else "Нейроныч API", canonical_url("/" + suffix)),
+                        ("Models" if lang == "en" else "Модели", canonical_url("/models" + suffix)),
                         (title.split(" | ")[0], url),
                     ],
                     1,
