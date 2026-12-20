@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 
 const id = "gpt-image-2.5-sunburst";
 const instruction = "# Интеграция " + id + "\nPOST /v1/images/generations\n" + "A".repeat(220);
@@ -59,6 +60,40 @@ test("directory search and session expiry", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Войти", exact: true })).toBeVisible();
 });
 
+
+test("integration opens agent setup and downloads the selected model without a key", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const html = `<section class="agent-guides"><h2>Подключить AI-агента</h2>
+    <div class="agent-model-selectors"><label>Модель Claude<select data-agent-model="messages">
+      <option value="claude-sonnet-5-5">Sonnet</option><option value="claude-opus-5-5">Opus</option>
+    </select></label></div><div class="agent-grid"><details class="agent-card" id="agent-claude-code">
+    <summary><strong>Claude Code</strong><span>Windows · macOS · Linux</span></summary>
+    <div class="agent-card-body"><div class="agent-copy"><div class="agent-copy-head">
+      <button data-copy-target="agent-copy-1">Копировать</button>
+      <button data-agent-download-target="agent-copy-1" data-agent-filename="neuronych-claude.cmd"
+        data-agent-download-prefix="@echo off&#10;# POWERSHELL-SOURCE&#10;">Скачать</button>
+      </div><pre><code id="agent-copy-1" data-agent-protocol="messages" data-agent-template="claude --model __MODEL__">claude --model claude-sonnet-5-5</code></pre>
+    </div></div></details></div></section>`;
+  await page.route("**/cabinet/integration-data*", route => route.fulfill({
+    json: { ...data, model: null, agentGuidesHtml: html },
+  }));
+  await page.goto("/cabinet-ui/");
+  await expect(page.getByRole("button", { name: "AI-агенты" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByText("Claude Code", { exact: true }).click();
+  await page.getByLabel("Модель Claude").selectOption("claude-opus-5-5");
+  await page.getByRole("button", { name: "Копировать", exact: true }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("claude --model claude-opus-5-5");
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Скачать", exact: true }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("neuronych-claude.cmd");
+  expect(await readFile(await download.path(), "utf8")).toBe("@echo off\r\n# POWERSHELL-SOURCE\r\nclaude --model claude-opus-5-5\r\n");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByRole("button", { name: "API моделей" }).click();
+  await expect(page.getByRole("searchbox")).toBeVisible();
+  await expect(page.getByRole("link", { name: new RegExp(model.name) })).toBeVisible();
+});
 
 test("workspace views share the React navigation and use real data contracts at notebook widths", async ({ page }) => {
   const request = { id: "request-123456", model: "test-model", status: "completed", amount: "18.50", createdAt: new Date().toISOString() };

@@ -298,7 +298,9 @@ async def cabinet(request: Request, db: DbSession) -> HTMLResponse:
 @router.get("/cabinet/integration-data", include_in_schema=False)
 async def integration_data(request: Request, db: DbSession) -> JSONResponse:
     """Read-only projection of the existing session-scoped integration catalogue."""
+    from app.api.agent_guides import render_agent_guides
     from app.api.model_integration import agent_instructions, documented_models, model_document
+    from app.dashboard.account_locale import account_locale
 
     headers = {**_HEADERS, "Vary": "Cookie"}
     partner, session_id = await _partner_from_cookie(request, db)
@@ -328,6 +330,8 @@ async def integration_data(request: Request, db: DbSession) -> JSONResponse:
         "unreadCount": await unread_count(db, partner.id), "canManageBroadcasts": operator(partner),
         "models": [{"id": row.slug, "name": row.name, "category": row.modality} for row in rows],
         "model": model,
+        "agentGuidesHtml": render_agent_guides(base_url, account_locale(request), [row.slug for row in rows],
+                                               in_cabinet=True) if selected is None else None,
     }, headers=headers)
 
 

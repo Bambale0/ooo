@@ -595,6 +595,31 @@ async def test_react_integration_data_uses_session_and_contracts(portal_browser,
     assert "no-store" in missing.headers["cache-control"]
 
 
+async def test_react_integration_directory_has_agent_installer(portal_browser, db_session, portal_accounts):
+    own, _, _, _, raw_secret = portal_accounts
+    for slug, status in (("claude-opus-5-5", "production"), ("claude-sonnet-5-5", "draft")):
+        row = await db_session.scalar(select(Model).where(Model.slug == slug))
+        if row is None:
+            db_session.add(Model(slug=slug, name=slug, modality="chat", status=status))
+        else:
+            row.status = status
+    await db_session.commit()
+    await _authenticate(portal_browser, own)
+    response = await portal_browser.get("/cabinet/integration-data", params={"lang": "ru"})
+    assert response.status_code == 200
+    html = response.json()["agentGuidesHtml"]
+    assert 'id="agent-claude-code"' in html
+    assert 'data-agent-filename="neuronych-claude.cmd"' in html
+    assert 'data-agent-download-prefix=' in html
+    assert "/cabinet?section=keys" in html
+    assert '<option value="claude-opus-5-5">' in html
+    assert '<option value="claude-sonnet-5-5">' not in html
+    assert raw_secret not in response.text
+    assert "no-store" in response.headers["cache-control"]
+    english = await portal_browser.get("/cabinet/integration-data", params={"lang": "en"})
+    assert "Connect an AI agent" in english.json()["agentGuidesHtml"]
+
+
 async def test_packaged_react_shell_preserves_auth_and_classic_fallback(
     portal_browser, portal_accounts, monkeypatch, tmp_path,
 ):
