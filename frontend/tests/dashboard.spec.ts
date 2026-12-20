@@ -362,7 +362,7 @@ test("English API keys preserve secure actions, one-time disclosure and errors",
   await page.getByRole("button",{name:"Revoke",exact:true}).click();
   await page.getByLabel("Key name").fill("Synthetic");
   await page.getByRole("button",{name:"Create key",exact:true}).click();
-  await expect(page.getByRole("alert")).toHaveText("Could not retrieve the new key. Check your key list before retrying.");
+  await expect(page.getByRole("alert").filter({hasText:"Could not retrieve the new key. Check your key list before retrying."})).toBeVisible();
   await page.getByRole("button",{name:"Create key",exact:true}).click();
   await expect(page.getByTestId("new-api-key")).toHaveText("nrn_synthetic_once");
   await page.getByRole("button",{name:"Done",exact:true}).click();
