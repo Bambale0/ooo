@@ -296,6 +296,7 @@ async def _accrue_completed_order_commission(
             f"Партнёрское начисление: {commission.amount_rub:.2f} ₽ "
             "(20% от полностью оплаченного заказа на разработку).",
             f"referral-commission:{commission.event_key}",
+            translation=("notice.referral_development", commission.amount_rub),
         )
 
 

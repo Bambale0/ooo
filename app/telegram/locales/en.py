@@ -474,4 +474,12 @@ STRINGS = {'account.deleted': 'Your account was deleted. Access and API keys are
  'error.payment_not_found': 'Invoice unavailable. Open My invoices to see your current invoices.',
  'error.support_message_required': 'Enter a message or attach a file.',
  'error.ticket_not_found': 'Ticket unavailable. Open Support to see your current tickets.',
+    "notice.application_approved": 'Your application was approved. Open your cabinet: /start',
+    "notice.application_rejected": 'Your application was declined. Reason: {}',
+    "notice.ticket_closed": 'Ticket {} was closed. To ask another question, open Support.',
+    "notice.support_message": 'New message in ticket {}. Open Support.\n{}',
+    "notice.payment_credited": 'Added {:.2f} ₽ to your balance. Payment {}.',
+    "notice.referral_credit": 'Referral reward: {:.2f} ₽ (7% of the referred user’s top-up).',
+    "notice.referral_reversal": 'Referral adjustment: {:.2f} ₽ following a refunded top-up.',
+    "notice.referral_development": 'Referral reward: {:.2f} ₽ (20% of the fully paid development order).',
 }

@@ -660,6 +660,7 @@ async def credit_paid_invoice(db: AsyncSession, *, payment_id: str) -> PaymentIn
                 referrer.telegram_id,
                 f"Партнёрское начисление: {commission.amount_rub:.2f} ₽ (7% от пополнения приглашённого пользователя).",
                 f"referral-commission:{commission.event_key}",
+                translation=("notice.referral_credit", commission.amount_rub),
             )
 
     await notify(
@@ -667,6 +668,7 @@ async def credit_paid_invoice(db: AsyncSession, *, payment_id: str) -> PaymentIn
         partner.telegram_id,
         f"На баланс зачислено {payment.requested_rub:.2f} ₽. Платёж {payment.id}.",
         f"payment-credited:{payment.id}",
+        translation=("notice.payment_credited", payment.requested_rub, payment.id,),
     )
     await notify(
         db,
@@ -774,6 +776,7 @@ async def record_confirmed_refund(
                 f"Партнёрская корректировка: {reversal.amount_rub:.2f} ₽ из-за возврата "
                 "пополнения приглашённого пользователя.",
                 f"referral-commission:{reversal.event_key}",
+                translation=("notice.referral_reversal", reversal.amount_rub),
             )
     await db.flush()
     await db.refresh(refund)

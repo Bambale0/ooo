@@ -144,6 +144,8 @@ class CabinetSessionMiddleware(BaseMiddleware):
             try:
                 dialog = await lock_dialog(db, str(event.from_user.id))
                 dialog_state = dialog.state
+                if get_settings().telegram_english_enabled and event.from_user.language_code:
+                    dialog.telegram_locale = current_locale()
                 if isinstance(event, Message):
                     raw_text = event.text or ""
                     input_details = {

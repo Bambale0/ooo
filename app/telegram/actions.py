@@ -156,11 +156,13 @@ async def confirm_action(event, db, telegram_id: str, action_id: str) -> None:
             approved.telegram_id,
             "Заявка одобрена. Откройте кабинет: /start",
             f"application-approved:{payload['application_id']}",
+            translation=("notice.application_approved",),
         )
     elif kind == "admin_reject":
         app = await reject_application(payload["application_id"], RejectApplicationCreate(reason=payload["reason"]), db)
         await notify(
-            db, app.telegram_id, f"Заявка отклонена. Причина: {payload['reason']}", f"application-rejected:{app.id}"
+            db, app.telegram_id, f"Заявка отклонена. Причина: {payload['reason']}", f"application-rejected:{app.id}",
+            translation=("notice.application_rejected", payload['reason'],),
         )
     elif kind == "admin_credit":
         await credit_paid_invoice(db, payment_id=payload["payment_id"])
@@ -219,6 +221,7 @@ async def confirm_action(event, db, telegram_id: str, action_id: str) -> None:
             owner.telegram_id,
             f"Обращение {ticket.id} закрыто. Новый вопрос можно отправить через раздел «Поддержка».",
             f"ticket-closed:{ticket.id}",
+            translation=("notice.ticket_closed", ticket.id,),
         )
     else:
         raise HTTPException(422, "unknown_action")
