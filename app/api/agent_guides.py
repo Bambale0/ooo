@@ -9,6 +9,19 @@ from html import escape
 from app.api.agent_setup import claude_desktop_profile, claude_unix_setup, claude_windows_setup
 from app.contracts.registry import MODELS, TEXT_PROTOCOLS
 
+WINDOWS_CMD_HEADER = (
+    "@echo off\r\n"
+    "setlocal DisableDelayedExpansion\r\n"
+    "set \"_NEURONYCH_SETUP_FILE=%~f0\"\r\n"
+    "powershell.exe -NoProfile -Command \"$raw=Get-Content -Raw -LiteralPath $env:_NEURONYCH_SETUP_FILE; "
+    "$body=($raw -split '(?m)^# POWERSHELL-SOURCE\\r?$',2)[1]; "
+    "& ([scriptblock]::Create($body))\"\r\n"
+    "if errorlevel 1 pause\r\n"
+    "exit /b\r\n"
+    "# POWERSHELL-SOURCE\r\n"
+)
+
+
 AGENT_SOURCES = {
     "claude-code": "https://code.claude.com/docs/en/llm-gateway",
     "codex": "https://developers.openai.com/codex/config-reference",
@@ -43,7 +56,7 @@ def available_agent_models(slugs, protocol):
     )
 
 
-def render_agent_guides(base_url, lang, public_slugs):
+def render_agent_guides(base_url, lang, public_slugs, *, in_cabinet=False):
     def t(ru, en):
         return ru if lang == "ru" else en
 
@@ -65,9 +78,13 @@ def render_agent_guides(base_url, lang, public_slugs):
                 f' data-agent-protocol="{escape(protocol)}" data-agent-template="{escape(template, quote=True)}"'
             )
             template = template.replace("__MODEL__", by_protocol[protocol][0])
+        prefix = (
+            f' data-agent-download-prefix="{escape(WINDOWS_CMD_HEADER, quote=True)}"'
+            if filename and filename.endswith(".cmd") else ""
+        )
         download = (
             f' <button class="copy-button" type="button" data-agent-download-target="{identifier}" '
-            f'data-agent-filename="{escape(filename, quote=True)}">{t("Скачать", "Download")}</button>'
+            f'data-agent-filename="{escape(filename, quote=True)}"{prefix}>{t("Скачать", "Download")}</button>'
             if filename else ""
         )
         return (
@@ -422,6 +439,9 @@ def render_agent_guides(base_url, lang, public_slugs):
         if values:
             options = "".join(f'<option value="{escape(slug)}">{escape(slug)}</option>' for slug in values)
             selectors += (f'<label>{labels[protocol]}<select data-agent-model="{protocol}">{options}</select></label>')
+    key_url = base_url.rstrip("/") + "/cabinet"
+    if in_cabinet:
+        key_url += "?section=keys" + ("&lang=en" if lang == "en" else "")
     return (
         '<section class="agent-guides" aria-labelledby="agents"><h2 id="agents">'
         + t("Подключить AI-агента", "Connect an AI agent") + "</h2>"
@@ -429,8 +449,9 @@ def render_agent_guides(base_url, lang, public_slugs):
             "3. Скопируйте команду для своей ОС или поля настройки. Ключ вводите только в своём приложении.",
             "1. Create an API key in your account and add funds. 2. Choose a model and app. "
             "3. Copy the command for your OS or setup fields. Enter the key only in your own application.")
-        + f'<p><a class="button" href="{escape(base_url.rstrip("/") + "/cabinet", quote=True)}">'
-        + t("Открыть кабинет и создать ключ", "Open account and create a key") + "</a></p>"
+        + f'<p><a class="button" href="{escape(key_url, quote=True)}">'
+        + (t("Создать API-ключ", "Create API key") if in_cabinet
+           else t("Открыть кабинет и создать ключ", "Open account and create a key")) + "</a></p>"
         + p("Маршрут /agents/v1 предназначен для клиентов без Idempotency-Key. Каждый новый запрос без "
             "этого заголовка — отдельная платная операция; не повторяйте запрос с неизвестным результатом. "
             "Функции конкретного клиента зависят от модели и версии, полный сквозной тест не заявляется.",
