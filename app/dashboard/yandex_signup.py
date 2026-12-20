@@ -138,6 +138,8 @@ async def register(
 ):
     from app.dashboard.web import _store_session
     from app.dashboard.yandex import _failure, configuration_errors, configured, session_response
+    from app.acquisition.context import COOKIE as ACQUISITION_COOKIE
+    from app.acquisition.context import load_context
     from app.referrals.service import claim_web_attribution
     from app.referrals.web_context import COOKIE as REFERRAL_COOKIE
     from app.referrals.web_context import saved_referral_code
@@ -205,8 +207,11 @@ async def register(
                         document_version=data["legal_version"],
                     ))
             try:
+                attribution = await load_context(request.cookies.get(ACQUISITION_COOKIE, ""))
                 async with db.begin_nested():
-                    partner = await auto_activate_application(application.id, db)
+                    partner = await auto_activate_application(
+                        application.id, db, **({"acquisition": attribution} if attribution else {}),
+                    )
                     if referral_activation:
                         await claim_web_attribution(db, partner, code=await saved_referral_code(request))
                     await db.flush()
