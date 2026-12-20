@@ -504,7 +504,7 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
     elif section == "playground":
         from app.dashboard.playground_ui import playground_view
 
-        body = playground_view(csrf, model=request.query_params.get("model", "")[:80])
+        body = playground_view(csrf, model=request.query_params.get("model", "")[:80], language=language)
     elif section == "referrals":
         from app.referrals.models import ReferralCommission
         from app.referrals.service import get_or_create_profile, referral_stats
@@ -542,11 +542,11 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
                 .order_by(ApiKey.created_at.desc()).limit(5)
             )
         ).scalars().all()
-        body = overview_view(partner, usage, recent, active_keys, recent_keys)
+        body = overview_view(partner, usage, recent, active_keys, recent_keys, language=language)
         body += await render_dashboard_popup(db, partner.id, csrf)
     elif section == "activity":
         usage = await _usage(db, partner.id, period)
-        body = activity_view(usage)
+        body = activity_view(usage, language=language)
     elif section == "logs":
         query = (
             select(Generation).where(Generation.partner_id == partner.id)
@@ -569,7 +569,9 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
                     select(Generation).where(Generation.id == selected_id, Generation.partner_id == partner.id)
                 )
             ).scalar_one_or_none()
-        body = logs_view(generations, total, current_page, selected_status, selected_model, detail)
+        body = logs_view(
+            generations, total, current_page, selected_status, selected_model, detail, language=language,
+        )
     elif section == "integration":
         from app.api.model_integration import documented_models, model_download, render_model_selection
 
@@ -601,7 +603,7 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
                 .order_by(ApiKey.created_at.desc()).limit(200)
             )
         ).scalars().all()
-        body = keys_view(keys, csrf)
+        body = keys_view(keys, csrf, language=language)
     elif section == "credits":
         latest = (
             await db.execute(
@@ -669,6 +671,7 @@ async def portal_action(
     payment_method: str = Form(""),
     payment_id: str = Form(""),
 ) -> Response:
+    from app.dashboard.account_locale import account_locale
     from app.dashboard.portal_ui import secret_page
     from app.dashboard.web import _HEADERS
 
@@ -685,7 +688,7 @@ async def portal_action(
         result = await create_new_api_key(payload, db, partner)
         if request.headers.get("accept") == "application/json":
             return JSONResponse({"apiKey": result.api_key}, headers={**_HEADERS, "Vary": "Cookie, Accept"})
-        return secret_page(partner, csrf, result.api_key)
+        return secret_page(partner, csrf, result.api_key, language=account_locale(request))
     if action == "revoke_key":
         from app.dashboard.router import deactivate_api_key
 

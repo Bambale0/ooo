@@ -1,6 +1,7 @@
 "use strict";
 // Progressive enhancement only. Payments/keys always submit to authenticated BFF.
 (() => {
+  const english = document.documentElement.lang === "en";
   const popup = document.querySelector("[data-dashboard-broadcast]");
   if (popup instanceof HTMLDialogElement) {
     popup.addEventListener("cancel", (event) => {
@@ -40,7 +41,7 @@
       const button = form.querySelector("button[type=submit]");
       if (button) {
         button.disabled = true;
-        button.textContent = "Обрабатывается…";
+        button.textContent = english ? "Processing…" : "Обрабатывается…";
       }
     });
   });
@@ -50,9 +51,9 @@
       if (!text) return;
       try {
         await navigator.clipboard.writeText(text);
-        button.textContent = "Скопировано ✓";
+        button.textContent = english ? "Copied ✓" : "Скопировано ✓";
       } catch (_) {
-        button.textContent = "Выделите и скопируйте вручную";
+        button.textContent = english ? "Select and copy manually" : "Выделите и скопируйте вручную";
       }
     });
   });

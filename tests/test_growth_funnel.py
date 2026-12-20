@@ -594,3 +594,69 @@ async def test_growth_economics_reconciles_usage_and_historical_fx(client, db_se
     params["partner_id"] = str(uuid4())
     empty = (await client.get(url, params=params, headers=admin_headers)).json()
     assert empty["settled"] == 0 and empty["margin_percent"] is None
+
+
+async def test_sales_cohort_retention_and_quality(client, db_session, admin_headers, monkeypatch):
+    from app.infrastructure.config import get_settings
+
+    db = db_session
+    a = await partner(db, "private-a")
+    b = await partner(db, "private-b")
+    await partner(db, "staff", admin=True)
+    await key(db, a, "private-key")
+    await key(db, a, "private-key2")
+    await invoice(db, b, "private-invoice")
+    await gen(db, b, "playground:excluded", finalized=START)
+    for n in (0, 7):
+        at = START + timedelta(days=n)
+        g = await gen(db, a, f"paid{n}", finalized=at, charge=Decimal("3.45"))
+        await ledger(db, a, "generation_usage_charge", f"generation-usage:{g.id}", "-3.45",
+                     generation_id=g.id, at=at)
+    await db.commit()
+    url = URL.replace("funnel", "sales")
+    assert (await client.get(url, params=PARAMS)).status_code == 401
+    res = await client.get(url, params=PARAMS, headers=admin_headers)
+    assert res.status_code == 200
+    assert "private-" not in res.text and "not for analytics" not in res.text
+    report = res.json()
+    assert report["registered"] == 2
+    assert report["settled_rub"] == "6.90"
+    assert report["usage_retention"] == {"D7": {"eligible": 1, "converted": 1},
+                                         "D30": {"eligible": 0, "converted": 0}}
+    items = {x["partner_id"]: x for x in report["items"]}
+    assert items[a.id]["share_percent"] == "100.00"
+    assert items[a.id]["margin_usdt"] is None
+    assert items[b.id]["priority"] == "paid_without_success"
+    assert items[b.id]["gross_credited_rub"] == "100.00"
+    assert items[b.id]["stage"] == "no_key"
+    first = (await client.get(url, params=dict(PARAMS, limit=1), headers=admin_headers)).json()
+    second = (await client.get(url, params=dict(PARAMS, limit=1, cursor=first["next_cursor"]),
+                               headers=admin_headers)).json()
+    assert first["items"] + second["items"] == report["items"]
+    assert second["next_cursor"] is None
+    assert first["settled_rub"] == second["settled_rub"]
+    filtered = await client.get(url, params=dict(PARAMS, priority="paid_without_success"), headers=admin_headers)
+    assert filtered.json()["items"] == [items[b.id]]
+    assert (await client.get(url, params=dict(PARAMS, limit=101), headers=admin_headers)).status_code == 422
+    monkeypatch.setattr(get_settings(), "founder_sales_enabled", False)
+    assert (await client.get(url, params=PARAMS, headers=admin_headers)).status_code == 404
+
+
+async def test_sales_cabinet_owner_only(client, db_session, monkeypatch):
+    from app.dashboard import web
+    from app.infrastructure.config import get_settings
+
+    path = "/cabinet/admin/sales"
+    assert (await client.get(path)).status_code == 401
+    owner = await partner(db_session, "owner", admin=True)
+    monkeypatch.setattr(get_settings(), "admin_telegram_id", "901")
+
+    async def session(request, db):
+        return owner, "user-session"
+
+    monkeypatch.setattr(web, "_partner_from_cookie", session)
+    assert (await client.get(path)).status_code == 403
+    owner.telegram_id = "901"
+    response = await client.get(path, params={"lang": "en"})
+    assert response.status_code == 200 and "No matches" in response.text
+    assert "no-store" in response.headers["cache-control"]

@@ -104,8 +104,8 @@ function Metrics({ items }: { items: { label: string; value: string; note: strin
 function Empty({ children }: { children: ReactNode }) {
   return <p className="border-t border-cult-border py-8 text-sm text-cult-muted">{children}</p>;
 }
-function Table({ headers, children }: { headers: string[]; children: ReactNode }) {
-  return <div data-native-cursor data-lenis-prevent role="region" aria-label="Таблица данных" tabIndex={0} className="overflow-x-auto overscroll-contain">
+function Table({ headers, children, ariaLabel = "Таблица данных" }: { headers: string[]; children: ReactNode; ariaLabel?: string }) {
+  return <div data-native-cursor data-lenis-prevent role="region" aria-label={ariaLabel} tabIndex={0} className="overflow-x-auto overscroll-contain">
     <table className="w-full min-w-[560px] border-collapse text-left text-sm">
       <thead><tr className="border-y border-cult-border text-xs text-cult-muted">{headers.map(h => <th className="px-3 py-3 font-medium" scope="col" key={h}>{h}</th>)}</tr></thead>
       <tbody className="divide-y divide-cult-border">{children}</tbody>
@@ -116,16 +116,104 @@ function Status({ value, display }: { value: string; display?: string }) {
   return <span className={"inline-flex items-center gap-2 whitespace-nowrap text-xs " + (["completed","paid","credited"].includes(value) ? "text-acid" : ["failed", "cancelled", "expired", "refunded"].includes(value) ? "text-red-300" : "text-cult-muted")}>
     <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />{display ?? statuses[value] ?? value}</span>;
 }
-function Requests({ rows }: { rows: Generation[] }) {
-  if (!rows.length) return <Empty>Запросов пока нет.</Empty>;
-  return <Table headers={["ID запроса", "Модель", "Статус", "Списано", "Дата UTC"]}>
+const requestStatusEn: Record<string, string> = {
+  queued: "Queued", submitting: "Submitting", processing: "Processing",
+  completed: "Completed", failed: "Failed", cancelled: "Cancelled", timeout: "Timed out",
+};
+function requestStatus(value: string, english: boolean) {
+  return english ? requestStatusEn[value] : undefined;
+}
+function requestLocale(english: boolean): Record<string, string> {
+  return english ? { lang: "en" } : {};
+}
+function requestCopy(english: boolean) {
+  return english ? {
+    title: "Request history", description: "Generation history, statuses and actual charges.", exportCsv: "Export CSV",
+    history: "History", id: "Request ID", model: "Model", status: "Status", charged: "Charged", date: "Date UTC",
+    empty: "No requests yet.", any: "Any status", apply: "Apply", clear: "Clear", request: "Request",
+    close: "Close", resolution: "Resolution", duration: "Duration", seconds: "s",
+    created: "Created", finished: "Finished", result: "Open result in Playground",
+  } : {
+    title: "Журнал запросов", description: "История генераций, статусы задач и фактические списания.", exportCsv: "Экспорт CSV",
+    history: "История", id: "ID запроса", model: "Модель", status: "Статус", charged: "Списано", date: "Дата UTC",
+    empty: "Запросов пока нет.", any: "Любой статус", apply: "Применить", clear: "Сбросить", request: "Запрос",
+    close: "Закрыть", resolution: "Разрешение", duration: "Длительность", seconds: "с",
+    created: "Создан", finished: "Завершён", result: "Открыть в песочнице",
+  };
+}
+function Requests({ rows, english = false, localizeDates = false }: { rows: Generation[]; english?: boolean; localizeDates?: boolean }) {
+  const copy = requestCopy(english);
+  if (!rows.length) return <Empty>{copy.empty}</Empty>;
+  return <Table headers={[copy.id, copy.model, copy.status, copy.charged, copy.date]} ariaLabel={english ? copy.title : undefined}>
     {rows.map(row => <tr key={row.id} className="hover:bg-white/5">
-      <td className={cell}><a className="font-mono text-xs text-acid underline-offset-4 hover:underline" href={workspaceHref("logs", { generation: row.id })} title={row.id}>{row.id.slice(0,8)}…</a></td>
-      <td className={cell}>{row.model}</td><td className={cell}><Status value={row.status} /></td>
-      <td className={cell+" whitespace-nowrap tabular-nums"}>{rub(row.amount)}</td><td className={cell+" whitespace-nowrap text-xs text-cult-muted"}>{date(row.createdAt)}</td>
+      <td className={cell}><a className="font-mono text-xs text-acid underline-offset-4 hover:underline" href={workspaceHref("logs", { generation: row.id, ...requestLocale(english) })} title={row.id}>{row.id.slice(0,8)}…</a></td>
+      <td className={cell}>{row.model}</td><td className={cell}><Status value={row.status} display={requestStatus(row.status, english)} /></td>
+      <td className={cell+" whitespace-nowrap tabular-nums"}>{rub(row.amount)}</td><td className={cell+" whitespace-nowrap text-xs text-cult-muted"}>{usageTimestamp(row.createdAt,english && localizeDates)}</td>
     </tr>)}</Table>;
 }
-function UsageChart({ usage, metric }: { usage: Usage; metric: "requests" | "spent" }) {
+const usageEn = new Map<string,string>([
+  ["Запросы по дням","Requests by day"],
+  ["Фактические списания по дням","Actual charges by day"],
+  ["Данные по дням","Daily data"],
+  ["Обзор использования","API overview"],
+  ["Запросы, расходы и доступ к API в одном рабочем пространстве.","Track requests, spending, and API access in one place."],
+  ["Создать API-ключ","Create an API key"],
+  ["Доступный баланс","Available balance"],
+  ["С учётом кредитного лимита","Includes credit limit"],
+  ["Расход за 30 дней","30-day spend"],
+  ["Фактические списания","Actual charges"],
+  ["Запросов за 30 дней","Requests in the last 30 days"],
+  ["Успешно: ","Successful: "],
+  ["Активных ключей","Active API keys"],
+  ["Доступ к API","API access"],
+  ["Динамика запросов","Request volume"],
+  ["Последние 30 дней","Last 30 days"],
+  ["Аналитика","Analytics"],
+  ["Последние запросы","Recent requests"],
+  ["Все запросы","All requests"],
+  ["API-ключи","API keys"],
+  ["Управление","Manage keys"],
+  ["Название","Name"],
+  ["Префикс","Prefix"],
+  ["Статус","Status"],
+  ["У вас пока нет API-ключей.","No API keys yet."],
+  ["Фактические списания и объём запросов по моделям.","Actual charges and request volume by model."],
+  ["Период","Period"],
+  ["Запросов","Requests"],
+  ["За выбранный период","For the selected period"],
+  ["Списано","Charged"],
+  ["Рублёвый биллинг","Billed in RUB"],
+  ["Успешных","Successful"],
+  ["Завершено без ошибки","Completed without error"],
+  ["Неуспешных","Unsuccessful"],
+  ["Ошибки и отмены","Errors and cancellations"],
+  ["Объём запросов","Request volume"],
+  ["Расходы","Spend"],
+  ["Использование по моделям","Usage by model"],
+  ["Модель","Model"],
+  ["Расход","Spend"],
+  ["Данных за этот период пока нет.","No data for this period."],
+]);
+function usageLabel(ru: string, english: boolean) {
+  return english ? usageEn.get(ru) ?? ru : ru;
+}
+const countEn = new Intl.NumberFormat("en-GB");
+const dayEn = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const timestampEn = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+function usageCount(value: number, english: boolean) {
+  return english ? countEn.format(value) : number(value);
+}
+function usageDay(value: string | undefined, english: boolean) {
+  if (!value || !english) return value;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? value : dayEn.format(parsed);
+}
+function usageTimestamp(value: string | null, english: boolean) {
+  if (!value || !english) return date(value);
+  const parsed = new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : value + "Z");
+  return Number.isNaN(parsed.getTime()) ? "—" : timestampEn.format(parsed);
+}
+function UsageChart({ usage, metric, english = false }: { usage: Usage; metric: "requests" | "spent"; english?: boolean }) {
   const reduced = useReducedMotion();
   const byDate = new Map(usage.daily.map(row => [row.date, row]));
   const today = new Date(); today.setUTCHours(0,0,0,0);
@@ -137,23 +225,23 @@ function UsageChart({ usage, metric }: { usage: Usage; metric: "requests" | "spe
   const values = days.map(row => Math.max(0, Number(row[metric]) || 0)); // plotting only; monetary labels stay exact
   const max = Math.max(1, ...values);
   return <div>
-    <div role="img" aria-label={metric === "requests" ? "Запросы по дням" : "Фактические списания по дням"} className="flex h-36 items-end gap-[2px] border-b border-cult-border sm:h-48 sm:gap-1">
-      {days.map((row,i) => <div key={row.date} className="group relative flex h-full min-w-0 flex-1 items-end" title={row.date + ": " + (metric === "requests" ? row.requests : rub(row.spent))}>
+    <div role="img" aria-label={metric === "requests" ? usageLabel("Запросы по дням", english) : usageLabel("Фактические списания по дням", english)} className="flex h-36 items-end gap-[2px] border-b border-cult-border sm:h-48 sm:gap-1">
+      {days.map((row,i) => <div key={row.date} className="group relative flex h-full min-w-0 flex-1 items-end" title={usageDay(row.date, english) + ": " + (metric === "requests" ? (english ? usageCount(row.requests, true) : row.requests) : rub(row.spent))}>
         <motion.span initial={false} animate={{ height: Math.max(1.5, 100*values[i]/max)+"%" }} transition={{ duration: reduced ? 0 : .45 }}
           className={"w-full rounded-t-sm " + (values[i] ? "bg-acid/80 group-hover:bg-acid" : "bg-white/10")} />
       </div>)}</div>
-    <div className="mt-3 flex justify-between font-mono text-[10px] text-cult-muted"><span>{days[0]?.date}</span><span>{days.at(-1)?.date}</span></div>
-    <details className="mt-5 text-xs text-cult-muted"><summary className="cursor-pointer">Данные по дням</summary>
-      <ul className="mt-3 grid gap-2 sm:grid-cols-2">{days.map(row => <li key={row.date}>{row.date}: {metric === "requests" ? row.requests : rub(row.spent)}</li>)}</ul>
+    <div className="mt-3 flex justify-between font-mono text-[10px] text-cult-muted"><span>{usageDay(days[0]?.date, english)}</span><span>{usageDay(days.at(-1)?.date, english)}</span></div>
+    <details className="mt-5 text-xs text-cult-muted"><summary className="cursor-pointer">{usageLabel("Данные по дням", english)}</summary>
+      <ul className="mt-3 grid gap-2 sm:grid-cols-2">{days.map(row => <li key={row.date}>{usageDay(row.date, english)}: {metric === "requests" ? (english ? usageCount(row.requests, true) : row.requests) : rub(row.spent)}</li>)}</ul>
     </details>
   </div>;
 }
-function Pagination({ data, section, params }: { data: Paged; section: "logs" | "ledger" | "invoices" | "referrals" | "notifications"; params: Record<string,string> }) {
+function Pagination({ data, section, params, english = false }: { data: Paged; section: "logs" | "ledger" | "invoices" | "referrals" | "notifications"; params: Record<string,string>; english?: boolean }) {
   const last = Math.max(1, Math.ceil(data.total/data.pageSize));
-  return <nav aria-label="Страницы" className="mt-5 flex flex-wrap items-center justify-between gap-3 text-xs text-cult-muted">
-    <span>Всего: {number(data.total)} · Страница {data.page} из {last}</span><div className="flex gap-2">
-      {data.page > 1 && <Link href={workspaceHref(section,{...params,page:String(data.page-1)})}><ChevronLeft size={16}/>Назад</Link>}
-      {data.page < last && <Link href={workspaceHref(section,{...params,page:String(data.page+1)})}>Далее<ChevronRight size={16}/></Link>}
+  return <nav aria-label={english?"Pages":"Страницы"} className="mt-5 flex flex-wrap items-center justify-between gap-3 text-xs text-cult-muted">
+    <span>{english ? `Total: \${number(data.total)} · Page \${data.page} of \${last}` : `Всего: \${number(data.total)} · Страница \${data.page} из \${last}`}</span><div className="flex gap-2">
+      {data.page > 1 && <Link href={workspaceHref(section,{...params,page:String(data.page-1)})}><ChevronLeft size={16}/>{english?"Previous":"Назад"}</Link>}
+      {data.page < last && <Link href={workspaceHref(section,{...params,page:String(data.page+1)})}>{english?"Next":"Далее"}<ChevronRight size={16}/></Link>}
     </div></nav>;
 }
 
@@ -169,20 +257,78 @@ const notices: Record<string,string> = {
   payment_email_required:"Укажите email для чека.",
   payment_email_rejected:"Платёжный сервис не принял email. Укажите другой адрес.",
 };
-function Notice({ value }: {value:string}) {
-  const message = Object.prototype.hasOwnProperty.call(notices,value) ? notices[value] : undefined;
+function Notice({ value, updatedText }: {value:string;updatedText?:string}) {
+  const message = value === "updated" && updatedText
+    ? updatedText : Object.prototype.hasOwnProperty.call(notices,value) ? notices[value] : undefined;
   return message ? <p role={value==="updated"?"status":"alert"} className={"rounded-xl border border-cult-border p-4 text-sm "+(value==="updated"?"text-acid":"text-red-300")}>{message}</p> : null;
 }
-function KeysView({data}:{data:KeysData}) {
+const keyCopy = {
+  ru: {
+    title: "API-ключи",
+    description: "Отдельные ключи для интеграций и настройка webhook.",
+    created: "API-ключ создан",
+    createTitle: "Создать новый ключ",
+    once: "Полное значение показывается только один раз. Сохраните его в менеджере секретов.",
+    copied: "Скопировано",
+    copy: "Копировать ключ",
+    done: "Готово",
+    name: "Название ключа",
+    creating: "Создаём…",
+    create: "Создать ключ",
+    list: "Ваши ключи",
+    active: "Активен",
+    disabled: "Отключён",
+    notConfigured: "Не настроен",
+    configure: "Настроить webhook",
+    signingSecret: "Секрет подписи (новый, необязательно)",
+    saveWebhook: "Сохранить webhook",
+    revokeConfirm: "Отозвать этот API-ключ? Это действие необратимо.",
+    revoke: "Отозвать",
+    empty: "Создайте первый API-ключ.",
+    createError: "Не удалось получить новый ключ. Проверьте список ключей перед повторной попыткой.",
+    copyError: "Не удалось скопировать. Выделите ключ вручную.",
+    updated: "Изменения сохранены",
+    activeCount: (count:number) => `${count} активных`,
+  },
+  en: {
+    title: "API keys",
+    description: "Separate keys for integrations and webhook configuration.",
+    created: "API key created",
+    createTitle: "Create a new key",
+    once: "The full key is shown once. Save it in your secrets manager.",
+    copied: "Copied",
+    copy: "Copy key",
+    done: "Done",
+    name: "Key name",
+    creating: "Creating…",
+    create: "Create key",
+    list: "Your keys",
+    active: "Active",
+    disabled: "Disabled",
+    notConfigured: "Not configured",
+    configure: "Configure webhook",
+    signingSecret: "Signing secret (new, optional)",
+    saveWebhook: "Save webhook",
+    revokeConfirm: "Revoke this API key? This cannot be undone.",
+    revoke: "Revoke",
+    empty: "Create your first API key.",
+    createError: "Could not retrieve the new key. Check your key list before retrying.",
+    copyError: "Could not copy the key. Select and copy it manually.",
+    updated: "Changes saved",
+    activeCount: (count:number) => `${count} active`,
+  },
+};
+function KeysView({data,english}:{data:KeysData;english:boolean}) {
+  const copyText = keyCopy[english ? "en" : "ru"];
   const [secret,setSecret] = useState<string|null>(null);
   const [pending,setPending] = useState(false);
-  const [error,setError] = useState("");
+  const [error,setError] = useState<"createError"|"copyError"|null>(null);
   const [copied,setCopied] = useState(false);
   const busy = useRef(false);
   async function create(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy.current || secret) return;
-    busy.current=true; setPending(true); setError("");
+    busy.current=true; setPending(true); setError(null);
     const body = new URLSearchParams();
     for (const [key,value] of new FormData(event.currentTarget).entries()) if (typeof value === "string") body.set(key,value);
     try {
@@ -192,42 +338,42 @@ function KeysView({data}:{data:KeysData}) {
       if (!result.apiKey) throw Error("invalid response");
       setSecret(result.apiKey);
     } catch {
-      setError("Не удалось получить новый ключ. Проверьте список ключей перед повторной попыткой.");
+      setError("createError");
     } finally {busy.current=false;setPending(false);}
   }
   async function copy() {
     if (!secret) return;
     try { await navigator.clipboard.writeText(secret); setCopied(true); }
-    catch { setError("Не удалось скопировать. Выделите ключ вручную."); }
+    catch { setError("copyError"); }
   }
   return <div className="space-y-5">
-    <Heading title="API-ключи" description="Отдельные ключи для интеграций и настройка webhook."/>
-    <Notice value={data.notice}/>
-    <Panel title={secret?"API-ключ создан":"Создать новый ключ"} subtitle="Полное значение показывается только один раз. Сохраните его в менеджере секретов.">
+    <Heading title={copyText.title} description={copyText.description}/>
+    <Notice value={data.notice} updatedText={copyText.updated}/>
+    <Panel title={secret?copyText.created:copyText.createTitle} subtitle={copyText.once}>
       {secret ? <div className="space-y-4">
         <code data-native-cursor className="block select-all break-all border border-cult-border p-4 text-sm" data-testid="new-api-key">{secret}</code>
-        <div className="flex flex-wrap gap-3"><button className={primaryButton} type="button" onClick={()=>void copy()}>{copied?"Скопировано":"Копировать ключ"}</button>
-        <button className={button} type="button" onClick={()=>{setSecret(null);navigateCabinet(workspaceHref("keys"), true);}}>Готово</button></div>
+        <div className="flex flex-wrap gap-3"><button className={primaryButton} type="button" onClick={()=>void copy()}>{copied?copyText.copied:copyText.copy}</button>
+        <button className={button} type="button" onClick={()=>{setSecret(null);navigateCabinet(workspaceHref("keys", english ? {lang:"en"} : {}), true);}}>{copyText.done}</button></div>
       </div> : <form onSubmit={create} className="flex flex-wrap items-end gap-3">
         <ActionFields csrf={data.csrf} action="create_key"/>
-        <label className={labelClass+" flex-1 basis-52"}>Название ключа<input className={field+" mt-2"} name="name" minLength={2} maxLength={120} required placeholder="Production backend"/></label>
-        <button className={primaryButton} disabled={pending}>{pending?"Создаём…":"Создать ключ"}</button>
+        <label className={labelClass+" flex-1 basis-52"}>{copyText.name}<input className={field+" mt-2"} name="name" minLength={2} maxLength={120} required placeholder="Production backend"/></label>
+        <button className={primaryButton} disabled={pending}>{pending?copyText.creating:copyText.create}</button>
       </form>}
-      {error && <p role="alert" className="mt-4 text-sm text-red-300">{error}</p>}
+      {error && <p role="alert" className="mt-4 text-sm text-red-300">{copyText[error]}</p>}
     </Panel>
-    <Panel title="Ваши ключи" subtitle={data.keys.filter(key=>key.active).length+" активных"}>
+    <Panel title={copyText.list} subtitle={copyText.activeCount(data.keys.filter(key=>key.active).length)}>
       {data.keys.length ? <div className="grid gap-3 xl:grid-cols-2">{data.keys.map(key=><article key={key.id} className="min-w-0 rounded-xl border border-cult-border p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap justify-between gap-2"><h3 className="min-w-0 break-words font-medium">{key.name}</h3><span className={key.active?"text-sm text-acid":"text-sm text-cult-muted"}>{key.active?"Активен":"Отключён"}</span></div>
+        <div className="flex flex-wrap justify-between gap-2"><h3 className="min-w-0 break-words font-medium">{key.name}</h3><span className={key.active?"text-sm text-acid":"text-sm text-cult-muted"}>{key.active?copyText.active:copyText.disabled}</span></div>
         <p className="break-all font-mono text-sm">{key.prefix}••••••</p><p className="text-xs text-cult-muted">{date(key.createdAt)} UTC</p>
-        <p className="break-all text-xs text-cult-muted">Webhook: {key.webhookUrl||"Не настроен"}</p>
-        {key.active && <><details className="border-t border-cult-border pt-3"><summary className="cursor-pointer text-sm text-acid">Настроить webhook</summary>
+        <p className="break-all text-xs text-cult-muted">Webhook: {key.webhookUrl||copyText.notConfigured}</p>
+        {key.active && <><details className="border-t border-cult-border pt-3"><summary className="cursor-pointer text-sm text-acid">{copyText.configure}</summary>
           <form action="/cabinet/action" method="post" className="mt-4 space-y-4"><ActionFields csrf={data.csrf} action="set_webhook"/><input type="hidden" name="key_id" value={key.id}/>
           <label className={labelClass}>HTTPS webhook URL<input className={field+" mt-2"} type="url" name="webhook_url" defaultValue={key.webhookUrl} maxLength={2048} placeholder="https://example.com/webhook"/></label>
-          <label className={labelClass}>Секрет подписи (новый, необязательно)<input className={field+" mt-2"} type="password" name="webhook_secret" minLength={16} maxLength={4096} autoComplete="new-password"/></label>
-          <button className={button}>Сохранить webhook</button></form></details>
-          <form action="/cabinet/action" method="post" onSubmit={event=>{if(!window.confirm("Отозвать этот API-ключ? Это действие необратимо."))event.preventDefault();}}>
-            <ActionFields csrf={data.csrf} action="revoke_key"/><input type="hidden" name="key_id" value={key.id}/><button className={button+" text-red-300"}>Отозвать</button></form></>}
-      </article>)}</div>:<Empty>Создайте первый API-ключ.</Empty>}
+          <label className={labelClass}>{copyText.signingSecret}<input className={field+" mt-2"} type="password" name="webhook_secret" minLength={16} maxLength={4096} autoComplete="new-password"/></label>
+          <button className={button}>{copyText.saveWebhook}</button></form></details>
+          <form action="/cabinet/action" method="post" onSubmit={event=>{if(!window.confirm(copyText.revokeConfirm))event.preventDefault();}}>
+            <ActionFields csrf={data.csrf} action="revoke_key"/><input type="hidden" name="key_id" value={key.id}/><button className={button+" text-red-300"}>{copyText.revoke}</button></form></>}
+      </article>)}</div>:<Empty>{copyText.empty}</Empty>}
     </Panel>
   </div>;
 }
@@ -337,32 +483,34 @@ function NotificationsView({data}:{data:NotificationsData}) {
   </div>;
 }
 export default function Workspace({ data, english = false }: { data: WorkspaceData; english?: boolean }) {
-  if (data.section === "playground") return <PlaygroundView csrf={data.csrf} selectedModel={data.modelId} initialGeneration={data.generationId} scope={data.scope}/>;
+  if (data.section === "playground") return <PlaygroundView csrf={data.csrf} selectedModel={data.modelId} initialGeneration={data.generationId} scope={data.scope} english={english}/>;
   if (data.section === "referrals") return <ReferralsView data={data}/>;
   if (data.section === "notifications") return <NotificationsView data={data}/>;
-  if (data.section === "keys") return <KeysView data={data}/>;
+  if (data.section === "keys") return <KeysView data={data} english={english}/>;
   if (data.section === "settings") return <SettingsView data={data} english={english}/>;
   if (data.section === "credits") return <CreditsView data={data} english={english}/>;
   if (data.section === "invoices") return <InvoicesView data={data} english={english}/>;
+  const label = (ru: string) => usageLabel(ru, english);
+  const usageLocale = requestLocale(english);
   if (data.section === "overview") return <div className="space-y-5">
-    <Heading title="Обзор использования" description="Запросы, расходы и доступ к API в одном рабочем пространстве."><Link primary href={workspaceHref("keys")}>Создать API-ключ <ArrowUpRight size={15}/></Link></Heading>
+    <Heading title={label("Обзор использования")} description={label("Запросы, расходы и доступ к API в одном рабочем пространстве.")}><Link primary href={workspaceHref("keys",usageLocale)}>{label("Создать API-ключ")} <ArrowUpRight size={15}/></Link></Heading>
     <Metrics items={[
-      {label:"Доступный баланс",value:data.availableBalance,note:"С учётом кредитного лимита"},
-      {label:"Расход за 30 дней",value:rub(data.usage.spent),note:"Фактические списания"},
-      {label:"Запросов за 30 дней",value:number(data.usage.requests),note:"Успешно: "+number(data.usage.completed)},
-      {label:"Активных ключей",value:number(data.activeKeys),note:"Доступ к API"},
+      {label:label("Доступный баланс"),value:data.availableBalance,note:label("С учётом кредитного лимита")},
+      {label:label("Расход за 30 дней"),value:rub(data.usage.spent),note:label("Фактические списания")},
+      {label:label("Запросов за 30 дней"),value:usageCount(data.usage.requests,english),note:label("Успешно: ")+usageCount(data.usage.completed,english)},
+      {label:label("Активных ключей"),value:usageCount(data.activeKeys,english),note:label("Доступ к API")},
     ]}/>
-    <Panel title="Динамика запросов" subtitle="Последние 30 дней" action={<Link href={workspaceHref("activity")}>Аналитика <ArrowUpRight size={14}/></Link>}><UsageChart usage={data.usage} metric="requests"/></Panel>
-    <Panel title="Последние запросы" action={<Link href={workspaceHref("logs")}>Все запросы <ArrowUpRight size={14}/></Link>}><Requests rows={data.recent}/></Panel>
-    <Panel title="API-ключи" action={<Link href={workspaceHref("keys")}>Управление <ArrowUpRight size={14}/></Link>}>
-      {data.keys.length ? <Table headers={["Название","Префикс","Статус"]}>{data.keys.map((key,i) => <tr key={key.prefix+i}><td className={cell}>{key.name}</td><td className={cell+" font-mono"}>{key.prefix}••••</td><td className={cell}><Status value={key.active?"completed":"cancelled"}/></td></tr>)}</Table> : <Empty>У вас пока нет API-ключей.</Empty>}
+    <Panel title={label("Динамика запросов")} subtitle={label("Последние 30 дней")} action={<Link href={workspaceHref("activity",usageLocale)}>{label("Аналитика")} <ArrowUpRight size={14}/></Link>}><UsageChart english={english} usage={data.usage} metric="requests"/></Panel>
+    <Panel title={label("Последние запросы")} action={<Link href={workspaceHref("logs",usageLocale)}>{label("Все запросы")} <ArrowUpRight size={14}/></Link>}><Requests rows={data.recent} english={english} localizeDates/></Panel>
+    <Panel title={label("API-ключи")} action={<Link href={workspaceHref("keys",usageLocale)}>{label("Управление")} <ArrowUpRight size={14}/></Link>}>
+      {data.keys.length ? <Table ariaLabel={english?label("API-ключи"):undefined} headers={[label("Название"),label("Префикс"),label("Статус")]}>{data.keys.map((key,i) => <tr key={key.prefix+i}><td className={cell}>{key.name}</td><td className={cell+" font-mono"}>{key.prefix}••••</td><td className={cell}><Status value={key.active?"completed":"cancelled"} display={english?(key.active?"Active":"Disabled"):undefined}/></td></tr>)}</Table> : <Empty>{label("У вас пока нет API-ключей.")}</Empty>}
     </Panel></div>;
   if (data.section === "activity") return <div className="space-y-5">
-    <Heading title="Аналитика" description="Фактические списания и объём запросов по моделям."><div className="flex flex-wrap gap-2" aria-label="Период">{[7,30,90].map(days=><a key={days} href={workspaceHref("activity",{days:String(days)})} aria-current={days===data.usage.days?"page":undefined} className={days===data.usage.days ? "rounded-full bg-acid px-4 py-3 text-xs font-bold text-cult-black":button}>{days} дней</a>)}</div></Heading>
-    <Metrics items={[{label:"Запросов",value:number(data.usage.requests),note:"За выбранный период"},{label:"Списано",value:rub(data.usage.spent),note:"Рублёвый биллинг"},{label:"Успешных",value:number(data.usage.completed),note:"Завершено без ошибки"},{label:"Неуспешных",value:number(data.usage.failed),note:"Ошибки и отмены"}]}/>
-    <div className="grid gap-5 xl:grid-cols-2"><Panel title="Объём запросов"><UsageChart usage={data.usage} metric="requests"/></Panel><Panel title="Расходы"><UsageChart usage={data.usage} metric="spent"/></Panel></div>
-    <Panel title="Использование по моделям" action={<Link href="/cabinet/export/logs"><ArrowDownToLine size={15}/>CSV</Link>}>
-      {data.usage.models.length ? <Table headers={["Модель","Запросов","Расход"]}>{data.usage.models.map(row=><tr key={row.model}><td className={cell}>{row.model}</td><td className={cell}>{number(row.requests)}</td><td className={cell}>{rub(row.spent)}</td></tr>)}</Table>:<Empty>Данных за этот период пока нет.</Empty>}</Panel></div>;
+    <Heading title={label("Аналитика")} description={label("Фактические списания и объём запросов по моделям.")}><div className="flex flex-wrap gap-2" aria-label={label("Период")}>{[7,30,90].map(days=><a key={days} href={workspaceHref("activity",{days:String(days),...usageLocale})} aria-current={days===data.usage.days?"page":undefined} className={days===data.usage.days ? "rounded-full bg-acid px-4 py-3 text-xs font-bold text-cult-black":button}>{days} {english?"days":"дней"}</a>)}</div></Heading>
+    <Metrics items={[{label:label("Запросов"),value:usageCount(data.usage.requests,english),note:label("За выбранный период")},{label:label("Списано"),value:rub(data.usage.spent),note:label("Рублёвый биллинг")},{label:label("Успешных"),value:usageCount(data.usage.completed,english),note:label("Завершено без ошибки")},{label:label("Неуспешных"),value:usageCount(data.usage.failed,english),note:label("Ошибки и отмены")}]}/>
+    <div className="grid gap-5 xl:grid-cols-2"><Panel title={label("Объём запросов")}><UsageChart english={english} usage={data.usage} metric="requests"/></Panel><Panel title={label("Расходы")}><UsageChart english={english} usage={data.usage} metric="spent"/></Panel></div>
+    <Panel title={label("Использование по моделям")} action={<Link href="/cabinet/export/logs"><ArrowDownToLine size={15}/>CSV</Link>}>
+      {data.usage.models.length ? <Table ariaLabel={english?label("Использование по моделям"):undefined} headers={[label("Модель"),label("Запросов"),label("Расход")]}>{data.usage.models.map(row=><tr key={row.model}><td className={cell}>{row.model}</td><td className={cell}>{usageCount(row.requests,english)}</td><td className={cell}>{rub(row.spent)}</td></tr>)}</Table>:<Empty>{label("Данных за этот период пока нет.")}</Empty>}</Panel></div>;
   if (data.section === "models") return <div className="space-y-5">
     <Heading title="Модели и тарифы" description="Модели, доступные вашему аккаунту. Все тарифы показаны в рублях."><Link href="/cabinet-ui/">Документация API <ArrowUpRight size={14}/></Link></Heading>
     <Panel title="Каталог моделей" subtitle="Фактические списания отображаются в журнале запросов.">
@@ -384,19 +532,23 @@ export default function Workspace({ data, english = false }: { data: WorkspaceDa
             </li>)}</ul>
         </article>)}</div> : <Empty>Доступных моделей по запросу не найдено.</Empty>}
     </Panel></div>;
-  if (data.section === "logs") return <div className="space-y-5">
-    <Heading title="Журнал запросов" description="История генераций, статусы задач и фактические списания."><Link href="/cabinet/export/logs"><ArrowDownToLine size={15}/>Экспорт CSV</Link></Heading>
-    {data.detail && <Panel title={"Запрос "+data.detail.id.slice(0,8)+"…"} subtitle={data.detail.model+" · "+data.detail.mode} action={<Link href={workspaceHref("logs")}>Закрыть</Link>}>
-      <div className="flex flex-wrap gap-5"><Status value={data.detail.status}/><span>Разрешение: {data.detail.resolution??"—"}</span><span>Длительность: {data.detail.duration??"—"} с</span><span>Списано: {rub(data.detail.amount)}</span></div>
+  if (data.section === "logs") {
+    const copy = requestCopy(english);
+    const locale = requestLocale(english);
+    return <div className="space-y-5">
+    <Heading title={copy.title} description={copy.description}><Link href="/cabinet/export/logs"><ArrowDownToLine size={15}/>{copy.exportCsv}</Link></Heading>
+    {data.detail && <Panel title={copy.request+" "+data.detail.id.slice(0,8)+"…"} subtitle={data.detail.model+" · "+data.detail.mode} action={<Link href={workspaceHref("logs", locale)}>{copy.close}</Link>}>
+      <div className="flex flex-wrap gap-5"><Status value={data.detail.status} display={requestStatus(data.detail.status, english)}/><span>{copy.resolution}: {data.detail.resolution??"—"}</span><span>{copy.duration}: {data.detail.duration??"—"} {copy.seconds}</span><span>{copy.charged}: {rub(data.detail.amount)}</span></div>
       <pre data-native-cursor data-lenis-prevent className="my-5 max-h-80 overflow-auto whitespace-pre-wrap break-words border border-cult-border p-4 text-xs">{data.detail.prompt}</pre>
-      <p className="mb-4 text-xs text-cult-muted">Создан: {date(data.detail.createdAt)} · Завершён: {date(data.detail.finalizedAt)} UTC</p>
-      <Link href={"/cabinet?"+new URLSearchParams({section:"playground",generation_id:data.detail.id})}>Открыть в песочнице <ArrowUpRight size={14}/></Link></Panel>}
-    <Panel title="История">
-      <form method="get" action="/cabinet-ui/" className="mb-5 flex flex-wrap items-end gap-3"><input type="hidden" name="section" value="logs"/>
+      <p className="mb-4 text-xs text-cult-muted">{copy.created}: {date(data.detail.createdAt)} · {copy.finished}: {date(data.detail.finalizedAt)} UTC</p>
+      <Link href={"/cabinet?"+new URLSearchParams({section:"playground",generation_id:data.detail.id,...locale})}>{copy.result} <ArrowUpRight size={14}/></Link></Panel>}
+    <Panel title={copy.history}>
+      <form method="get" action="/cabinet-ui/" className="mb-5 flex flex-wrap items-end gap-3"><input type="hidden" name="section" value="logs"/>{english && <input type="hidden" name="lang" value="en"/>}
         <label className="min-w-0 flex-1 basis-44 text-xs text-cult-muted">Model ID<input className={field+" mt-2"} name="model" type="search" defaultValue={data.model} maxLength={80}/></label>
-        <label className="min-w-0 flex-1 basis-36 text-xs text-cult-muted">Статус<select className={field+" mt-2"} name="status" defaultValue={data.status}><option value="">Любой статус</option>{["queued","submitting","processing","completed","failed","cancelled"].map(v=><option key={v} value={v}>{statuses[v]}</option>)}</select></label>
-        <button className={button} type="submit">Применить</button><Link href={workspaceHref("logs")}>Сбросить</Link></form>
-      <Requests rows={data.rows}/><Pagination data={data} section="logs" params={{status:data.status,model:data.model}}/></Panel></div>;
+        <label className="min-w-0 flex-1 basis-36 text-xs text-cult-muted">{copy.status}<select className={field+" mt-2"} name="status" defaultValue={data.status}><option value="">{copy.any}</option>{["queued","submitting","processing","completed","failed","cancelled"].map(v=><option key={v} value={v}>{requestStatus(v, english) ?? statuses[v]}</option>)}</select></label>
+        <button className={button} type="submit">{copy.apply}</button><Link href={workspaceHref("logs", locale)}>{copy.clear}</Link></form>
+      <Requests rows={data.rows} english={english}/><Pagination data={data} section="logs" params={{status:data.status,model:data.model,...locale}} english={english}/></Panel></div>;
+  }
   return <div className="space-y-5"><Heading title="Операции по балансу" description="История списаний, пополнений, возвратов и корректировок."><Link href="/cabinet/export/ledger"><ArrowDownToLine size={15}/>Экспорт CSV</Link></Heading>
     <Panel title="История операций"><form action="/cabinet-ui/" method="get" className="mb-5 flex flex-wrap items-end gap-3"><input type="hidden" name="section" value="ledger"/>
       <label className="min-w-0 max-w-xs flex-1 basis-48 text-xs text-cult-muted">Тип операции<select className={field+" mt-2"} name="type" defaultValue={data.operation}><option value="">Все операции</option>{Object.entries(operations).map(([v,l])=><option value={v} key={v}>{l}</option>)}</select></label><button className={button}>Применить</button></form>

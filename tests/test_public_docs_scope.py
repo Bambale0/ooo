@@ -7,6 +7,7 @@ from importlib.resources import files
 
 import pytest
 
+from app.api.agent_guides import AGENT_SOURCES
 from app.api.native_video_reference import LIMITS, render_native_video_reference
 from app.api.partner_reference import EXAMPLES, VIDEO_LIMITS
 from app.api.public_ui import telegram_bot_url
@@ -102,7 +103,8 @@ async def test_public_docs_are_self_contained_without_private_surface(client, la
     if lang == "en":
         pricing_url += "?lang=en"
     allowed_external_links = {
-        pricing_url, telegram_bot_url(), "https://github.com/neuronych/api-integrations",
+        pricing_url, telegram_bot_url(), "https://github.com/neuronych/api-integrations", *AGENT_SOURCES.values(),
+        get_settings().public_api_base_url.rstrip("/") + "/cabinet",
     }
     assert all(not link.startswith("http") or link in allowed_external_links for link in parsed.links)
 

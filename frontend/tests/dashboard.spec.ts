@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 
 const id = "gpt-image-2.5-sunburst";
 const instruction = "# Интеграция " + id + "\nPOST /v1/images/generations\n" + "A".repeat(220);
@@ -59,6 +60,40 @@ test("directory search and session expiry", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Войти", exact: true })).toBeVisible();
 });
 
+
+test("integration opens agent setup and downloads the selected model without a key", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const html = `<section class="agent-guides"><h2>Подключить AI-агента</h2>
+    <div class="agent-model-selectors"><label>Модель Claude<select data-agent-model="messages">
+      <option value="claude-sonnet-5-5">Sonnet</option><option value="claude-opus-5-5">Opus</option>
+    </select></label></div><div class="agent-grid"><details class="agent-card" id="agent-claude-code">
+    <summary><strong>Claude Code</strong><span>Windows · macOS · Linux</span></summary>
+    <div class="agent-card-body"><div class="agent-copy"><div class="agent-copy-head">
+      <button data-copy-target="agent-copy-1">Копировать</button>
+      <button data-agent-download-target="agent-copy-1" data-agent-filename="neuronych-claude.cmd"
+        data-agent-download-prefix="@echo off&#10;# POWERSHELL-SOURCE&#10;">Скачать</button>
+      </div><pre><code id="agent-copy-1" data-agent-protocol="messages" data-agent-template="claude --model __MODEL__">claude --model claude-sonnet-5-5</code></pre>
+    </div></div></details></div></section>`;
+  await page.route("**/cabinet/integration-data*", route => route.fulfill({
+    json: { ...data, model: null, agentGuidesHtml: html },
+  }));
+  await page.goto("/cabinet-ui/");
+  await expect(page.getByRole("button", { name: "AI-агенты" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByText("Claude Code", { exact: true }).click();
+  await page.getByLabel("Модель Claude").selectOption("claude-opus-5-5");
+  await page.getByRole("button", { name: "Копировать", exact: true }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("claude --model claude-opus-5-5");
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Скачать", exact: true }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("neuronych-claude.cmd");
+  expect(await readFile(await download.path(), "utf8")).toBe("@echo off\r\n# POWERSHELL-SOURCE\r\nclaude --model claude-opus-5-5\r\n");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByRole("button", { name: "API моделей" }).click();
+  await expect(page.getByRole("searchbox")).toBeVisible();
+  await expect(page.getByRole("link", { name: new RegExp(model.name) })).toBeVisible();
+});
 
 test("workspace views share the React navigation and use real data contracts at notebook widths", async ({ page }) => {
   const request = { id: "request-123456", model: "test-model", status: "completed", amount: "18.50", createdAt: new Date().toISOString() };
@@ -329,4 +364,157 @@ test("overview popup plays inline on a phone, dismisses once and keeps inbox his
   await expect(page.getByRole("heading",{name:"Новая модель"})).toBeVisible();
   await expect(page.getByText("Прочитано",{exact:true})).toBeVisible();
   expect(reads).toBe(1);
+});
+
+test("English API keys preserve secure actions, one-time disclosure and errors", async ({page}) => {
+  const keys = [{id:"test-key-id",name:"Backend",prefix:"nrn_demo",active:true,createdAt:"2026-12-01T10:00:00Z",webhookUrl:""}];
+  await page.route("**/cabinet/workspace-data*", route => route.fulfill({json:{
+    section:"keys",language:"en",docsUrl:"/docs",balanceDisplay:"420.75 ₽",csrf:"key-test-csrf",notice:"updated",keys,
+  }}));
+  let attempts = 0;
+  await page.route("**/cabinet/action", route => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers().accept).toBe("application/json");
+    expect(new URLSearchParams(route.request().postData()||"").toString()).toBe(
+      "csrf=key-test-csrf&action=create_key&name=Synthetic",
+    );
+    attempts++;
+    return attempts===1 ? route.fulfill({status:503,json:{detail:"synthetic_backend_error"}})
+      : route.fulfill({json:{apiKey:"nrn_synthetic_once"}});
+  });
+  await page.goto("/cabinet-ui/?section=keys&lang=en");
+  await expect(page.getByRole("heading",{name:"API keys",exact:true})).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText("Changes saved");
+  await expect(page.getByText("Webhook: Not configured")).toBeVisible();
+  await page.getByText("Configure webhook").click();
+  const webhook = page.getByRole("button",{name:"Save webhook"}).locator("..");
+  await expect(webhook).toHaveAttribute("action","/cabinet/action");
+  await expect(webhook.locator('input[name="action"]')).toHaveValue("set_webhook");
+  page.once("dialog", async dialog=>{
+    expect(dialog.message()).toBe("Revoke this API key? This cannot be undone.");
+    await dialog.dismiss();
+  });
+  await page.getByRole("button",{name:"Revoke",exact:true}).click();
+  await page.getByLabel("Key name").fill("Synthetic");
+  await page.getByRole("button",{name:"Create key",exact:true}).click();
+  await expect(page.getByRole("alert").filter({hasText:"Could not retrieve the new key. Check your key list before retrying."})).toBeVisible();
+  await page.getByRole("button",{name:"Create key",exact:true}).click();
+  await expect(page.getByTestId("new-api-key")).toHaveText("nrn_synthetic_once");
+  await page.getByRole("button",{name:"Done",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"API keys",exact:true})).toBeVisible();
+  await expect(page.getByTestId("new-api-key")).toHaveCount(0);
+  expect(attempts).toBe(2);
+});
+
+test("English history keeps raw status filters, exact charges and locale for result links", async ({page}) => {
+  const gen = {id:"7bbfc891-3a4f-4ef7-a6c3-51a7b0df13fc",model:"model-id",status:"completed",amount:"18.50",
+    createdAt:"2026-12-01T10:00:00Z",finalizedAt:"2026-12-01T10:01:00Z",prompt:"<script>synthetic()</script>",
+    mode:"text-to-video",resolution:"720p",duration:4};
+  await page.route("**/cabinet/workspace-data*", route => {
+    const params = new URL(route.request().url()).searchParams;
+    expect(params.get("lang")).toBe("en");
+    return route.fulfill({json:{section:"logs",docsUrl:"/docs",balanceDisplay:"420.75 ₽",
+      total:26,page:1,pageSize:25,status:"completed",model:"model-id",rows:[gen],
+      detail:params.get("generation")===gen.id?gen:null}});
+  });
+  await page.goto("/cabinet-ui/?section=logs&lang=en");
+  await expect(page.getByRole("heading",{name:"Request history"})).toBeVisible();
+  await expect(page.getByLabel("Status")).toHaveValue("completed");
+  await expect(page.getByText("18,50 ₽",{exact:true})).toBeVisible();
+  await expect(page.getByRole("link",{name:"Next"})).toHaveAttribute("href",/lang=en&page=2/);
+  await page.getByRole("link",{name:/^7bbfc891/}).click();
+  await expect(page.getByRole("link",{name:"Open result in Playground"})).toHaveAttribute(
+    "href", "/cabinet?section=playground&generation_id="+gen.id+"&lang=en",
+  );
+  await expect(page.getByText(gen.prompt,{exact:true})).toBeVisible();
+});
+
+test("English Playground history result preserves GET identity and shows neutral read error", async ({page}) => {
+  const id = "7bbfc891-3a4f-4ef7-a6c3-51a7b0df13fc";
+  await page.route("**/cabinet/workspace-data*", route => route.fulfill({json:{
+    section:"playground",docsUrl:"/docs",balanceDisplay:"420.75 ₽",scope:"synthetic",
+    csrf:"test-csrf",modelId:"",generationId:id,
+  }}));
+  await page.route("**/cabinet/playground/catalog", route => route.fulfill({json:{models:[],keys:[]}}));
+  await page.route("**/cabinet/playground/results/*", route => {
+    expect(route.request().method()).toBe("GET");
+    expect(new URL(route.request().url()).pathname).toBe("/cabinet/playground/results/"+id);
+    return route.fulfill({status:404,json:{detail:"synthetic_not_found"}});
+  });
+  await page.goto("/cabinet-ui/?section=playground&generation_id="+id+"&lang=en");
+  await expect(page.getByRole("heading",{name:"Result",exact:true})).toBeVisible();
+  await expect(page.getByText("Result unavailable.",{exact:true})).toBeVisible();
+  await expect(page.getByText("synthetic_not_found")).toHaveCount(0);
+  await expect(page.getByRole("link",{name:"Request history"})).toHaveAttribute("href","/cabinet-ui/?section=logs&lang=en");
+});
+
+test("English Playground validates input before quote and keeps exact paid request payload",async({page})=>{
+  const model={id:"test-image",name:"Test image",category:"image",protocols:["images/generations","images/edits"],
+    default_protocol:"images/generations",controls:{n:{max:1},references:{images:1}}};
+  await page.route("**/cabinet/workspace-data*",route=>route.fulfill({json:{section:"playground",docsUrl:"/docs",
+    balanceDisplay:"420.75 ₽",csrf:"test-csrf",scope:"test-composer-en",modelId:"",generationId:""}}));
+  await page.route("**/cabinet/playground/catalog",route=>route.fulfill({json:{models:[model],keys:[{id:"test-key",name:"Backend"}]}}));
+  let quote:Record<string,unknown>|null=null,runs=0;
+  await page.route("**/cabinet/playground/quote",route=>{
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBe("test-csrf");
+    quote=route.request().postDataJSON();
+    expect(quote).toEqual({protocol:"images/generations",api_key_id:"test-key",idempotency_key:expect.any(String),
+      body:{model:"test-image",prompt:"Synthetic prompt",n:1}});
+    return route.fulfill({json:{estimate_rub:"2.42",quote_token:"test-quote",expires_at:Math.floor(Date.now()/1000)+300,notice:"Оценка"}});
+  });
+  await page.route("**/cabinet/playground/run",route=>{
+    runs++;
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBe("test-csrf");
+    expect(route.request().postDataJSON()).toEqual({...quote,quote_token:"test-quote"});
+    return route.fulfill({json:{id:"synthetic-result",data:[]}});
+  });
+  await page.route("**/cabinet/playground/results/*",route=>route.fulfill({json:{status:"completed",charge_rub:"2.42",response:{data:[]}}}));
+  await page.goto("/cabinet-ui/?section=playground&lang=en");
+  const calculate=page.getByRole("button",{name:"Calculate estimate"}),submit=page.getByRole("button",{name:"Send paid request"});
+  await expect(submit).toBeDisabled();
+  await calculate.click();
+  await expect(page.getByText("Enter a prompt before continuing.")).toBeVisible();
+  expect(quote).toBeNull();
+  await page.getByLabel("HTTPS URL").fill("http://example.test/input.png");
+  await page.getByRole("button",{name:"Add URL",exact:true}).click();
+  await expect(page.getByText("Enter a valid HTTPS URL for the file.")).toBeVisible();
+  await page.getByLabel("HTTPS URL").clear();
+  await page.getByLabel("Prompt",{exact:true}).fill("Synthetic prompt");
+  await calculate.click();
+  await expect(page.getByText(/Estimate: 2\.42 ₽\./)).toBeVisible();
+  await expect(submit).toBeEnabled();
+  expect(runs).toBe(0);
+  await submit.click();
+  await expect(page.getByText(/Completed · synthetic-result · Charged 2\.42 ₽/)).toBeVisible();
+  expect(runs).toBe(1);
+});
+
+test("English overview and analytics keep UTC dates, exact rubles and period navigation", async ({page})=>{
+  const today=new Date().toISOString().slice(0,10);
+  const recent=[{id:"sample-request",model:"model-id",status:"completed",amount:"18.50",createdAt:"2026-03-08T10:12:00"}];
+  await page.route("**/cabinet/workspace-data*",route=>{
+    const params=new URL(route.request().url()).searchParams;
+    expect(params.get("lang")).toBe("en");
+    const section=params.get("section"),days=Number(params.get("days")??30), hasData=days!==7;
+    const usage={days,requests:hasData?1234:0,completed:hasData?1:0,failed:0,spent:hasData?"18.50":"0.00",
+      daily:hasData?[{date:today,requests:1234,spent:"18.50"}]:[],models:hasData?[{model:"model-id",requests:1234,spent:"18.50"}]:[]};
+    return route.fulfill({json:{section,docsUrl:"/docs",balanceDisplay:"420.75 ₽",availableBalance:"420.75 ₽",
+      activeKeys:0,keys:[],recent,usage}});
+  });
+  await page.goto("/cabinet-ui/?section=overview&lang=en");
+  await expect(page.getByRole("heading",{name:"API overview"})).toBeVisible();
+  await expect(page.getByText("8 Mar 2026, 10:12",{exact:true})).toBeVisible();
+  await expect(page.getByText("1,234",{exact:true}).first()).toBeVisible();
+  await expect(page.getByText("18,50 ₽",{exact:true}).first()).toBeVisible();
+  await expect(page.getByText("No API keys yet.")).toBeVisible();
+  await page.locator('a[href="/cabinet-ui/?section=activity&lang=en"]').first().click();
+  await expect(page.getByRole("heading",{name:"Usage by model"})).toBeVisible();
+  await expect(page.getByRole("img",{name:"Actual charges by day"})).toBeVisible();
+  await expect(page.getByRole("link",{name:"30 days",exact:true})).toHaveAttribute("aria-current","page");
+  await page.getByRole("link",{name:"7 days",exact:true}).click();
+  await expect(page).toHaveURL(/section=activity&days=7&lang=en/);
+  await expect(page.getByRole("link",{name:"7 days",exact:true})).toHaveAttribute("aria-current","page");
+  await expect(page.getByText("No data for this period.")).toBeVisible();
 });

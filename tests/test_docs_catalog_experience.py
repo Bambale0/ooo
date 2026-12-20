@@ -255,3 +255,45 @@ async def test_public_model_pages_keep_language_and_exact_tariff(client, db_sess
     assert detail.headers["Vary"] == "Cookie"
     assert (await client.get("/models/unavailable?lang=en")).status_code == 404
     assert '<html lang="ru">' in (await client.get("/models/gpt-6-astra")).text
+
+
+@pytest.mark.parametrize("language", ("ru", "en"))
+async def test_agent_guides_open_from_public_docs_and_only_offer_public_native_models(client, db_session, language):
+    db_session.add_all([
+        Model(slug="gpt-6.2-sol", name="GPT", modality="llm", status="production"),
+        Model(slug="claude-sonnet-5-5", name="CLAUDE", modality="llm", status="production"),
+        Model(slug="glm-5.3-flashx", name="GLM", modality="llm", status="production"),
+        Model(slug="claude-opus-5-5", name="RESTRICTED", modality="llm", status="restricted"),
+    ])
+    await db_session.flush()
+    response = await client.get("/docs", params={"lang": language})
+    assert response.status_code == 200
+    body = response.text.split('<section class="agent-guides"', 1)[1].split("</section>", 1)[0]
+    for agent in ("claude-code", "codex", "cline", "copilot", "openclaw", "hermes", "opencode", "zcode",
+                  "jetbrains", "cursor", "gemini", "antigravity", "grok", "claude-desktop"):
+        assert f'id="agent-{agent}"' in body
+    for protocol, model in (("messages", "claude-sonnet-5-5"), ("responses", "gpt-6.2-sol"),
+                            ("chat/completions", "glm-5.3-flashx")):
+        assert f'data-agent-model="{protocol}"' in body
+        assert f'<option value="{model}">' in body
+    assert "claude-opus-5-5" not in body
+    assert "data-copy-target" in body
+    assert "Read-Host" in body and "read -rsp" in body
+    assert "/agents/v1" in body
+    assert 'href="#agents"' in response.text
+    assert 'type="password"' not in body
+    openclaw = body.split('id="agent-openclaw"', 1)[1].split("</details>", 1)[0]
+    for compatibility, provider, slug in (
+        ("anthropic", "neuronych-claude", "claude-sonnet-5-5"),
+        ("openai-responses", "neuronych-gpt", "gpt-6.2-sol"),
+        ("openai", "neuronych-chat", "glm-5.3-flashx"),
+    ):
+        assert f"--custom-compatibility {compatibility}" in openclaw
+        assert f"--custom-provider-id {provider}" in openclaw
+        assert f"{provider}/{slug}" in openclaw
+    assert "--custom-api-key" not in openclaw
+    assert "--accept-risk" not in openclaw
+    assert "OPENCLAW_STATE_DIR" in openclaw
+    assert "OPENCLAW_CONFIG_PATH" in openclaw
+    assert "NEURONYCH_API_KEY" in openclaw
+    assert "anthropic-messages" in openclaw

@@ -3,7 +3,7 @@
 No templates, API bearer tokens, inline executable scripts or untrusted HTML.
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from html import escape
 from urllib.parse import quote
@@ -78,6 +78,7 @@ _PORTAL_EN = {
     'Адрес для чеков и уведомлений о пополнении.': 'Email address for receipts and top-up notifications.',
     'Email для чеков': 'Receipt email',
     'Сохранить': 'Save',
+    'Изменения сохранены': 'Changes saved',
     'Безопасность': 'Security',
     'Выйти из аккаунта': 'Sign out',
 }
@@ -124,42 +125,48 @@ def _dt(value: object) -> str:
     return aware.strftime("%d.%m.%Y %H:%M")
 
 
-def _status(value: str, language: str = "ru") -> str:
+def _status(value: str, language: str = "ru", *, display: str | None = None) -> str:
     from app.dashboard.billing_locale import EN_STATUS
 
-    label = EN_STATUS.get(value) if language == "en" else None
+    label = display or (EN_STATUS.get(value) if language == "en" else None)
     style = "positive" if value in _SUCCESS else "negative" if value in _ERROR else "neutral"
     return f'<span class="tag tag-{style}">{_e(label or _STATUS.get(value, value))}</span>'
 
 
-def _table(columns: tuple[str, ...], rows: list[tuple[str, ...]], message: str) -> str:
+def _table(columns: tuple[str, ...], rows: list[tuple[str, ...]], message: str,
+           *, empty_heading: str = "Пока пусто", table_label: str = "Таблица данных") -> str:
     if not rows:
         return (
-            '<div class="empty"><span class="empty-mark">◇</span><strong>Пока пусто</strong>'
+            f'<div class="empty"><span class="empty-mark">◇</span><strong>{_e(empty_heading)}</strong>'
             f'<p>{_e(message)}</p></div>'
         )
     heads = "".join(f'<th scope="col">{_e(c)}</th>' for c in columns)
     cells = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in row) + "</tr>" for row in rows)
     return (
-        '<div class="responsive-table" role="region" aria-label="Таблица данных" tabindex="0">'
+        f'<div class="responsive-table" role="region" aria-label="{_e(table_label)}" tabindex="0">'
         f'<table><thead><tr>{heads}</tr></thead><tbody>{cells}</tbody></table></div>'
     )
 
 
-def _pagination(section: str, total: int, current: int, *, extra: str = "") -> str:
+def _pagination(section: str, total: int, current: int, *, extra: str = "", language: str = "ru") -> str:
+    english = language == "en"
     total_pages = max(1, (total + 24) // 25)
     if total_pages <= 1:
-        return f'<p class="pagination-hint">Всего записей: {total}</p>'
+        summary = f"Total: {total}" if english else f"Всего записей: {total}"
+        return f'<p class="pagination-hint">{summary}</p>'
     previous = max(1, current - 1)
     following = min(total_pages, current + 1)
     base = f"/cabinet?section={section}" + extra
+    next_label = "Next →" if english else "Вперёд →"
+    summary = (f"Page {current} of {total_pages} · Total: {total}" if english
+               else f"Страница {current} из {total_pages} · {total} записей")
     return (
         '<div class="pagination">'
-        f'<span>Страница {current} из {total_pages} · {total} записей</span>'
+        f'<span>{summary}</span>'
         f'<a class="button button-secondary" href="{base}&page={previous}"'
-        f' {"aria-disabled=true tabindex=-1" if current <= 1 else ""}>← Назад</a>'
+        f' {"aria-disabled=true tabindex=-1" if current <= 1 else ""}>{"← Previous" if english else "← Назад"}</a>'
         f'<a class="button button-secondary" href="{base}&page={following}"'
-        f' {"aria-disabled=true tabindex=-1" if current >= total_pages else ""}>Вперёд →</a>'
+        f' {"aria-disabled=true tabindex=-1" if current >= total_pages else ""}>{next_label}</a>'
         '</div>'
     )
 
@@ -208,7 +215,7 @@ def page_html(
     bot = settings.telegram_bot_username or "apineurobrobot"
     info = (
         '<div class="toast-success" role="status">'
-        '<span aria-hidden="true">✓</span> Изменения сохранены</div>'
+        f'<span aria-hidden="true">✓</span> {label("Изменения сохранены")}</div>'
         if notice == "updated"
         else ""
     )
@@ -227,6 +234,8 @@ def page_html(
         '<a href="/cabinet/admin/web-referrals" class="nav-item">Веб-рефералы · админ</a>'
         if settings.admin_telegram_id and partner.telegram_id == settings.admin_telegram_id else ""
     )
+    if admin_link and settings.founder_sales_enabled:
+        admin_link += f'<a href="/cabinet/admin/sales?lang={language}" class="nav-item">Sales · admin</a>'
     notification_label = label("Уведомления") + (f" ({unread_count})" if unread_count else "")
     other_locale = "ru" if language == "en" else "en"
     other_label = "Русский" if language == "en" else "English"
@@ -310,7 +319,27 @@ def _stats(cards: list[tuple[str, str, str]]) -> str:
     return '<div class="metric-grid">' + "".join(result) + "</div>"
 
 
-def _bars(daily: list[tuple[str, int, Decimal]], *, metric: str) -> str:
+_EN_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def _usage_count(value: int, language: str) -> str:
+    return f"{value:,}" if language == "en" else str(value)
+
+
+def _usage_day(value: date, *, include_year: bool = False) -> str:
+    base = f"{value.day} {_EN_MONTHS[value.month - 1]}"
+    return f"{base} {value.year}" if include_year else base
+
+
+def _usage_datetime(value: object, language: str) -> str:
+    if language != "en" or not isinstance(value, datetime):
+        return _dt(value)
+    aware = value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+    return f"{_usage_day(aware.date(), include_year=True)}, {aware:%H:%M}"
+
+
+def _bars(daily: list[tuple[str, int, Decimal]], *, metric: str, language: str = "ru") -> str:
+    english = language == "en"
     dates = [datetime.now(UTC).date() - timedelta(days=offset) for offset in range(13, -1, -1)]
     records = {day: (number, amount) for day, number, amount in daily}
     amounts = [
@@ -321,23 +350,41 @@ def _bars(daily: list[tuple[str, int, Decimal]], *, metric: str) -> str:
     elements = []
     for day, amount in zip(dates, amounts, strict=True):
         percent = max(Decimal("2"), (amount / peak) * 100)
-        label = str(int(amount)) if metric == "requests" else _rub(amount)
+        label = _usage_count(int(amount), language) if metric == "requests" else _rub(amount)
+        stamp = _usage_day(day, include_year=True) if english else day.isoformat()
+        tick = _usage_day(day) if english else day.strftime("%d.%m")
         elements.append(
-            f'<div class="chart-column" title="{_e(day.isoformat())}: {_e(label)}">'
+            f'<div class="chart-column" title="{_e(stamp)}: {_e(label)}">'
             f'<span class="chart-bar" style="height:{percent:.1f}%"></span>'
-            f'<span class="chart-tick">{day.strftime("%d.%m")}</span></div>'
+            f'<span class="chart-tick">{_e(tick)}</span></div>'
         )
+    chart_label = (
+        "Requests by day, last 14 days" if metric == "requests" else "Actual charges by day, last 14 days"
+    ) if english else "Активность за последние 14 дней"
     return (
-        '<div class="chart" role="img" aria-label="Активность за последние 14 дней">'
+        f'<div class="chart" role="img" aria-label="{chart_label}">'
         + "".join(elements) + "</div>"
     )
 
 
-def _generation_rows(gens: list[Generation], *, details: bool = True) -> list[tuple[str, ...]]:
+_REQUEST_STATUS_EN = {
+    "queued": "Queued", "submitting": "Submitting", "processing": "Processing",
+    "completed": "Completed", "failed": "Failed", "cancelled": "Cancelled", "timeout": "Timed out",
+}
+
+
+def _request_status_label(value: str, language: str) -> str | None:
+    return _REQUEST_STATUS_EN.get(value) if language == "en" else None
+
+
+def _generation_rows(
+    gens: list[Generation], *, details: bool = True, language: str = "ru", localize_dates: bool = False,
+) -> list[tuple[str, ...]]:
     result = []
+    locale_suffix = "&amp;lang=en" if language == "en" else ""
     for gen in gens:
         identifier = (
-            f'<a href="/cabinet?section=logs&generation={quote(gen.id)}" class="mono-link">'
+            f'<a href="/cabinet?section=logs&generation={quote(gen.id)}{locale_suffix}" class="mono-link">'
             f'{_e(gen.id[:8])}…</a>'
             if details
             else f'<code>{_e(gen.id[:8])}</code>'
@@ -345,42 +392,111 @@ def _generation_rows(gens: list[Generation], *, details: bool = True) -> list[tu
         result.append((
             identifier,
             f'<span class="model-name">{_e(gen.model_slug)}</span>',
-            _status(gen.status),
+            _status(gen.status, display=_request_status_label(gen.status, language)),
             _e(_rub(gen.actual_charge_rub)) if gen.actual_charge_rub is not None else "—",
-            _e(_dt(gen.created_at)),
+            _e(_usage_datetime(gen.created_at, language) if localize_dates else _dt(gen.created_at)),
         ))
     return result
 
 
+_USAGE_EN = {
+    'РАБОЧЕЕ ПРОСТРАНСТВО / OVERVIEW': 'WORKSPACE / OVERVIEW',
+    'Обзор использования': 'API overview',
+    'Контролируйте запросы, расходы и доступ к API в одном месте.': (
+        'Track requests, spending, and API access in one place.'
+    ),
+    '+ Создать API-ключ': '+ Create an API key',
+    'Доступный баланс': 'Available balance',
+    'С учётом кредитного лимита': 'Includes credit limit',
+    'Расход за 30 дней': '30-day spend',
+    'Фактические списания': 'Actual charges',
+    'Запросов за 30 дней': 'Requests in the last 30 days',
+    'Успешно': 'Successful',
+    'Активных API-ключей': 'Active API keys',
+    'Управление доступом': 'Manage access',
+    'Динамика запросов': 'Request volume',
+    'Последние 14 дней': 'Last 14 days',
+    'Подробная аналитика ↗': 'Analytics ↗',
+    'Последние запросы': 'Recent requests',
+    'Состояние задач и реальные списания': 'Request status and actual charges',
+    'Все запросы ↗': 'All requests ↗',
+    'ID запроса': 'Request ID',
+    'Модель': 'Model',
+    'Статус': 'Status',
+    'Списано': 'Charged',
+    'Дата UTC': 'Date (UTC)',
+    'Запросы появятся после первой генерации.': 'Requests appear after your first generation.',
+    'API-ключи': 'API keys',
+    'Последние ключи вашего проекта': 'Recent keys for your project',
+    'Управление ключами ↗': 'Manage keys ↗',
+    'Название': 'Name',
+    'Префикс': 'Prefix',
+    'У вас пока нет API-ключей.': 'No API keys yet.',
+    'УСЛУГИ / ANALYTICS': 'USAGE / ANALYTICS',
+    'Аналитика': 'Analytics',
+    'Траты и объём API-запросов по моделям, за выбранный период.': (
+        'API requests and spending by model for the selected period.'
+    ),
+    'Период': 'Period',
+    'Запросов': 'Requests',
+    'Рублёвый биллинг': 'Billed in RUB',
+    'Успешных': 'Successful',
+    'Завершено без ошибки': 'Completed without error',
+    'Неуспешных': 'Unsuccessful',
+    'Ошибки и отмены': 'Errors and cancellations',
+    'Объём запросов': 'Request volume',
+    'По дням · 14 последних дней': 'By day · last 14 days',
+    'Расходы': 'Spend',
+    'Фактические списания, ₽': 'Actual charges, ₽',
+    'Использование по моделям': 'Usage by model',
+    'Модели с наибольшими расходами': 'Models with the highest spend',
+    'Экспорт CSV ↧': 'Export CSV ↧',
+    'Расход': 'Spend',
+    'Данных за этот период пока нет.': 'No data for this period.',
+}
+
+
 def overview_view(
-    partner: Partner, usage: dict, recent: list[Generation], keys_count: int, recent_keys: list[ApiKey]
+    partner: Partner, usage: dict, recent: list[Generation], keys_count: int, recent_keys: list[ApiKey],
+    *, language: str = "ru",
 ) -> str:
+    english = language == "en"
+    locale_suffix = "&amp;lang=en" if english else ""
+
+    def label(value: str) -> str:
+        return _USAGE_EN.get(value, value) if english else value
+
+    key_action = label("+ Создать API-ключ")
+    success_hint = f'{label("Успешно")}: {_usage_count(usage["completed"], language)}'
     title = _heading(
-        "РАБОЧЕЕ ПРОСТРАНСТВО / OVERVIEW",
-        "Обзор использования",
-        "Контролируйте запросы, расходы и доступ к API в одном месте.",
-        '<a class="button button-primary" href="/cabinet?section=keys">+ Создать API-ключ</a>',
+        label("РАБОЧЕЕ ПРОСТРАНСТВО / OVERVIEW"),
+        label("Обзор использования"),
+        label("Контролируйте запросы, расходы и доступ к API в одном месте."),
+        f'<a class="button button-primary" href="/cabinet?section=keys{locale_suffix}">{key_action}</a>',
     )
     cards = _stats([
-        ("Доступный баланс", _rub(partner.available_balance_rub), "С учётом кредитного лимита"),
-        ("Расход за 30 дней", _rub(usage["spent"]), "Фактические списания"),
-        ("Запросов за 30 дней", str(usage["requests"]), f'Успешно: {usage["completed"]}'),
-        ("Активных API-ключей", str(keys_count), "Управление доступом"),
+        (label("Доступный баланс"), _rub(partner.available_balance_rub), label("С учётом кредитного лимита")),
+        (label("Расход за 30 дней"), _rub(usage["spent"]), label("Фактические списания")),
+        (label("Запросов за 30 дней"), _usage_count(usage["requests"], language), success_hint),
+        (label("Активных API-ключей"), _usage_count(keys_count, language), label("Управление доступом")),
     ])
     chart = (
         '<section class="surface chart-surface"><div class="section-top">'
-        '<div><h2>Динамика запросов</h2><p>Последние 14 дней</p></div>'
-        '<a href="/cabinet?section=activity" class="text-link">Подробная аналитика ↗</a></div>'
-        + _bars(usage["daily"], metric="requests") + "</section>"
+        f'<div><h2>{label("Динамика запросов")}</h2><p>{label("Последние 14 дней")}</p></div>'
+        f'<a href="/cabinet?section=activity{locale_suffix}" class="text-link">'
+        f'{label("Подробная аналитика ↗")}</a></div>'
+        + _bars(usage["daily"], metric="requests", language=language) + "</section>"
     )
-    log_rows = _generation_rows(recent)
+    log_rows = _generation_rows(recent, language=language, localize_dates=True)
     recent_html = (
-        '<section class="surface"><div class="section-top"><div><h2>Последние запросы</h2>'
-        '<p>Состояние задач и реальные списания</p></div>'
-        '<a class="text-link" href="/cabinet?section=logs">Все запросы ↗</a></div>'
+        f'<section class="surface"><div class="section-top"><div><h2>{label("Последние запросы")}</h2>'
+        f'<p>{label("Состояние задач и реальные списания")}</p></div>'
+        f'<a class="text-link" href="/cabinet?section=logs{locale_suffix}">{label("Все запросы ↗")}</a></div>'
         + _table(
-            ("ID запроса", "Модель", "Статус", "Списано", "Дата UTC"),
-            log_rows, "Запросы появятся после первой генерации.",
+            (label("ID запроса"), label("Модель"), label("Статус"), label("Списано"), label("Дата UTC")),
+            log_rows, label("Запросы появятся после первой генерации."),
+            empty_heading="No requests yet" if english else "Пока пусто",
+            table_label=label("Последние запросы") if english else "Таблица данных",
         )
         + "</section>"
     )
@@ -388,56 +504,100 @@ def overview_view(
         (
             f'<strong>{_e(key.name)}</strong>',
             f'<code>{_e(key.key_prefix)}••••</code>',
-            _status("completed") if key.is_active else _status("cancelled"),
+            _key_status(key.is_active, language),
         )
         for key in recent_keys
     ]
     keys_html = (
-        '<section class="surface"><div class="section-top"><div><h2>API-ключи</h2>'
-        '<p>Последние ключи вашего проекта</p></div>'
-        '<a class="text-link" href="/cabinet?section=keys">Управление ключами ↗</a></div>'
-        + _table(("Название", "Префикс", "Статус"), key_rows, "У вас пока нет API-ключей.")
+        f'<section class="surface"><div class="section-top"><div><h2>{label("API-ключи")}</h2>'
+        f'<p>{label("Последние ключи вашего проекта")}</p></div>'
+        f'<a class="text-link" href="/cabinet?section=keys{locale_suffix}">{label("Управление ключами ↗")}</a></div>'
+        + _table(
+            (label("Название"), label("Префикс"), label("Статус")), key_rows, label("У вас пока нет API-ключей."),
+            empty_heading="No keys yet" if english else "Пока пусто",
+            table_label=label("API-ключи") if english else "Таблица данных",
+        )
         + "</section>"
     )
     return title + cards + chart + recent_html + keys_html
 
 
-def activity_view(usage: dict) -> str:
+def activity_view(usage: dict, *, language: str = "ru") -> str:
+    english = language == "en"
+    locale_suffix = "&amp;lang=en" if english else ""
+
+    def label(value: str) -> str:
+        return _USAGE_EN.get(value, value) if english else value
+
     period = usage["days"]
     days_links = "".join(
-        f'<a class="period-tab {"selected" if days == period else ""}" href="/cabinet?section=activity&days={days}">'
-        f'{days} дней</a>' for days in (7, 30, 90)
+        f'<a class="period-tab {"selected" if days == period else ""}"'
+        f' href="/cabinet?section=activity&days={days}{locale_suffix}"'
+        f'{" aria-current=page" if english and days == period else ""}>'
+        f'{days} {"days" if english else "дней"}</a>' for days in (7, 30, 90)
     )
     title = _heading(
-        "УСЛУГИ / ANALYTICS", "Аналитика",
-        "Траты и объём API-запросов по моделям, за выбранный период.",
-        f'<div class="period-tabs" aria-label="Период">{days_links}</div>',
+        label("УСЛУГИ / ANALYTICS"), label("Аналитика"),
+        label("Траты и объём API-запросов по моделям, за выбранный период."),
+        f'<div class="period-tabs" aria-label="{label("Период")}">{days_links}</div>',
     )
+    period_hint = f"Last {period} days" if english else f"Последние {period} дней"
     cards = _stats([
-        ("Запросов", str(usage["requests"]), f"Последние {period} дней"),
-        ("Списано", _rub(usage["spent"]), "Рублёвый биллинг"),
-        ("Успешных", str(usage["completed"]), "Завершено без ошибки"),
-        ("Неуспешных", str(usage["failed"]), "Ошибки и отмены"),
+        (label("Запросов"), _usage_count(usage["requests"], language), period_hint),
+        (label("Списано"), _rub(usage["spent"]), label("Рублёвый биллинг")),
+        (label("Успешных"), _usage_count(usage["completed"], language), label("Завершено без ошибки")),
+        (label("Неуспешных"), _usage_count(usage["failed"], language), label("Ошибки и отмены")),
     ])
     charts = (
         '<div class="analytics-grid"><section class="surface chart-surface">'
-        '<div class="section-top"><div><h2>Объём запросов</h2><p>По дням · 14 последних дней</p></div></div>'
-        + _bars(usage["daily"], metric="requests")
+        f'<div class="section-top"><div><h2>{label("Объём запросов")}</h2>'
+        f'<p>{label("По дням · 14 последних дней")}</p></div></div>'
+        + _bars(usage["daily"], metric="requests", language=language)
         + '</section><section class="surface chart-surface"><div class="section-top">'
-        '<div><h2>Расходы</h2><p>Фактические списания, ₽</p></div></div>'
-        + _bars(usage["daily"], metric="spent") + "</section></div>"
+        f'<div><h2>{label("Расходы")}</h2><p>{label("Фактические списания, ₽")}</p></div></div>'
+        + _bars(usage["daily"], metric="spent", language=language) + "</section></div>"
     )
     rows = [
-        (_e(model), _e(count), f'<strong>{_e(_rub(spent))}</strong>')
+        (_e(model), _e(_usage_count(count, language)), f'<strong>{_e(_rub(spent))}</strong>')
         for model, count, spent in usage["models"]
     ]
     return (
         title + cards + charts + '<section class="surface"><div class="section-top"><div>'
-        '<h2>Использование по моделям</h2><p>Модели с наибольшими расходами</p></div>'
-        '<a class="text-link" href="/cabinet/export/logs">Экспорт CSV ↧</a></div>'
-        + _table(("Модель", "Запросов", "Расход"), rows, "Данных за этот период пока нет.")
+        f'<h2>{label("Использование по моделям")}</h2><p>{label("Модели с наибольшими расходами")}</p></div>'
+        f'<a class="text-link" href="/cabinet/export/logs">{label("Экспорт CSV ↧")}</a></div>'
+        + _table(
+            (label("Модель"), label("Запросов"), label("Расход")), rows, label("Данных за этот период пока нет."),
+            empty_heading="No activity yet" if english else "Пока пусто",
+            table_label=label("Использование по моделям") if english else "Таблица данных",
+        )
         + "</section>"
     )
+
+
+_LOGS_EN = {
+    'УСЛУГИ / LOGS': 'USAGE / LOGS',
+    'Журнал запросов': 'Request history',
+    'История генераций с фильтрами и фактической стоимостью.': 'Filter generation history and see actual charges.',
+    '↓ Экспорт CSV': '↓ Export CSV',
+    'Любой статус': 'Any status',
+    'Модель': 'Model',
+    'Например, kling...': 'For example, kling...',
+    'Статус': 'Status',
+    'Применить': 'Apply',
+    'Сбросить': 'Clear',
+    'Запрос': 'Request',
+    'Закрыть ✕': 'Close ✕',
+    'Разрешение': 'Resolution',
+    'Длительность': 'Duration',
+    'с': 's',
+    'Списано': 'Charged',
+    'Открыть результат в песочнице →': 'Open result in Playground →',
+    'Создан': 'Created',
+    'Завершён': 'Finished',
+    'ID запроса': 'Request ID',
+    'Дата UTC': 'Date UTC',
+    'Запросов с такими фильтрами нет.': 'No requests match these filters.',
+}
 
 
 def logs_view(
@@ -447,56 +607,71 @@ def logs_view(
     selected_status: str,
     selected_model: str,
     detail: Generation | None,
+    *, language: str = "ru",
 ) -> str:
+    english = language == "en"
+    locale_suffix = "&amp;lang=en" if english else ""
+
+    def label(value: str) -> str:
+        return _LOGS_EN.get(value, value) if english else value
+
     title = _heading(
-        "УСЛУГИ / LOGS", "Журнал запросов",
-        "История генераций с фильтрами и фактической стоимостью.",
-        '<a class="button button-secondary" href="/cabinet/export/logs">↓ Экспорт CSV</a>',
+        label("УСЛУГИ / LOGS"), label("Журнал запросов"),
+        label("История генераций с фильтрами и фактической стоимостью."),
+        f'<a class="button button-secondary" href="/cabinet/export/logs">{label("↓ Экспорт CSV")}</a>',
     )
     options = [("", "Любой статус"), ("queued", "В очереди"), ("processing", "В работе"),
                ("completed", "Завершено"), ("failed", "Ошибка"), ("cancelled", "Отменено")]
     select_status = "".join(
-        f'<option value="{_e(v)}" {"selected" if v == selected_status else ""}>{_e(label)}</option>'
-        for v, label in options
+        f'<option value="{_e(v)}" {"selected" if v == selected_status else ""}>'
+        f'{_e(_request_status_label(v, language) or label(ru))}</option>'
+        for v, ru in options
     )
+    locale_field = '<input type="hidden" name="lang" value="en">' if english else ""
     filters = (
         '<form class="filterbar" method="get" action="/cabinet">'
-        '<input type="hidden" name="section" value="logs">'
-        '<label>Модель<input type="search" name="model" maxlength="80"'
-        f' placeholder="Например, kling..." value="{_e(selected_model)}"></label>'
-        f'<label>Статус<select name="status">{select_status}</select></label>'
-        '<button class="button button-secondary" type="submit">Применить</button>'
-        '<a class="text-link" href="/cabinet?section=logs">Сбросить</a></form>'
+        f'<input type="hidden" name="section" value="logs">{locale_field}'
+        f'<label>{label("Модель")}<input type="search" name="model" maxlength="80"'
+        f' placeholder="{label("Например, kling...")}" value="{_e(selected_model)}"></label>'
+        f'<label>{label("Статус")}<select name="status">{select_status}</select></label>'
+        f'<button class="button button-secondary" type="submit">{label("Применить")}</button>'
+        f'<a class="text-link" href="/cabinet?section=logs{locale_suffix}">{label("Сбросить")}</a></form>'
     )
     detail_html = ""
     if detail is not None:
         prompt = detail.prompt[:1800] if detail.prompt else ""
+        detail_status = _status(detail.status, display=_request_status_label(detail.status, language))
+        detail_url = f"/cabinet?section=playground&amp;generation_id={_e(detail.id)}{locale_suffix}"
         detail_html = (
             '<section class="surface detail-surface"><div class="section-top"><div>'
-            f'<h2>Запрос {_e(detail.id)}</h2><p>{_e(detail.model_slug)} · {_e(detail.mode)}</p></div>'
-            '<a class="text-link" href="/cabinet?section=logs">Закрыть ✕</a></div>'
+            f'<h2>{label("Запрос")} {_e(detail.id)}</h2><p>{_e(detail.model_slug)} · {_e(detail.mode)}</p></div>'
+            f'<a class="text-link" href="/cabinet?section=logs{locale_suffix}">{label("Закрыть ✕")}</a></div>'
             '<div class="detail-grid">'
-            f'<div><span>Статус</span>{_status(detail.status)}</div>'
-            f'<div><span>Разрешение</span><strong>{_e(detail.resolution)}</strong></div>'
-            f'<div><span>Длительность</span><strong>{_e(detail.duration_seconds)} с</strong></div>'
-            f'<div><span>Списано</span><strong>{_e(_rub(detail.actual_charge_rub))}</strong></div></div>'
-            f'<a class="button button-secondary" href="/cabinet?section=playground&amp;generation_id={_e(detail.id)}">'
-            'Открыть результат в песочнице →</a>'
-            '<h3>Запрос</h3>'
+            f'<div><span>{label("Статус")}</span>{detail_status}</div>'
+            f'<div><span>{label("Разрешение")}</span><strong>{_e(detail.resolution)}</strong></div>'
+            f'<div><span>{label("Длительность")}</span>'
+            f'<strong>{_e(detail.duration_seconds)} {label("с")}</strong></div>'
+            f'<div><span>{label("Списано")}</span><strong>{_e(_rub(detail.actual_charge_rub))}</strong></div></div>'
+            f'<a class="button button-secondary" href="{detail_url}">'
+            f'{label("Открыть результат в песочнице →")}</a>'
+            f'<h3>{label("Запрос")}</h3>'
             f'<pre class="prompt-preview">{_e(prompt)}</pre>'
-            f'<p class="small-muted">Создан: {_e(_dt(detail.created_at))} UTC'
-            f' · Завершён: {_e(_dt(detail.client_finalized_at))} UTC</p></section>'
+            f'<p class="small-muted">{label("Создан")}: {_e(_dt(detail.created_at))} UTC'
+            f' · {label("Завершён")}: {_e(_dt(detail.client_finalized_at))} UTC</p></section>'
         )
     return (
         title + detail_html + '<section class="surface">' + filters
         + _table(
-            ("ID запроса", "Модель", "Статус", "Списано", "Дата UTC"),
-            _generation_rows(gens),
-            "Запросов с такими фильтрами нет.",
+            tuple(map(label, ("ID запроса", "Модель", "Статус", "Списано", "Дата UTC"))),
+            _generation_rows(gens, language=language),
+            label("Запросов с такими фильтрами нет."),
+            empty_heading="No results" if english else "Пока пусто",
+            table_label="Request history" if english else "Таблица данных",
         )
         + _pagination(
             "logs", total, current,
-            extra=f"&status={quote(selected_status)}&model={quote(selected_model)}",
+            extra=f"&status={quote(selected_status)}&model={quote(selected_model)}" + locale_suffix,
+            language=language,
         )
         + "</section>"
     )
@@ -602,9 +777,68 @@ async def models_view(
     )
 
 
-def _key_actions(key: ApiKey, csrf: str) -> str:
+_KEYS_EN = {
+    'Отключён': 'Disabled',
+    'Секрет подписи (новый, необязательно)': 'Signing secret (new, optional)',
+    'Не менее 16 символов': 'At least 16 characters',
+    'Сохранить': 'Save',
+    'Отозвать этот API-ключ? Это действие необратимо.': 'Revoke this API key? This cannot be undone.',
+    'Отозвать': 'Revoke',
+    'УПРАВЛЕНИЕ / API KEYS': 'MANAGEMENT / API KEYS',
+    'API-ключи': 'API keys',
+    'Создавайте отдельные ключи для разных интеграций и отзывайте скомпрометированные.': (
+        'Create separate keys for integrations and revoke compromised keys.'
+    ),
+    'Создать новый ключ': 'Create a new key',
+    'Полное значение показывается только один раз. Сохраните его в менеджере секретов.': (
+        'The full key is shown once. Save it in your secrets manager.'
+    ),
+    'Название ключа': 'Key name',
+    '+ Создать ключ': '+ Create key',
+    'Не настроен': 'Not configured',
+    'Ваши ключи': 'Your keys',
+    'Секреты не хранятся в интерфейсе.': 'Secrets are not stored in the interface.',
+    'Название': 'Name',
+    'Префикс': 'Prefix',
+    'Активность': 'Activity',
+    'Действия': 'Actions',
+    'Создайте первый API-ключ.': 'Create your first API key.',
+    'API-ключ создан': 'API key created',
+    'Скопируйте и сохраните ключ сейчас. Повторно его посмотреть нельзя.': (
+        'Copy and save the key now. You will not be able to view it again.'
+    ),
+    'Копировать': 'Copy',
+    "Не отправляйте ключ в чаты, не вставляйте в браузерные приложения и не добавляйте в Git.": (
+        "Do not share the key in chats, embed it in browser apps, or commit it to Git."
+    ),
+    'Вернуться к API-ключам →': 'Back to API keys →',
+    'Пока пусто': 'No keys yet',
+}
+
+
+def _keys_label(value: str, language: str) -> str:
+    return _KEYS_EN.get(value, value) if language == "en" else value
+
+
+def _key_status(active: bool, language: str) -> str:
+    if language != "en":
+        return _status("completed" if active else "cancelled")
+    if active:
+        return '<span class="tag tag-positive">Active</span>'
+    return '<span class="tag tag-negative">Disabled</span>'
+
+
+def _key_count(count: int, language: str) -> str:
+    return f"{count} active" if language == "en" else f"{count} активных"
+
+
+def _key_actions(key: ApiKey, csrf: str, *, language: str = "ru") -> str:
+    def label(value: str) -> str:
+        return _keys_label(value, language)
+
+    revoke_confirm = _e(label("Отозвать этот API-ключ? Это действие необратимо."))
     if not key.is_active:
-        return '<span class="small-muted">Отключён</span>'
+        return f'<span class="small-muted">{label("Отключён")}</span>'
     return (
         '<div class="key-actions"><details><summary class="text-link">Webhook</summary>'
         '<form method="post" action="/cabinet/action" class="inline-form">'
@@ -614,49 +848,53 @@ def _key_actions(key: ApiKey, csrf: str) -> str:
         '<label>HTTPS webhook URL'
         f'<input type="url" name="webhook_url" value="{_e(key.webhook_url or "")}"'
         ' placeholder="https://example.com/webhook" maxlength="2048"></label>'
-        '<label>Секрет подписи (новый, необязательно)'
+        f'<label>{label("Секрет подписи (новый, необязательно)")}'
         '<input type="password" name="webhook_secret" minlength="16" maxlength="4096"'
-        ' autocomplete="new-password" placeholder="Не менее 16 символов"></label>'
-        '<button class="button button-secondary" type="submit">Сохранить</button></form></details>'
-        '<form method="post" action="/cabinet/action" data-confirm="Отозвать этот API-ключ? Это действие необратимо.">'
+        f' autocomplete="new-password" placeholder="{label("Не менее 16 символов")}"></label>'
+        f'<button class="button button-secondary" type="submit">{label("Сохранить")}</button></form></details>'
+        f'<form method="post" action="/cabinet/action" data-confirm="{revoke_confirm}">'
         '<input type="hidden" name="action" value="revoke_key">'
         f'<input type="hidden" name="csrf" value="{_e(csrf)}">'
         f'<input type="hidden" name="key_id" value="{_e(key.id)}">'
-        '<button class="button-link-danger" type="submit">Отозвать</button></form></div>'
+        f'<button class="button-link-danger" type="submit">{label("Отозвать")}</button></form></div>'
     )
 
 
-def keys_view(keys: list[ApiKey], csrf: str) -> str:
+def keys_view(keys: list[ApiKey], csrf: str, *, language: str = "ru") -> str:
+    def label(value: str) -> str:
+        return _keys_label(value, language)
+
     title = _heading(
-        "УПРАВЛЕНИЕ / API KEYS",
-        "API-ключи",
-        "Создавайте отдельные ключи для разных интеграций и отзывайте скомпрометированные.",
+        label("УПРАВЛЕНИЕ / API KEYS"),
+        label("API-ключи"),
+        label("Создавайте отдельные ключи для разных интеграций и отзывайте скомпрометированные."),
     )
     form = (
-        '<section class="surface action-surface"><div><h2>Создать новый ключ</h2>'
-        '<p>Полное значение показывается только один раз. Сохраните его в менеджере секретов.</p></div>'
+        f'<section class="surface action-surface"><div><h2>{label("Создать новый ключ")}</h2>'
+        f'<p>{label("Полное значение показывается только один раз. Сохраните его в менеджере секретов.")}</p></div>'
         '<form method="post" action="/cabinet/action" class="create-key-form">'
         '<input type="hidden" name="action" value="create_key">'
         f'<input type="hidden" name="csrf" value="{_e(csrf)}">'
-        '<label>Название ключа<input type="text" name="name" minlength="2" maxlength="120"'
+        f'<label>{label("Название ключа")}<input type="text" name="name" minlength="2" maxlength="120"'
         ' required placeholder="Production backend"></label>'
-        '<button class="button button-primary" type="submit">+ Создать ключ</button></form></section>'
+        f'<button class="button button-primary" type="submit">{label("+ Создать ключ")}</button></form></section>'
     )
     rows = [
         (
             f'<strong>{_e(key.name)}</strong><small class="model-id">{_e(_dt(key.created_at))} UTC</small>',
             f'<code>{_e(key.key_prefix)}••••••</code>',
-            _status("completed") if key.is_active else _status("cancelled"),
-            _e(key.webhook_url or "Не настроен"),
-            _key_actions(key, csrf),
+            _key_status(key.is_active, language),
+            _e(key.webhook_url or label("Не настроен")),
+            _key_actions(key, csrf, language=language),
         )
         for key in keys
     ]
     return (
         title + form + '<section class="surface"><div class="section-top"><div>'
-        '<h2>Ваши ключи</h2><p>Секреты не хранятся в интерфейсе.</p></div>'
-        f'<span class="counter">{sum(bool(key.is_active) for key in keys)} активных</span></div>'
-        + _table(("Название", "Префикс", "Активность", "Webhook", "Действия"), rows, "Создайте первый API-ключ.")
+        f'<h2>{label("Ваши ключи")}</h2><p>{label("Секреты не хранятся в интерфейсе.")}</p></div>'
+        f'<span class="counter">{_key_count(sum(bool(key.is_active) for key in keys), language)}</span></div>'
+        + _table(tuple(map(label, ("Название", "Префикс", "Активность", "Webhook", "Действия"))),
+                 rows, label("Создайте первый API-ключ."), empty_heading=label("Пока пусто"))
         + "</section>"
     )
 
@@ -1028,18 +1266,21 @@ def settings_view(
     return title + profile + email + security
 
 
-def secret_page(partner: Partner, csrf: str, token: str) -> HTMLResponse:
+def secret_page(partner: Partner, csrf: str, token: str, *, language: str = "ru") -> HTMLResponse:
     """A no-store one-time key response; never persisted to localStorage."""
+    def label(value: str) -> str:
+        return _keys_label(value, language)
+
+    warning = label("Не отправляйте ключ в чаты, не вставляйте в браузерные приложения и не добавляйте в Git.")
     body = (
-        '<div class="secret-container"><span class="eyebrow">УПРАВЛЕНИЕ / API KEYS</span>'
-        '<div class="secret-icon">✓</div><h1>API-ключ создан</h1>'
-        '<p>Скопируйте и сохраните ключ сейчас. Повторно его посмотреть нельзя.</p>'
+        f'<div class="secret-container"><span class="eyebrow">{label("УПРАВЛЕНИЕ / API KEYS")}</span>'
+        f'<div class="secret-icon">✓</div><h1>{label("API-ключ создан")}</h1>'
+        f'<p>{label("Скопируйте и сохраните ключ сейчас. Повторно его посмотреть нельзя.")}</p>'
         '<div class="secret-field"><code id="new-api-key">' + _e(token) + '</code>'
         '<button type="button" class="button button-primary" data-copy-target="new-api-key">'
-        'Копировать</button></div>'
-        '<p class="warning-note">Не отправляйте ключ в чаты, не вставляйте в браузерные приложения '
-        'и не добавляйте в Git.</p>'
-        '<a href="/cabinet?section=keys" class="button button-secondary">Вернуться к API-ключам →</a>'
+        f'{label("Копировать")}</button></div>'
+        f'<p class="warning-note">{warning}</p>'
+        f'<a href="/cabinet?section=keys" class="button button-secondary">{label("Вернуться к API-ключам →")}</a>'
         '</div>'
     )
-    return page_html(partner, "keys", body, csrf)
+    return page_html(partner, "keys", body, csrf, language=language)

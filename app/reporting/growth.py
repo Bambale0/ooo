@@ -543,7 +543,7 @@ async def funding_csv(db: DbSession, date_from: datetime, date_to: datetime, par
     })
 
 
-async def growth_economics(db, start, end, partner_id=None):
+def _usage_query(start, end, partner_id=None, *, cohort=None):
     """Recognize usage once, on settlement. A legacy reserve may predate the range."""
     entry = LedgerEntry
     usage = entry.operation_type.in_(("generation_usage_charge", "generation_usage_adjustment"))
@@ -560,8 +560,11 @@ async def growth_economics(db, start, end, partner_id=None):
             "generation_usage_adjustment", "generation_usage_charge",
         )),
     )
+    if cohort is not None:
+        history = history.join(cohort, cohort.c.id == entry.partner_id)
     if partner_id is not None:
         history = history.where(entry.partner_id == str(partner_id))
+    history = history.add_columns(posted.label("posted"))
     history = history.group_by(entry.partner_id, entry.generation_id).having(posted >= start).cte("usage_history")
     g = Generation
     query = select(
@@ -573,13 +576,24 @@ async def growth_economics(db, start, end, partner_id=None):
         Partner.is_admin.is_(False),
         case((g.id.is_(None), True), else_=_commercial_generation()),
     )
+    if cohort is not None:
+        return query.add_columns(history.c.partner_id, history.c.posted)
+    return query
+
+
+def _verified_usage(net, events, canonical, status, billing, charge, fx, actual):
+    return (events == canonical == 1 and status == "completed" and billing == "charged"
+            and charge is not None and charge > 0 and charge == -net)
+
+
+async def growth_economics(db, start, end, partner_id=None):
+    query = _usage_query(start, end, partner_id)
     settled = unverified = missing = 0
     total = revenue = cost = Decimal(0)
     rows = await db.stream(query.execution_options(yield_per=500))
     try:
         async for net, events, canonical, status, billing, charge, fx, actual in rows:
-            if (events != 1 or canonical != 1 or status != "completed" or billing != "charged"
-                    or charge is None or charge <= 0 or charge != -net):
+            if not _verified_usage(net, events, canonical, status, billing, charge, fx, actual):
                 unverified += 1
                 continue
             settled += 1

@@ -595,6 +595,31 @@ async def test_react_integration_data_uses_session_and_contracts(portal_browser,
     assert "no-store" in missing.headers["cache-control"]
 
 
+async def test_react_integration_directory_has_agent_installer(portal_browser, db_session, portal_accounts):
+    own, _, _, _, raw_secret = portal_accounts
+    for slug, status in (("claude-opus-5-5", "production"), ("claude-sonnet-5-5", "draft")):
+        row = await db_session.scalar(select(Model).where(Model.slug == slug))
+        if row is None:
+            db_session.add(Model(slug=slug, name=slug, modality="chat", status=status))
+        else:
+            row.status = status
+    await db_session.commit()
+    await _authenticate(portal_browser, own)
+    response = await portal_browser.get("/cabinet/integration-data", params={"lang": "ru"})
+    assert response.status_code == 200
+    html = response.json()["agentGuidesHtml"]
+    assert 'id="agent-claude-code"' in html
+    assert 'data-agent-filename="neuronych-claude.cmd"' in html
+    assert 'data-agent-download-prefix=' in html
+    assert "/cabinet?section=keys" in html
+    assert '<option value="claude-opus-5-5">' in html
+    assert '<option value="claude-sonnet-5-5">' not in html
+    assert raw_secret not in response.text
+    assert "no-store" in response.headers["cache-control"]
+    english = await portal_browser.get("/cabinet/integration-data", params={"lang": "en"})
+    assert "Connect an AI agent" in english.json()["agentGuidesHtml"]
+
+
 async def test_packaged_react_shell_preserves_auth_and_classic_fallback(
     portal_browser, portal_accounts, monkeypatch, tmp_path,
 ):
@@ -995,3 +1020,124 @@ async def test_invoice_locale_preserves_payment_contract(
     row = next(item for item in workspace.json()["rows"] if item["id"] == invoice.id)
     assert row["amount"] == "1200.00" and row["checkout"] == "$14.29 USD" and row["status"] == "active"
     assert row["url"] == "https://app.lava.top/pay/locale-check" and method_label in row["method"]
+
+
+async def test_classic_keys_locale_preserves_tenant_actions_and_once_only_secret(
+    portal_browser, portal_accounts, monkeypatch,
+):
+    from app.dashboard import react_ui
+
+    monkeypatch.setattr(react_ui, "available", lambda: False)
+    own, other, own_key, foreign_key, raw_secret = portal_accounts
+    csrf = await _authenticate(portal_browser, own)
+    route = "/cabinet?section=keys&ui=classic"
+    for language, buttons in (
+        ("ru", ("Название ключа", "Отозвать", "Не настроен")),
+        ("en", ("Key name", "Revoke", "Not configured")),
+    ):
+        result = await portal_browser.get(route + "&lang=" + language)
+        assert result.status_code == 200 and f'<html lang="{language}">' in result.text
+        assert all(button in result.text for button in buttons)
+        assert "no-store" in result.headers["cache-control"]
+        assert 'method="post" action="/cabinet/action"' in result.text
+        for action in ("create_key", "revoke_key", "set_webhook"):
+            assert f'name="action" value="{action}"' in result.text
+        assert own_key.id in result.text and csrf in result.text
+        assert foreign_key.id not in result.text and raw_secret not in result.text
+    result = await _post(portal_browser, csrf, "create_key", name="Classic English key")
+    assert result.status_code == 200
+    assert "API key created" in result.text and "no-store" in result.headers["cache-control"]
+    minted = re.search(r'<code id="new-api-key">([^<]+)</code>', result.text).group(1)
+    result = await portal_browser.get(route + "&notice=updated")
+    assert "Changes saved" in result.text and minted not in result.text
+    portal_browser.cookies.clear()
+    await _authenticate(portal_browser, other)
+    result = await portal_browser.get(route + "&lang=en")
+    assert own_key.id not in result.text and foreign_key.id in result.text
+
+
+async def test_request_history_locale_preserves_tenant_amount_and_result_route(
+    portal_browser, portal_accounts, db_session, monkeypatch,
+):
+    from app.dashboard import react_ui
+
+    own, other, *_ = portal_accounts
+    monkeypatch.setattr(react_ui, "available", lambda: False)
+    await _authenticate(portal_browser, own)
+    own_generation = await db_session.scalar(select(Generation).where(Generation.partner_id == own.id))
+    other_generation = await db_session.scalar(select(Generation).where(Generation.partner_id == other.id))
+    own_generation.prompt = '<script>synthetic()</script>'
+    await db_session.commit()
+    base = "/cabinet?section=logs&ui=classic"
+    ru = await portal_browser.get(f"{base}&lang=ru&generation={own_generation.id}")
+    assert "Журнал запросов" in ru.text and "Завершено" in ru.text
+    en = await portal_browser.get(f"{base}&lang=en&generation={own_generation.id}&status=completed")
+    assert en.status_code == 200 and '<html lang="en">' in en.text
+    assert "Request history" in en.text and ">Completed<" in en.text and "18.50 ₽" in en.text
+    assert 'value="completed" selected' in en.text and other_generation.id not in en.text
+    assert "&lt;script&gt;synthetic()&lt;/script&gt;" in en.text and own_generation.prompt not in en.text
+    assert f"/cabinet?section=playground&amp;generation_id={own_generation.id}&amp;lang=en" in en.text
+    foreign = await portal_browser.get(f"{base}&lang=en&generation={other_generation.id}&status=failed")
+    assert "No requests match these filters." in foreign.text and other_generation.id not in foreign.text
+    projection = await portal_browser.get(
+        f"/cabinet/workspace-data?section=logs&lang=en&generation={own_generation.id}",
+    )
+    detail = projection.json()["detail"]
+    assert detail["id"] == own_generation.id and detail["status"] == "completed" and detail["amount"] == "18.50"
+    result = await portal_browser.get(
+        f"/cabinet?section=playground&ui=classic&lang=en&generation_id={own_generation.id}",
+    )
+    assert result.status_code == 200 and "<h2>Result</h2>" in result.text
+    assert "JSON response" in result.text
+
+
+async def test_classic_playground_composer_labels_change_not_form_contract(
+    portal_browser, portal_accounts, monkeypatch,
+):
+    from app.dashboard import react_ui
+
+    own, *_ = portal_accounts
+    monkeypatch.setattr(react_ui, "available", lambda: False)
+    csrf = await _authenticate(portal_browser, own)
+    route = "/cabinet?section=playground&ui=classic&lang="
+    for lang, labels in (
+        ("ru", ("Рассчитать стоимость", "Отправить платный запрос", "Опишите задачу")),
+        ("en", ("Calculate estimate", "Send paid request", "Describe what to generate")),
+    ):
+        result = await portal_browser.get(route + lang)
+        assert result.status_code == 200 and "no-store" in result.headers["cache-control"]
+        assert all(label in result.text for label in labels)
+        assert f'<meta name="playground-csrf" content="{csrf}">' in result.text
+        assert '<textarea id="pg-prompt" rows="4" required' in result.text
+        assert '<button type="submit" id="pg-run" class="button button-primary" disabled>' in result.text
+
+
+async def test_overview_and_activity_locale_keep_account_usage_and_rubles(
+    portal_browser, portal_accounts, monkeypatch,
+):
+    from app.dashboard import react_ui
+
+    own, *_ = portal_accounts
+    monkeypatch.setattr(react_ui, "available", lambda: False)
+    await _authenticate(portal_browser, own)
+    route = "/cabinet?ui=classic&section="
+    ru = await portal_browser.get(route + "overview&lang=ru")
+    en = await portal_browser.get(route + "overview&lang=en")
+    assert ru.status_code == en.status_code == 200 and '<html lang="en">' in en.text
+    assert "Обзор использования" in ru.text and "API overview" in en.text
+    assert "18.50 ₽" in ru.text and "18.50 ₽" in en.text
+    assert "gemini-own" in en.text and "foreign-model-hidden" not in en.text
+    assert "/cabinet?section=activity&amp;lang=en" in en.text
+    activity = await portal_browser.get(route + "activity&days=7")
+    assert activity.status_code == 200 and "Usage by model" in activity.text
+    assert 'days=7&amp;lang=en" aria-current=page>7 days' in activity.text
+    assert "gemini-own" in activity.text and "foreign-model-hidden" not in activity.text
+    assert "18.50 ₽" in activity.text and "800.00 ₽" not in activity.text
+    assert "/cabinet/export/logs" in activity.text
+    endpoint = "/cabinet/workspace-data?section=activity&days=7"
+    en_json = (await portal_browser.get(endpoint + "&lang=en")).json()
+    ru_json = (await portal_browser.get(endpoint + "&lang=ru")).json()
+    assert en_json == ru_json
+    assert en_json["usage"]["days"] == 7
+    assert en_json["usage"]["spent"] == "18.50"
+    assert en_json["usage"]["models"] == [{"model": "gemini-own", "requests": 1, "spent": "18.50"}]
