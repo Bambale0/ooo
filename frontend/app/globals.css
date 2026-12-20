@@ -18,3 +18,31 @@ button:disabled { opacity:.5; cursor:not-allowed; }
   .cult-cursor { display:none!important; }
   html { scroll-behavior:auto!important; }
 }
+
+/* Scoped styles for the shared, server-rendered agent setup catalogue. */
+.cabinet-agent-guides { margin-top: 2rem; min-width: 0; overflow-wrap: anywhere; }
+.cabinet-agent-guides h2 { font-size: 1.65rem; font-weight: 600; margin-bottom: 1rem; }
+.cabinet-agent-guides h3 { font-weight: 600; margin: 1.25rem 0 .75rem; }
+.cabinet-agent-guides p { color: #aaa; max-width: 76ch; font-size: .875rem; line-height: 1.65; margin: .75rem 0; }
+.cabinet-agent-guides a { color: #ccff00; text-decoration: underline; text-underline-offset: 3px; }
+.cabinet-agent-guides .button { display: inline-flex; min-height: 44px; align-items: center; padding: .5rem 1rem; border: 1px solid #ccff00; text-decoration: none; }
+.cabinet-agent-guides .agent-model-selectors { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 220px),1fr)); gap: .75rem; margin: 1.5rem 0; }
+.cabinet-agent-guides label { display: grid; gap: .4rem; font-size: .8rem; color: #aaa; min-width: 0; }
+.cabinet-agent-guides select { width: 100%; min-width: 0; min-height: 44px; background: #121212; color: #eee; border: 1px solid #444; padding: .65rem; }
+.cabinet-agent-guides .agent-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%, 235px),1fr)); gap: .75rem; align-items: start; }
+.cabinet-agent-guides .agent-card { min-width: 0; background: #121212; border: 1px solid #333; }
+.cabinet-agent-guides .agent-card[open] { grid-column: 1/-1; border-color: #667f00; }
+.cabinet-agent-guides summary { min-height: 90px; position: relative; display: flex; flex-direction: column; justify-content: center; gap: .4rem; padding: 1rem 2.5rem 1rem 1rem; cursor: pointer!important; list-style: none; }
+.cabinet-agent-guides summary::-webkit-details-marker { display:none; }
+.cabinet-agent-guides summary::after { content: "+"; position: absolute; right: 1rem; top: 1rem; color: #ccff00; font-size: 1.25rem; }
+.cabinet-agent-guides details[open] > summary::after { content: "−"; }
+.cabinet-agent-guides summary:hover { background: #1b1b1b; }
+.cabinet-agent-guides summary span { color: #aaa; font-size: .75rem; }
+.cabinet-agent-guides .agent-card-body { padding: 1rem; border-top: 1px solid #333; min-width: 0; }
+.cabinet-agent-guides .agent-copy { margin: 1rem 0; border: 1px solid #333; min-width: 0; }
+.cabinet-agent-guides .agent-copy-head { display: flex; flex-wrap: wrap; align-items: center; padding: .6rem; gap: .5rem; }
+.cabinet-agent-guides .agent-copy-head strong { margin-right: auto; font-size: .8rem; }
+.cabinet-agent-guides .copy-button { min-height: 40px; padding: .5rem .75rem; border: 1px solid #555; color: #eee; cursor: pointer!important; font-size: .8rem; }
+.cabinet-agent-guides [data-agent-download-target] { background: #ccff00; border-color: #ccff00; color: #0a0a0a; font-weight: 600; }
+.cabinet-agent-guides pre { padding: .8rem; background: #090909; max-height: 220px; overflow: auto; overscroll-behavior: contain; font-size: .75rem; line-height: 1.6; white-space: pre; }
+.cabinet-agent-guides pre code { color: #ddd; }
