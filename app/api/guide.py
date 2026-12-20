@@ -338,7 +338,10 @@ async def model_detail(
             f'<p>{t("Используйте параметры из проверенных примеров API.",
                     "Use the parameters shown in the verified API examples.")}</p>'
         )
-        cabinet = escape(base_url + "/cabinet?" + urlencode({"section": "playground", "model": slug}), quote=True)
+        cabinet_parameters = {"section": "playground", "model": slug}
+        if lang == "en":
+            cabinet_parameters["lang"] = "en"
+        cabinet = escape(base_url + "/cabinet?" + urlencode(cabinet_parameters), quote=True)
         partner, session_id = await _partner_from_cookie(request, db)
         public_analytics = partner is None
         if partner is not None and session_id is not None and available():
