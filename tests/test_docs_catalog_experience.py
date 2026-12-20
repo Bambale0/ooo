@@ -282,3 +282,18 @@ async def test_agent_guides_open_from_public_docs_and_only_offer_public_native_m
     assert "/agents/v1" in body
     assert 'href="#agents"' in response.text
     assert 'type="password"' not in body
+    openclaw = body.split('id="agent-openclaw"', 1)[1].split("</details>", 1)[0]
+    for compatibility, provider, slug in (
+        ("anthropic", "neuronych-claude", "claude-sonnet-5-5"),
+        ("openai-responses", "neuronych-gpt", "gpt-6.2-sol"),
+        ("openai", "neuronych-chat", "glm-5.3-flashx"),
+    ):
+        assert f"--custom-compatibility {compatibility}" in openclaw
+        assert f"--custom-provider-id {provider}" in openclaw
+        assert f"{provider}/{slug}" in openclaw
+    assert "--custom-api-key" not in openclaw
+    assert "--accept-risk" not in openclaw
+    assert "OPENCLAW_STATE_DIR" in openclaw
+    assert "OPENCLAW_CONFIG_PATH" in openclaw
+    assert "NEURONYCH_API_KEY" in openclaw
+    assert "anthropic-messages" in openclaw
