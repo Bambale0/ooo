@@ -935,3 +935,63 @@ async def test_react_playground_bootstrap_is_private_and_preserves_deep_link(por
     data = response.json()
     assert data["csrf"] == csrf and data["scope"] == own.id
     assert data["modelId"] == "test" and data["generationId"] == "abc"
+
+
+async def test_classic_account_locale_persists_without_tenant_or_money_change(portal_browser, portal_accounts):
+    own, *_ = portal_accounts
+    await _authenticate(portal_browser, own)
+    page = await portal_browser.get("/cabinet?section=settings&ui=classic&lang=en")
+    assert page.status_code == 200 and '<html lang="en">' in page.text
+    assert "Organization profile" in page.text and "Receipt email" in page.text
+    assert "North Cloud" in page.text and "Foreign Tenant Secret" not in page.text
+    assert "420.75 ₽" in page.text
+    next_page = await portal_browser.get("/cabinet?section=settings&ui=classic")
+    assert '<html lang="en">' in next_page.text
+    russian = await portal_browser.get("/cabinet?section=settings&ui=classic&lang=ru")
+    assert '<html lang="ru">' in russian.text and "Профиль организации" in russian.text
+    assert "420.75 ₽" in russian.text
+
+
+async def test_react_entry_keeps_explicit_language_and_private_session(portal_browser, portal_accounts, monkeypatch):
+    from app.dashboard import react_ui
+
+    own, *_ = portal_accounts
+    monkeypatch.setattr(react_ui, "available", lambda: True)
+    await _authenticate(portal_browser, own)
+    reply = await portal_browser.get("/cabinet?section=settings&lang=en", follow_redirects=False)
+    assert reply.status_code == 303
+    assert reply.headers["location"] == "/cabinet-ui/?section=settings&lang=en"
+    data = await portal_browser.get("/cabinet/workspace-data?section=settings")
+    assert data.status_code == 200 and data.json()["company"] == "North Cloud"
+    assert "Foreign Tenant Secret" not in data.text
+
+
+@pytest.mark.parametrize(("language", "method_label"), [
+    ("en", "International cards"), ("ru", "Зарубежные карты"),
+])
+async def test_invoice_locale_preserves_payment_contract(
+    portal_browser, portal_accounts, db_session, language, method_label,
+):
+    own, *_ = portal_accounts
+    invoice = PaymentInvoice(
+        partner_id=own.id, provider="lava_top", idempotency_key="locale-usd-invoice",
+        requested_rub=Decimal("1200.00"), status="active", accepted_assets="USD:CARD",
+        invoice_url="https://app.lava.top/pay/locale-check",
+        fx_snapshot={"lava_checkout_amount": "14.29"},
+    )
+    db_session.add(invoice)
+    await db_session.commit()
+    await _authenticate(portal_browser, own)
+    route = f"/cabinet?section=invoices&ui=classic&status=active&lang={language}"
+    page = await portal_browser.get(route)
+    assert page.status_code == 200 and method_label in page.text
+    assert "1 200.00 ₽" in page.text and "$14.29 USD" in page.text
+    assert 'href="https://app.lava.top/pay/locale-check"' in page.text
+    assert 'value="active" selected' in page.text
+    topup = await portal_browser.get(f"/cabinet?section=credits&ui=classic&lang={language}")
+    assert 'action="/cabinet/action"' in topup.text and 'name="action" value="create_invoice"' in topup.text
+    assert 'name="requested_rub"' in topup.text
+    workspace = await portal_browser.get(f"/cabinet/workspace-data?section=invoices&lang={language}")
+    row = next(item for item in workspace.json()["rows"] if item["id"] == invoice.id)
+    assert row["amount"] == "1200.00" and row["checkout"] == "$14.29 USD" and row["status"] == "active"
+    assert row["url"] == "https://app.lava.top/pay/locale-check" and method_label in row["method"]

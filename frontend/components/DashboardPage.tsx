@@ -53,6 +53,24 @@ const GROUPS: { title: string; items: [string, string, LucideIcon][] }[] = [
   { title: "Аккаунт", items: [["notifications", "Уведомления", Bell], ["settings", "Настройки", Settings]] },
 ];
 
+const EN_NAV: Record<string, string> = {
+  "Рабочее пространство": "Workspace", "Обзор": "Overview", "Песочница API": "API Playground",
+  "Использование": "Usage", "Аналитика": "Analytics", "Запросы": "Requests",
+  "Модели и тарифы": "Models and pricing", "Интеграция моделей": "Model integration",
+  "Управление": "Management", "API-ключи": "API keys", "Биллинг": "Billing",
+  "Баланс и пополнение": "Balance and top-up", "Счета": "Invoices", "История операций": "Transaction history",
+  "Партнёрство": "Referrals", "Партнёрская программа": "Referral program", "Аккаунт": "Account",
+  "Уведомления": "Notifications", "Настройки": "Settings", "Кабинет": "Dashboard",
+};
+
+function enLabel(label: string, english: boolean) {
+  return english ? EN_NAV[label] ?? label : label;
+}
+
+function localeHref(path: string, english: boolean) {
+  return english ? path + (path.includes("?") ? "&" : "?") + "lang=en" : path;
+}
+
 function cabinet(section: string, model?: string, format?: "pdf" | "agent") {
   const params = new URLSearchParams({ section });
   if (model) params.set("model", model);
@@ -77,16 +95,16 @@ function Brand({ studio = false }: { studio?: boolean } = {}) {
   </a>;
 }
 
-function Navigation({ model, close, section: activeSection, unreadCount, canManageBroadcasts }: { model?: string; close?: () => void; section: string; unreadCount?: number; canManageBroadcasts?: boolean }) {
+function Navigation({ model, close, section: activeSection, unreadCount, canManageBroadcasts, english = false }: { model?: string; close?: () => void; section: string; unreadCount?: number; canManageBroadcasts?: boolean; english?: boolean }) {
   const reduced = useReducedMotion();
-  return <nav aria-label="Разделы личного кабинета" className="space-y-6">
+  return <nav aria-label={english ? "Dashboard sections" : "Разделы личного кабинета"} className="space-y-6">
     {GROUPS.map(group => <div key={group.title}>
-      <p className="mb-2 px-3 font-mono text-[10px] uppercase tracking-wider text-cult-muted">{group.title}</p>
+      <p className="mb-2 px-3 font-mono text-[10px] uppercase tracking-wider text-cult-muted">{enLabel(group.title, english)}</p>
       <div className="space-y-1">
         {group.items.map(([section, label, Icon]) => {
           const active = section === activeSection;
           return <motion.a key={section}
-            href={section === "integration" ? integration() : WORKSPACE_SECTIONS.has(section) ? workspaceHref(section as WorkspaceSection, section === "playground" && model ? {model} : {}) : cabinet(section)}
+            href={localeHref(section === "integration" ? integration() : WORKSPACE_SECTIONS.has(section) ? workspaceHref(section as WorkspaceSection, section === "playground" && model ? {model} : {}) : cabinet(section), english)}
             aria-current={active ? "page" : undefined} onClick={close}
             initial={false}
             whileHover={reduced ? undefined : { x: 3, color: "#CCFF00", backgroundColor: "rgba(255,255,255,.05)" }}
@@ -95,7 +113,7 @@ function Navigation({ model, close, section: activeSection, unreadCount, canMana
               (active ? "border-cult-border bg-white/5 text-acid" : "border-transparent text-cult-muted")}>
             {active && <span aria-hidden="true" className="absolute inset-y-2 left-0 w-0.5 bg-acid" />}
             <Icon size={17} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
-            <span>{label}</span>{section === "notifications" && !!unreadCount && <span className="ml-auto rounded-full border border-cult-border px-2 py-1 text-[10px] text-acid" aria-label={unreadCount+" непрочитанных"}>{unreadCount}</span>}
+            <span>{enLabel(label, english)}</span>{section === "notifications" && !!unreadCount && <span className="ml-auto rounded-full border border-cult-border px-2 py-1 text-[10px] text-acid" aria-label={unreadCount+(english ? " unread" : " непрочитанных")}>{unreadCount}</span>}
           </motion.a>;
         })}
       </div>
@@ -107,11 +125,11 @@ function Navigation({ model, close, section: activeSection, unreadCount, canMana
   </nav>;
 }
 
-function Sidebar({ data, section, studio = false }: { data: IntegrationData | WorkspaceData; section: string; studio?: boolean }) {
+function Sidebar({ data, section, studio = false, english = false }: { data: IntegrationData | WorkspaceData; section: string; studio?: boolean; english?: boolean }) {
   return <aside data-lenis-prevent
     className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col overflow-y-auto overscroll-contain border-r border-cult-border bg-cult-black px-5 py-8 lg:flex">
     <div className="mb-10 px-2"><Brand studio={studio} /></div>
-    <Navigation section={section} unreadCount={data.unreadCount} canManageBroadcasts={data.canManageBroadcasts} model={"model" in data && typeof data.model === "object" ? data.model?.id : undefined} />
+    <Navigation english={english} section={section} unreadCount={data.unreadCount} canManageBroadcasts={data.canManageBroadcasts} model={"model" in data && typeof data.model === "object" ? data.model?.id : undefined} />
     <div className="mt-auto pt-10 font-mono text-[11px] text-cult-muted">
       <a href={data.docsUrl} className="flex items-center justify-between border-t border-cult-border px-3 pt-5">
         API REFERENCE <ArrowUpRight size={14} aria-hidden="true" />
@@ -120,34 +138,34 @@ function Sidebar({ data, section, studio = false }: { data: IntegrationData | Wo
   </aside>;
 }
 
-function Header({ data, section, studio = false }: { data: IntegrationData | WorkspaceData; section: string; studio?: boolean }) {
+function Header({ data, section, studio = false, english = false }: { data: IntegrationData | WorkspaceData; section: string; studio?: boolean; english?: boolean }) {
   const [open, setOpen] = useState(false);
   return <header className="border-b border-cult-border pb-7">
     <div className="flex flex-wrap items-center justify-between gap-5">
       <div className="flex min-w-0 items-center gap-3">
         <MagneticButton className="border border-cult-border p-3 lg:hidden"
-          aria-label={open ? "Закрыть меню" : "Открыть меню"} aria-expanded={open}
+          aria-label={english ? (open ? "Close menu" : "Open menu") : (open ? "Закрыть меню" : "Открыть меню")} aria-expanded={open}
           aria-controls="mobile-navigation" onClick={() => setOpen(v => !v)} strength={0.1}>
           {open ? <X size={20} /> : <Menu size={20} />}
         </MagneticButton>
         <div className="lg:hidden"><Brand studio={studio} /></div>
-        <nav aria-label="Хлебные крошки" className="hidden items-center gap-3 font-mono text-xs text-cult-muted lg:flex">
-          <a href={workspaceHref("overview")}>Кабинет</a><ChevronRight size={13} aria-hidden="true" />
-          <span className="text-cult-text">{GROUPS.flatMap(group => group.items).find(item => item[0] === section)?.[1] ?? "Кабинет"}</span>
+        <nav aria-label={english ? "Breadcrumb" : "Хлебные крошки"} className="hidden items-center gap-3 font-mono text-xs text-cult-muted lg:flex">
+          <a href={localeHref(workspaceHref("overview"), english)}>{enLabel("Кабинет", english)}</a><ChevronRight size={13} aria-hidden="true" />
+          <span className="text-cult-text">{enLabel(GROUPS.flatMap(group => group.items).find(item => item[0] === section)?.[1] ?? "Кабинет", english)}</span>
         </nav>
       </div>
       <div className="flex flex-wrap items-center gap-4 sm:gap-8">
-        <div className="sm:text-right"><p className="mb-1 font-mono text-[10px] uppercase tracking-widest text-cult-muted">Баланс / RUB</p>
+        <div className="sm:text-right"><p className="mb-1 font-mono text-[10px] uppercase tracking-widest text-cult-muted">{english ? "Balance / RUB" : "Баланс / RUB"}</p>
           <p data-testid="balance" className="font-serif text-3xl leading-none tabular-nums">{data.balanceDisplay}</p></div>
         <MagneticButton className="rounded-full bg-acid px-6 py-3 text-sm font-bold text-cult-black"
-          onClick={() => navigateCabinet(workspaceHref("credits"))}>
-          Пополнить <ArrowUpRight size={17} aria-hidden="true" />
+          onClick={() => navigateCabinet(localeHref(workspaceHref("credits"), english))}>
+          {english ? "Top up" : "Пополнить"} <ArrowUpRight size={17} aria-hidden="true" />
         </MagneticButton>
       </div>
     </div>
     <div id="mobile-navigation" hidden={!open} className="mt-7 border-t border-cult-border pt-7 lg:hidden"
       onKeyDown={e => { if (e.key === "Escape") setOpen(false); }}>
-      <Navigation section={section} unreadCount={data.unreadCount} canManageBroadcasts={data.canManageBroadcasts} model={"model" in data && typeof data.model === "object" ? data.model?.id : undefined} close={() => setOpen(false)} />
+      <Navigation english={english} section={section} unreadCount={data.unreadCount} canManageBroadcasts={data.canManageBroadcasts} model={"model" in data && typeof data.model === "object" ? data.model?.id : undefined} close={() => setOpen(false)} />
     </div>
   </header>;
 }
@@ -351,6 +369,7 @@ function ModelProfile({ model, base }: { model: Model; base: string }) {
 }
 
 export default function DashboardPage({ onSettled }: { onSettled?: () => void } = {}) {
+  const [english, setEnglish] = useState(false);
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [classic, setClassic] = useState(CLASSIC);
@@ -358,6 +377,8 @@ export default function DashboardPage({ onSettled }: { onSettled?: () => void } 
   useEffect(() => {
     const controller = new AbortController();
     const search = new URLSearchParams(window.location.search);
+    const useEnglish = !onSettled && search.get("lang") === "en";
+    setEnglish(useEnglish);
     const section = search.get("section") || (onSettled && !search.has("model") ? "overview" : "integration");
     const isWorkspace = WORKSPACE_SECTIONS.has(section);
     const params = new URLSearchParams();
@@ -366,9 +387,11 @@ export default function DashboardPage({ onSettled }: { onSettled?: () => void } 
       if (value) params.set(key, value);
     }
     if (isWorkspace) params.set("section", section);
+    if (useEnglish) params.set("lang", "en");
     const fallback = new URLSearchParams(params);
     fallback.set("section", isWorkspace ? section : "integration");
     fallback.set("ui", "classic");
+    if (useEnglish) fallback.set("lang", "en");
     setClassic("/cabinet?" + fallback.toString());
     setLoad({ status: "loading" });
     async function getData() {
@@ -379,18 +402,18 @@ export default function DashboardPage({ onSettled }: { onSettled?: () => void } 
         });
         if (controller.signal.aborted) return;
         if (response.status === 401) {
-          setLoad({ status: "error", message: "Войдите в личный кабинет.", login: true });
+          setLoad({ status: "error", message: useEnglish ? "Sign in to your dashboard." : "Войдите в личный кабинет.", login: true });
           return;
         }
         if (response.status === 404) {
-          setLoad({ status: "error", message: "Эта модель недоступна вашему аккаунту." });
+          setLoad({ status: "error", message: useEnglish ? "This model is not available for your account." : "Эта модель недоступна вашему аккаунту." });
           return;
         }
         if (!response.ok) throw Error("Integration data unavailable");
         const data = await response.json() as IntegrationData | WorkspaceData;
         if (!controller.signal.aborted) setLoad({ status: "ready", data });
       } catch {
-        if (!controller.signal.aborted) setLoad({ status: "error", message: "Не удалось загрузить данные. Повторите попытку." });
+        if (!controller.signal.aborted) setLoad({ status: "error", message: useEnglish ? "Unable to load dashboard data. Try again." : "Не удалось загрузить данные. Повторите попытку." });
       }
     }
     if (!onSettled) {
@@ -400,7 +423,7 @@ export default function DashboardPage({ onSettled }: { onSettled?: () => void } 
     const timeout = window.setTimeout(() => {
       if (!controller.signal.aborted) {
         controller.abort();
-        setLoad({ status: "error", message: "Сервер не ответил. Повторите попытку." });
+        setLoad({ status: "error", message: useEnglish ? "The server did not respond. Try again." : "Сервер не ответил. Повторите попытку." });
       }
     }, 25000);
     void getData().finally(() => window.clearTimeout(timeout));
@@ -413,7 +436,7 @@ export default function DashboardPage({ onSettled }: { onSettled?: () => void } 
     <Brand studio={Boolean(onSettled)} />
     <h1 className="mt-14 font-serif text-5xl">{onSettled ? "API Studio." : "Интеграция моделей."}</h1>
     <p role="status" className="mt-7 text-cult-muted">
-      {load.status === "loading" ? "Загрузка данных кабинета…" : load.message}
+      {load.status === "loading" ? (english ? "Loading dashboard data…" : "Загрузка данных кабинета…") : load.message}
     </p>
     <div className="mt-8 flex flex-wrap gap-5">
       <a href={onSettled && load.status === "error" && load.login
@@ -433,13 +456,13 @@ export default function DashboardPage({ onSettled }: { onSettled?: () => void } 
   const section = "section" in data ? data.section : "integration";
   const popup = "section" in data && data.section === "overview" ? data.broadcastPopup : null;
   return <div className={(onSettled ? "studio-dashboard " : "") + "min-h-screen bg-cult-black font-sans text-cult-text"}>
-    <a href="#main-content" className="fixed left-4 top-4 z-[110] -translate-y-32 bg-acid px-4 py-3 text-cult-black focus:translate-y-0">К содержимому</a>
-    <Sidebar data={data} section={section} studio={Boolean(onSettled)} />
+    <a href="#main-content" className="fixed left-4 top-4 z-[110] -translate-y-32 bg-acid px-4 py-3 text-cult-black focus:translate-y-0">{english ? "Skip to content" : "К содержимому"}</a>
+    <Sidebar english={english} data={data} section={section} studio={Boolean(onSettled)} />
     <main id="main-content" tabIndex={-1} className="min-w-0 px-5 py-6 sm:px-8 sm:py-8 lg:ml-64 lg:px-12 xl:px-16">
       <div className="mx-auto max-w-[1440px]">
-        <Header data={data} section={section} studio={Boolean(onSettled)} />
+        <Header english={english} data={data} section={section} studio={Boolean(onSettled)} />
         {onSettled && section === "overview" && <StudioQuickActions />}
-        {"section" in data ? <Workspace data={data} /> : data.model ? <ModelProfile model={data.model} base={data.apiBaseUrl} /> : <ModelDirectory models={data.models} />}
+        {"section" in data ? <Workspace data={data} english={english} /> : data.model ? <ModelProfile model={data.model} base={data.apiBaseUrl} /> : <ModelDirectory models={data.models} />}
         <footer className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-cult-border py-8 font-mono text-[11px] text-cult-muted">
           <span>НЕЙРОНЫЧ / API PLATFORM</span><a href={classic} className="underline underline-offset-4">Обычная версия</a>
           <a href={data.docsUrl} className="inline-flex items-center gap-2">DOCUMENTATION <ArrowUpRight size={13} aria-hidden="true" /></a>

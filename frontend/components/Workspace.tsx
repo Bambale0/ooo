@@ -112,9 +112,9 @@ function Table({ headers, children }: { headers: string[]; children: ReactNode }
     </table></div>;
 }
 const cell = "px-3 py-3.5 align-middle";
-function Status({ value }: { value: string }) {
+function Status({ value, display }: { value: string; display?: string }) {
   return <span className={"inline-flex items-center gap-2 whitespace-nowrap text-xs " + (["completed","paid","credited"].includes(value) ? "text-acid" : ["failed", "cancelled", "expired", "refunded"].includes(value) ? "text-red-300" : "text-cult-muted")}>
-    <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />{statuses[value] ?? value}</span>;
+    <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />{display ?? statuses[value] ?? value}</span>;
 }
 function Requests({ rows }: { rows: Generation[] }) {
   if (!rows.length) return <Empty>Запросов пока нет.</Empty>;
@@ -231,64 +231,74 @@ function KeysView({data}:{data:KeysData}) {
     </Panel>
   </div>;
 }
-function SettingsView({data}:{data:SettingsData}) {
+function SettingsView({data,english=false}:{data:SettingsData;english?:boolean}) {
+  const label = (ru: string, en: string) => english ? en : ru;
   return <div className="space-y-5">
-    <Heading title="Настройки" description="Данные организации, платёжная информация и безопасность."/>
+    <Heading title={label("Настройки","Settings")} description={label("Данные организации, платёжная информация и безопасность.","Organization, billing and session security.")}/>
     <Notice value={data.notice}/>
-    <Panel title="Профиль организации">
-      <dl className="grid gap-5 sm:grid-cols-2">{[["Компания",data.company],["Проект",data.project],["Partner ID",data.partnerId],["Telegram ID",data.telegramId||"Не подключён"]].map(([label,value])=>
+    <Panel title={label("Профиль организации","Organization profile")}>
+      <dl className="grid gap-5 sm:grid-cols-2">{[[label("Компания","Company"),data.company],[label("Проект","Project"),data.project],["Partner ID",data.partnerId],["Telegram ID",data.telegramId||label("Не подключён","Not linked")]].map(([label,value])=>
         <div key={label} className="min-w-0"><dt className="text-xs text-cult-muted">{label}</dt><dd className="mt-2 break-all text-sm">{value}</dd></div>)}</dl>
     </Panel>
-    <Panel title="Платёжные данные" subtitle="Адрес для чеков и уведомлений о пополнении.">
+    <Panel title={label("Платёжные данные","Billing details")} subtitle={label("Адрес для чеков и уведомлений о пополнении.","Email address for receipts and top-up notifications.")}>
       <form method="post" action="/cabinet/action" className="flex flex-wrap items-end gap-3"><ActionFields csrf={data.csrf} action="update_email"/>
-        <label className={labelClass+" flex-1 basis-52"}>Email для чеков<input className={field+" mt-2"} type="email" name="buyer_email" defaultValue={data.paymentEmail} maxLength={320} autoComplete="email"/></label>
-        <button className={primaryButton}>Сохранить</button></form>
+        <label className={labelClass+" flex-1 basis-52"}>{label("Email для чеков","Receipt email")}<input className={field+" mt-2"} type="email" name="buyer_email" defaultValue={data.paymentEmail} maxLength={320} autoComplete="email"/></label>
+        <button className={primaryButton}>{label("Сохранить","Save")}</button></form>
     </Panel>
-    <Panel title="Безопасность" subtitle="Сеанс хранится на сервере и может быть закрыт в любой момент.">
-      <div className="space-y-4">{data.yandexLinked?<p className="text-sm text-acid">Яндекс ID подключён.</p>:data.yandexAvailable?<><p className="text-sm text-cult-muted">Перед подключением Яндекс ID войдите заново через Telegram (не более 5 минут назад).</p>
-        <form method="post" action="/cabinet/yandex/start"><input type="hidden" name="csrf" value={data.csrf}/><input type="hidden" name="mode" value="link"/><button className={button}>Подключить Яндекс ID</button></form></>:null}
-        {data.githubLinked?<p className="text-sm text-acid">GitHub подключён.</p>:data.githubAvailable?<><p className="text-sm text-cult-muted">Перед подключением GitHub заново войдите в этот аккаунт (не более 5 минут назад).</p>
-        <form method="post" action="/cabinet/github/start"><input type="hidden" name="csrf" value={data.csrf}/><input type="hidden" name="mode" value="link"/><button className={button}>Подключить GitHub</button></form></>:null}
-        <form method="post" action="/cabinet/logout"><input type="hidden" name="csrf" value={data.csrf}/><button className={button}>Выйти из аккаунта</button></form></div>
+    <Panel title={label("Безопасность","Security")} subtitle={label("Сеанс хранится на сервере и может быть закрыт в любой момент.","Your session is stored server-side and can be ended at any time.")}>
+      <div className="space-y-4">{data.yandexLinked?<p className="text-sm text-acid">{label("Яндекс ID подключён.","Yandex ID is linked.")}</p>:data.yandexAvailable?<><p className="text-sm text-cult-muted">{label("Перед подключением Яндекс ID войдите заново через Telegram (не более 5 минут назад).","Before linking Yandex ID, sign in again with Telegram (within five minutes).")}</p>
+        <form method="post" action="/cabinet/yandex/start"><input type="hidden" name="csrf" value={data.csrf}/><input type="hidden" name="mode" value="link"/><button className={button}>{label("Подключить Яндекс ID","Link Yandex ID")}</button></form></>:null}
+        {data.githubLinked?<p className="text-sm text-acid">{label("GitHub подключён.","GitHub is linked.")}</p>:data.githubAvailable?<><p className="text-sm text-cult-muted">{label("Перед подключением GitHub заново войдите в этот аккаунт (не более 5 минут назад).","Before linking GitHub, sign in again to this account (within five minutes).")}</p>
+        <form method="post" action="/cabinet/github/start"><input type="hidden" name="csrf" value={data.csrf}/><input type="hidden" name="mode" value="link"/><button className={button}>{label("Подключить GitHub","Link GitHub")}</button></form></>:null}
+        <form method="post" action="/cabinet/logout"><input type="hidden" name="csrf" value={data.csrf}/><button className={button}>{label("Выйти из аккаунта","Sign out")}</button></form></div>
     </Panel>
   </div>;
 }
-function InvoiceRows({rows,csrf,allowCancel=false}:{rows:Invoice[];csrf:string;allowCancel?:boolean}) {
-  return rows.length?<Table headers={["Счёт / дата UTC","Способ оплаты","Сумма","Статус","Действия"]}>{rows.map(row=><tr key={row.id}>
+const paymentCopy = (english: boolean, ru: string, en: string) => english ? en : ru;
+const paymentStatusEn: Record<string, string> = {
+  active: "Awaiting payment", creating: "Creating", paid: "Paid", credited: "Credited", cancelled: "Cancelled",
+  expired: "Expired", refunded: "Refunded", partially_refunded: "Partially refunded",
+  paid_waiting_credit: "Awaiting credit", creation_unknown: "Pending confirmation",
+};
+const paymentStatus = (status: string, english: boolean) =>
+  (english ? paymentStatusEn[status] : undefined) ?? statuses[status] ?? status;
+
+function InvoiceRows({rows,csrf,allowCancel=false,english=false}:{rows:Invoice[];csrf:string;allowCancel?:boolean;english?:boolean}) {
+  return rows.length?<Table headers={english ? ["Invoice / UTC date","Payment method","Amount","Status","Actions"] : ["Счёт / дата UTC","Способ оплаты","Сумма","Статус","Действия"]}>{rows.map(row=><tr key={row.id}>
     <td className={cell}><p className="font-mono text-xs">{row.id.slice(0,8)}…</p><p className="mt-1 whitespace-nowrap text-xs text-cult-muted">{date(row.createdAt)}</p></td>
-    <td className={cell}>{row.method}</td><td className={cell}><p className="whitespace-nowrap font-medium">{rub(row.amount)}</p><p className="mt-1 whitespace-nowrap text-xs text-cult-muted">К оплате: {row.checkout||"Уточняется"}</p></td>
-    <td className={cell}><Status value={row.status}/></td><td className={cell}><div className="space-y-2">
-      {row.url&&<a href={row.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 text-acid">Оплатить <ArrowUpRight size={14}/></a>}
-      {allowCancel&&row.canCancel&&<form action="/cabinet/action" method="post" onSubmit={event=>{if(!window.confirm("Отменить этот счёт?"))event.preventDefault();}}><ActionFields csrf={csrf} action="cancel_invoice"/><input type="hidden" name="payment_id" value={row.id}/><button className={button+" text-red-300"}>Отменить</button></form>}
-    </div></td></tr>)}</Table>:<Empty>Счетов пока нет.</Empty>;
+    <td className={cell}>{row.method}</td><td className={cell}><p className="whitespace-nowrap font-medium">{rub(row.amount)}</p><p className="mt-1 whitespace-nowrap text-xs text-cult-muted">{paymentCopy(english, "К оплате: ", "Checkout amount: ")}{row.checkout||paymentCopy(english, "Уточняется", "Pending confirmation")}</p></td>
+    <td className={cell}><Status value={row.status} display={paymentStatus(row.status, english)}/></td><td className={cell}><div className="space-y-2">
+      {row.url&&<a href={row.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 text-acid">{paymentCopy(english, "Оплатить ", "Pay ")}<ArrowUpRight size={14}/></a>}
+      {allowCancel&&row.canCancel&&<form action="/cabinet/action" method="post" onSubmit={event=>{if(!window.confirm(paymentCopy(english, "Отменить этот счёт?", "Cancel this invoice?")))event.preventDefault();}}><ActionFields csrf={csrf} action="cancel_invoice"/><input type="hidden" name="payment_id" value={row.id}/><button className={button+" text-red-300"}>{paymentCopy(english, "Отменить", "Cancel")}</button></form>}
+    </div></td></tr>)}</Table>:<Empty>{paymentCopy(english, "Счетов пока нет.", "No invoices yet.")}</Empty>;
 }
-function CreditsView({data}:{data:CreditsData}) {
+function CreditsView({data,english=false}:{data:CreditsData;english?:boolean}) {
   const [pending,setPending]=useState(false);
   return <div className="space-y-5">
-    <Heading title="Баланс и пополнение" description="Зачисление выполняется после подтверждения оплаты."/>
+    <Heading title={paymentCopy(english, "Баланс и пополнение", "Balance and top-up")} description={paymentCopy(english, "Зачисление выполняется после подтверждения оплаты.", "Funds are credited after payment is confirmed.")}/>
     <Notice value={data.notice}/>
     <Metrics items={[{label:"Баланс",value:data.balanceDisplay,note:"Доступные средства"},{label:"Кредитный лимит",value:data.creditLimit,note:"Установлен администратором"},{label:"Доступно",value:data.availableBalance,note:"Баланс + кредитный лимит"}]}/>
-    <Panel title="Пополнить баланс" subtitle="После создания счёта вы будете перенаправлены на страницу оплаты.">
+    <Panel title={paymentCopy(english, "Пополнить баланс", "Top up balance")} subtitle={paymentCopy(english, "После создания счёта вы будете перенаправлены на страницу оплаты.", "After creating an invoice, you’ll be redirected to checkout.")}>
       <form method="post" action="/cabinet/action" className="grid gap-4 sm:grid-cols-2" onSubmit={event=>{if(pending)event.preventDefault();else setPending(true);}}>
         <ActionFields csrf={data.csrf} action="create_invoice"/><input type="hidden" name="idempotency_key" value={data.idempotencyKey}/>
-        <label className={labelClass}>Сумма, ₽<input className={field+" mt-2"} type="number" name="requested_rub" min={1000} step={1} defaultValue={1000} required/></label>
-        <label className={labelClass}>Способ оплаты<select className={field+" mt-2"} name="payment_method" defaultValue={data.defaultMethod} disabled={!data.methods.length} required>{data.methods.length?data.methods.map(method=><option key={method.id} value={method.id}>{method.label}</option>):<option value="">Нет доступных способов</option>}</select></label>
-        <label className={labelClass}>Email для чека<input className={field+" mt-2"} type="email" name="buyer_email" defaultValue={data.paymentEmail} autoComplete="email" maxLength={320}/></label>
-        <div className="flex items-end"><button className={primaryButton+" w-full"} disabled={pending||!data.methods.length}>{pending?"Создаём счёт…":"Создать счёт"}</button></div>
+        <label className={labelClass}>{paymentCopy(english, "Сумма, ₽", "Amount, ₽")}<input className={field+" mt-2"} type="number" name="requested_rub" min={1000} step={1} defaultValue={1000} required/></label>
+        <label className={labelClass}>{paymentCopy(english, "Способ оплаты", "Payment method")}<select className={field+" mt-2"} name="payment_method" defaultValue={data.defaultMethod} disabled={!data.methods.length} required>{data.methods.length?data.methods.map(method=><option key={method.id} value={method.id}>{method.label}</option>):<option value="">{paymentCopy(english, "Нет доступных способов", "No available methods")}</option>}</select></label>
+        <label className={labelClass}>{paymentCopy(english, "Email для чека", "Receipt email")}<input className={field+" mt-2"} type="email" name="buyer_email" defaultValue={data.paymentEmail} autoComplete="email" maxLength={320}/></label>
+        <div className="flex items-end"><button className={primaryButton+" w-full"} disabled={pending||!data.methods.length}>{pending?paymentCopy(english, "Создаём счёт…", "Creating invoice…"):paymentCopy(english, "Создать счёт", "Create invoice")}</button></div>
       </form>
-      {!data.methods.length&&<p role="alert" className="mt-4 text-sm text-red-300">Платёжные способы временно недоступны.</p>}
+      {!data.methods.length&&<p role="alert" className="mt-4 text-sm text-red-300">{paymentCopy(english, "Платёжные способы временно недоступны.", "Payment methods are temporarily unavailable.")}</p>}
     </Panel>
-    <Panel title="Недавние счета" action={<Link href={workspaceHref("invoices")}>Все счета <ArrowUpRight size={14}/></Link>}><InvoiceRows rows={data.rows} csrf={data.csrf}/></Panel>
+    <Panel title={paymentCopy(english, "Недавние счета", "Recent invoices")} action={<Link href={workspaceHref("invoices")}>{paymentCopy(english, "Все счета ", "All invoices ")}<ArrowUpRight size={14}/></Link>}><InvoiceRows english={english} rows={data.rows} csrf={data.csrf}/></Panel>
   </div>;
 }
-function InvoicesView({data}:{data:InvoicesData}) {
+function InvoicesView({data,english=false}:{data:InvoicesData;english?:boolean}) {
   return <div className="space-y-5">
-    <Heading title="Счета" description="История выставления счетов и зачисления средств."><Link primary href={workspaceHref("credits")}>Новый счёт <ArrowUpRight size={14}/></Link></Heading>
+    <Heading title={paymentCopy(english, "Счета", "Invoices")} description={paymentCopy(english, "История выставления счетов и зачисления средств.", "Track invoices and when funds are credited.")}><Link primary href={workspaceHref("credits")}>{paymentCopy(english, "Новый счёт ", "New invoice ")}<ArrowUpRight size={14}/></Link></Heading>
     <Notice value={data.notice}/>
-    <Panel title="История счетов" action={<Link href="/cabinet/export/invoices"><ArrowDownToLine size={15}/>CSV</Link>}>
+    <Panel title={paymentCopy(english, "История счетов", "Invoice history")} action={<Link href="/cabinet/export/invoices"><ArrowDownToLine size={15}/>CSV</Link>}>
       <form method="get" action="/cabinet-ui/" className="mb-5 flex flex-wrap items-end gap-3"><input type="hidden" name="section" value="invoices"/>
-        <label className={labelClass+" flex-1 max-w-xs"}>Статус<select name="status" defaultValue={data.status} className={field+" mt-2"}><option value="">Все</option>{["creating","active","paid","credited","expired","refunded","cancelled"].map(status=><option key={status} value={status}>{statuses[status]}</option>)}</select></label><button className={button}>Фильтровать</button></form>
-      <InvoiceRows rows={data.rows} csrf={data.csrf} allowCancel/><Pagination data={data} section="invoices" params={{status:data.status}}/>
+        <label className={labelClass+" flex-1 max-w-xs"}>{paymentCopy(english, "Статус", "Status")}<select name="status" defaultValue={data.status} className={field+" mt-2"}><option value="">{paymentCopy(english, "Все", "All")}</option>{["creating","active","paid","credited","expired","refunded","cancelled"].map(status=><option key={status} value={status}>{paymentStatus(status, english)}</option>)}</select></label><button className={button}>{paymentCopy(english, "Фильтровать", "Filter")}</button></form>
+      <InvoiceRows english={english} rows={data.rows} csrf={data.csrf} allowCancel/><Pagination data={data} section="invoices" params={{status:data.status}}/>
     </Panel>
   </div>;
 }
@@ -326,14 +336,14 @@ function NotificationsView({data}:{data:NotificationsData}) {
     <Pagination data={data} section="notifications" params={{}}/>
   </div>;
 }
-export default function Workspace({ data }: { data: WorkspaceData }) {
+export default function Workspace({ data, english = false }: { data: WorkspaceData; english?: boolean }) {
   if (data.section === "playground") return <PlaygroundView csrf={data.csrf} selectedModel={data.modelId} initialGeneration={data.generationId} scope={data.scope}/>;
   if (data.section === "referrals") return <ReferralsView data={data}/>;
   if (data.section === "notifications") return <NotificationsView data={data}/>;
   if (data.section === "keys") return <KeysView data={data}/>;
-  if (data.section === "settings") return <SettingsView data={data}/>;
-  if (data.section === "credits") return <CreditsView data={data}/>;
-  if (data.section === "invoices") return <InvoicesView data={data}/>;
+  if (data.section === "settings") return <SettingsView data={data} english={english}/>;
+  if (data.section === "credits") return <CreditsView data={data} english={english}/>;
+  if (data.section === "invoices") return <InvoicesView data={data} english={english}/>;
   if (data.section === "overview") return <div className="space-y-5">
     <Heading title="Обзор использования" description="Запросы, расходы и доступ к API в одном рабочем пространстве."><Link primary href={workspaceHref("keys")}>Создать API-ключ <ArrowUpRight size={15}/></Link></Heading>
     <Metrics items={[

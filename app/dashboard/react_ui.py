@@ -29,6 +29,11 @@ def classic_href(model: str, *, section: str = "integration", request: Request |
     params = {"section": section, "ui": "classic"}
     if model:
         params["model"] = model
+    if request is not None:
+        from app.dashboard.account_locale import account_locale
+
+        if account_locale(request) == "en":
+            params["lang"] = "en"
     if request is not None and section in REACT_WORKSPACE_SECTIONS:
         params.update({key: request.query_params[key][:80] for key in _QUERY_FIELDS if key in request.query_params})
     return "/cabinet?" + urlencode(params)
@@ -47,6 +52,12 @@ async def dashboard(request: Request, db: DbSession):
         return RedirectResponse(
             classic_href(model, section=section, request=request), status_code=303, headers=_HEADERS,
         )
+    from app.dashboard.account_locale import account_locale
+
+    if account_locale(request) == "en" and request.query_params.get("lang") != "en":
+        params = dict(request.query_params)
+        params["lang"] = "en"
+        return RedirectResponse("/cabinet-ui/?" + urlencode(params), status_code=303, headers=_HEADERS)
     return FileResponse(
         _BUILD_ROOT / "index.html", media_type="text/html",
         headers={**_HEADERS, "Vary": "Cookie", "Referrer-Policy": "same-origin"},

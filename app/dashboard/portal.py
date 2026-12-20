@@ -211,8 +211,9 @@ async def _catalog_rows(request: Request, db: DbSession, partner: Partner) -> tu
     return tariff_rows, search
 
 
-def _workspace_invoice(invoice: PaymentInvoice) -> dict:
-    from app.payments.methods import LABELS, checkout_label, invoice_method
+def _workspace_invoice(invoice: PaymentInvoice, language: str = "ru") -> dict:
+    from app.dashboard.billing_locale import payment_method_label
+    from app.payments.methods import checkout_label, invoice_method
 
     try:
         checkout = checkout_label(invoice)
@@ -221,7 +222,7 @@ def _workspace_invoice(invoice: PaymentInvoice) -> dict:
         checkout = None
     return {
         "id": invoice.id, "createdAt": invoice.created_at.isoformat(),
-        "method": LABELS.get(invoice_method(invoice), invoice.provider),
+        "method": payment_method_label(invoice_method(invoice), language, invoice.provider),
         "amount": _workspace_money(invoice.requested_rub), "checkout": checkout,
         "status": invoice.status, "url": _checkout_redirect_url(invoice) if checkout is not None else None,
         "canCancel": invoice.status == "active" and invoice.provider == "crypto_pay",
@@ -231,9 +232,12 @@ def _workspace_invoice(invoice: PaymentInvoice) -> dict:
 @router.get("/cabinet/workspace-data", include_in_schema=False)
 async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
     """A read-only, session-bound projection; no provider credentials or internal costs."""
+    from app.dashboard.account_locale import account_locale
+    from app.dashboard.billing_locale import payment_method_label
     from app.dashboard.web import _HEADERS, _money, _partner_from_cookie
     from app.infrastructure.urls import docs_href
 
+    language = account_locale(request)
     headers = {**_HEADERS, "Vary": "Cookie"}
     partner, session_id = await _partner_from_cookie(request, db)
     if partner is None or session_id is None:
@@ -366,7 +370,7 @@ async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
                 "githubAvailable": github_ready, "githubLinked": github_linked,
             })
         elif section == "credits":
-            from app.payments.methods import LABELS, available_methods
+            from app.payments.methods import available_methods
 
             methods = available_methods()
             default = get_settings().payment_provider
@@ -378,10 +382,10 @@ async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
                 "creditLimit": _money(partner.credit_limit_rub),
                 "availableBalance": _money(partner.available_balance_rub),
                 "paymentEmail": partner.payment_email or "",
-                "methods": [{"id": method, "label": LABELS[method]} for method in methods],
+                "methods": [{"id": method, "label": payment_method_label(method, language)} for method in methods],
                 "defaultMethod": default if default in methods else next(iter(methods), ""),
                 "idempotencyKey": secrets.token_urlsafe(24),
-                "rows": [_workspace_invoice(invoice) for invoice in latest],
+                "rows": [_workspace_invoice(invoice, language) for invoice in latest],
             })
         else:
             status = request.query_params.get("status", "")
@@ -395,7 +399,7 @@ async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
             )
             data.update({
                 "status": status, "total": total, "page": page, "pageSize": _PAGE_SIZE,
-                "rows": [_workspace_invoice(invoice) for invoice in invoices],
+                "rows": [_workspace_invoice(invoice, language) for invoice in invoices],
             })
     elif section == "models":
         from app.dashboard.portal_ui import catalog_tariffs
@@ -446,6 +450,8 @@ async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
 
 async def render_portal(request: Request, db: DbSession, partner: Partner, session_id: str) -> HTMLResponse:
     """Render a real, data-backed page, querying only the selected section."""
+    from app.dashboard.account_locale import COOKIE as locale_cookie
+    from app.dashboard.account_locale import account_locale
     from app.dashboard.portal_ui import (
         activity_view,
         credits_view,
@@ -461,6 +467,15 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
     )
     from app.dashboard.web import _csrf_for_session
 
+    language = account_locale(request)
+
+    def preserve_language(response):
+        if request.query_params.get("lang") in {"en", "ru"}:
+            response.set_cookie(
+                locale_cookie, language, max_age=31536000, secure=True, httponly=True, samesite="lax", path="/",
+            )
+        return response
+
     section = request.query_params.get("section", "overview")
     if section not in _ALLOWED_SECTIONS:
         section = "overview"
@@ -470,11 +485,14 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
         from app.dashboard.web import _HEADERS
 
         params = {"section": section}
+        if language == "en":
+            params["lang"] = language
         params.update({key: request.query_params[key][:80]
                        for key in ("days", "page", "status", "model", "generation", "type", "q",
                                    "notice", "generation_id")
                        if key in request.query_params})
-        return RedirectResponse("/cabinet-ui/?" + urlencode(params), status_code=303, headers=_HEADERS)
+        target = "/cabinet-ui/?" + urlencode(params)
+        return preserve_language(RedirectResponse(target, status_code=303, headers=_HEADERS))
     csrf = _csrf_for_session(session_id, get_settings().telegram_bot_token or "")
     current_page = _int_value(request.query_params.get("page"), default=1, minimum=1, maximum=100000)
     notice = request.query_params.get("notice", "")[:40]
@@ -591,7 +609,7 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
                 .order_by(PaymentInvoice.created_at.desc()).limit(5)
             )
         ).scalars().all()
-        body = credits_view(partner, latest, csrf, secrets.token_urlsafe(24))
+        body = credits_view(partner, latest, csrf, secrets.token_urlsafe(24), language=language)
     elif section == "invoices":
         query = select(PaymentInvoice).where(PaymentInvoice.partner_id == partner.id)
         selected_status = request.query_params.get("status", "")
@@ -601,7 +619,7 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
             selected_status = ""
         query = query.order_by(PaymentInvoice.created_at.desc())
         invoices, total = await _page_items(db, query, current_page)
-        body = invoices_view(invoices, total, current_page, selected_status, csrf)
+        body = invoices_view(invoices, total, current_page, selected_status, csrf, language=language)
     elif section == "ledger":
         query = select(LedgerEntry).where(LedgerEntry.partner_id == partner.id)
         selected_type = request.query_params.get("type", "")[:64]
@@ -627,8 +645,12 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
         )) is not None
         body = settings_view(
             partner, csrf, yandex_linked=linked, github_available=github_ready, github_linked=github_linked,
+            language=language,
         )
-    return page_html(partner, section, body, csrf, notice=notice, unread_count=await unread_count(db, partner.id))
+    return preserve_language(page_html(
+        partner, section, body, csrf, notice=notice, unread_count=await unread_count(db, partner.id),
+        language=language,
+    ))
 
 
 @router.post("/cabinet/action", include_in_schema=False)

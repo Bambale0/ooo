@@ -36,6 +36,57 @@ _SECTIONS = (
     ("notifications", "Уведомления", "◉", "Аккаунт"),
     ("settings", "Настройки", "⚙", "Аккаунт"),
 )
+_PORTAL_EN = {
+    'Обзор': 'Overview',
+    'Песочница API': 'API Playground',
+    'Аналитика': 'Analytics',
+    'Запросы': 'Requests',
+    'Модели и тарифы': 'Models and pricing',
+    'Интеграция моделей': 'Model integration',
+    'API-ключи': 'API keys',
+    'Баланс и пополнение': 'Balance and top-up',
+    'Счета': 'Invoices',
+    'История операций': 'Transaction history',
+    'Партнёрская программа': 'Referral program',
+    'Уведомления': 'Notifications',
+    'Настройки': 'Settings',
+    'Рабочее пространство': 'Workspace',
+    'Использование': 'Usage',
+    'Управление': 'Management',
+    'Биллинг': 'Billing',
+    'Партнёрство': 'Referrals',
+    'Аккаунт': 'Account',
+    'Разработчикам': 'Developers',
+    'Документация': 'Documentation',
+    'Каталог моделей': 'Model catalog',
+    'К содержимому': 'Skip to content',
+    'Разделы кабинета': 'Dashboard sections',
+    'Telegram-поддержка': 'Telegram support',
+    'Открыть меню': 'Open menu',
+    'Партнёрский кабинет': 'Partner dashboard',
+    'Баланс': 'Balance',
+    'Пополнить': 'Top up',
+    'Тарифы': 'Pricing',
+    'Все суммы в ₽': 'All amounts in ₽',
+    'Профиль организации': 'Organization profile',
+    'Партнёрский аккаунт': 'Partner account',
+    'Активен': 'Active',
+    'Компания': 'Company',
+    'Проект': 'Project',
+    'Не подключён': 'Not linked',
+    'Платёжные данные': 'Billing details',
+    'Адрес для чеков и уведомлений о пополнении.': 'Email address for receipts and top-up notifications.',
+    'Email для чеков': 'Receipt email',
+    'Сохранить': 'Save',
+    'Безопасность': 'Security',
+    'Выйти из аккаунта': 'Sign out',
+}
+
+
+def _portal_label(value: str, language: str) -> str:
+    return _PORTAL_EN.get(value, value) if language == "en" else value
+
+
 _TITLES = {id_: label for id_, label, _, _ in _SECTIONS}
 _STATUS = {
     "active": "Ожидает оплаты",
@@ -73,9 +124,12 @@ def _dt(value: object) -> str:
     return aware.strftime("%d.%m.%Y %H:%M")
 
 
-def _status(value: str) -> str:
+def _status(value: str, language: str = "ru") -> str:
+    from app.dashboard.billing_locale import EN_STATUS
+
+    label = EN_STATUS.get(value) if language == "en" else None
     style = "positive" if value in _SUCCESS else "negative" if value in _ERROR else "neutral"
-    return f'<span class="tag tag-{style}">{_e(_STATUS.get(value, value))}</span>'
+    return f'<span class="tag tag-{style}">{_e(label or _STATUS.get(value, value))}</span>'
 
 
 def _table(columns: tuple[str, ...], rows: list[tuple[str, ...]], message: str) -> str:
@@ -110,26 +164,26 @@ def _pagination(section: str, total: int, current: int, *, extra: str = "") -> s
     )
 
 
-def _nav(active: str) -> str:
+def _nav(active: str, language: str = "ru") -> str:
     previous_group = ""
     items = []
     for name, label, symbol, group in _SECTIONS:
         if group != previous_group:
-            items.append(f'<div class="nav-caption">{_e(group)}</div>')
+            items.append(f'<div class="nav-caption">{_e(_portal_label(group, language))}</div>')
             previous_group = group
         items.append(
             f'<a href="/cabinet?section={name}" class="nav-item {"active" if name == active else ""}"'
             f' {"aria-current=page" if name == active else ""}>'
-            f'<span class="nav-symbol" aria-hidden="true">{symbol}</span>{_e(label)}</a>'
+            f'<span class="nav-symbol" aria-hidden="true">{symbol}</span>{_e(_portal_label(label, language))}</a>'
         )
-    items.append('<div class="nav-caption">Разработчикам</div>')
+    items.append(f'<div class="nav-caption">{_portal_label("Разработчикам", language)}</div>')
     items.append(
-        f'<a href="{_e(docs_href("?lang=ru", legacy_path="/guide"))}" class="nav-item">'
-        '<span class="nav-symbol" aria-hidden="true">⌗</span>Документация ↗</a>'
+        f'<a href="{_e(docs_href("?lang=" + language, legacy_path="/guide"))}" class="nav-item">'
+        f'<span class="nav-symbol" aria-hidden="true">⌗</span>{_portal_label("Документация", language)} ↗</a>'
     )
     items.append(
-        '<a href="/prices" class="nav-item">'
-        '<span class="nav-symbol" aria-hidden="true">▦</span>Каталог моделей ↗</a>'
+        f'<a href="/prices?lang={language}" class="nav-item">'
+        f'<span class="nav-symbol" aria-hidden="true">▦</span>{_portal_label("Каталог моделей", language)} ↗</a>'
     )
     return "".join(items)
 
@@ -142,8 +196,14 @@ def page_html(
     *,
     notice: str = "",
     unread_count: int = 0,
+    language: str = "ru",
 ) -> HTMLResponse:
     title = {"broadcasts": "Рассылки", "web-referrals": "Веб-рефералы"}.get(active, _TITLES.get(active, "Обзор"))
+    title = _portal_label(title, language)
+
+    def label(value: str) -> str:
+        return _portal_label(value, language)
+
     settings = get_settings()
     bot = settings.telegram_bot_username or "apineurobrobot"
     info = (
@@ -167,9 +227,12 @@ def page_html(
         '<a href="/cabinet/admin/web-referrals" class="nav-item">Веб-рефералы · админ</a>'
         if settings.admin_telegram_id and partner.telegram_id == settings.admin_telegram_id else ""
     )
-    notification_label = f"Уведомления ({unread_count})" if unread_count else "Уведомления"
+    notification_label = label("Уведомления") + (f" ({unread_count})" if unread_count else "")
+    other_locale = "ru" if language == "en" else "en"
+    other_label = "Русский" if language == "en" else "English"
+    docs_url = _e(docs_href("?lang=" + language, legacy_path="/guide"))
     html = (
-        '<!doctype html><html lang="ru"><head><meta charset="utf-8">'
+        f'<!doctype html><html lang="{language}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<meta name="color-scheme" content="dark">'
         f'<title>{_e(title)} — Нейроныч API</title>'
@@ -179,39 +242,42 @@ def page_html(
         '<link rel="stylesheet" href="/ui/cult.css?v=1">'
         '<script src="/ui/portal.js?v=2" defer></script></head>'
         '<body class="portal-body">'
-        '<a class="skip-link" href="#content">К содержимому</a>'
+        f'<a class="skip-link" href="#content">{label("К содержимому")}</a>'
         '<div class="portal-shell">'
         '<aside class="portal-sidebar" id="portal-sidebar">'
         '<a class="portal-brand" href="/cabinet"><span class="brand-symbol">'
         '<img src="/ui/logo-mark.svg" width="34" height="34" alt=""></span>'
         '<span>нейроныч<small>API CONTROL PLANE</small></span></a>'
         '<div class="workspace-chip"><span class="workspace-icon">N</span><span>'
-        f'<strong>{_e(partner.project_name)}</strong><small>Рабочее пространство</small></span>'
+        f'<strong>{_e(partner.project_name)}</strong><small>{label("Рабочее пространство")}</small></span>'
         '<span class="workspace-chevron">⌄</span></div>'
-        f'<nav class="sidebar-nav" aria-label="Разделы кабинета">{_nav(active)}{admin_link}</nav>'
+        f'<nav class="sidebar-nav" aria-label="{label("Разделы кабинета")}">{_nav(active, language)}{admin_link}</nav>'
         '<div class="sidebar-bottom"><span class="online-dot"></span> API PLATFORM · ONLINE'
         f'<a href="https://t.me/{_e(bot)}" target="_blank" rel="noopener noreferrer">'
-        'Telegram-поддержка ↗</a></div></aside>'
+        f'{label("Telegram-поддержка")} ↗</a></div></aside>'
         '<div class="portal-main">'
         '<header class="portal-topbar">'
         '<div class="topbar-leading"><button id="menu-toggle" class="icon-button mobile-menu"'
-        ' type="button" aria-controls="portal-sidebar" aria-expanded="false" aria-label="Открыть меню">☰</button>'
-        '<span class="breadcrumb-root">Партнёрский кабинет</span>'
+        ' type="button" aria-controls="portal-sidebar" aria-expanded="false"'
+        f' aria-label="{label("Открыть меню")}">☰</button>'
+        f'<span class="breadcrumb-root">{label("Партнёрский кабинет")}</span>'
         f'<span class="breadcrumb-divider">/</span><span class="breadcrumb-active">{_e(title)}</span></div>'
         '<div class="topbar-actions">'
+        f'<a href="/cabinet?section={_e(active)}&amp;ui=classic&amp;lang={other_locale}"'
+        f' lang="{other_locale}">{other_label}</a>'
         '<a class="button button-secondary" href="/cabinet?section=notifications" '
         f'aria-label="{_e(notification_label)}">'
         f'🔔{f" {unread_count}" if unread_count else ""}</a>'
-        f'<a class="button button-secondary topbar-docs" href="{_e(docs_href("?lang=ru", legacy_path="/guide"))}">'
-        'Документация ↗</a>'
-        '<span class="topbar-balance"><span>Баланс</span>'
+        f'<a class="button button-secondary topbar-docs" href="{docs_url}">'
+        f'{label("Документация")} ↗</a>'
+        f'<span class="topbar-balance"><span>{label("Баланс")}</span>'
         f'<strong>{_e(_rub(partner.balance_rub))}</strong></span>'
-        '<a class="button button-primary topup-button" href="/cabinet?section=credits">+ Пополнить</a>'
+        f'<a class="button button-primary topup-button" href="/cabinet?section=credits">+ {label("Пополнить")}</a>'
         f'<span class="avatar" aria-label="{_e(partner.company_name)}">N</span></div></header>'
         f'<main id="content" class="portal-content">{info}{body}</main>'
         '<footer class="portal-footer"><span>© Нейроныч · API Platform</span>'
-        f'<a href="{_e(docs_href())}">Документация</a><a href="/prices">Тарифы</a>'
-        '<span>Все суммы в ₽</span></footer></div></div>'
+        f'<a href="{_e(docs_href())}">{label("Документация")}</a><a href="/prices">{label("Тарифы")}</a>'
+        f'<span>{label("Все суммы в ₽")}</span></footer></div></div>'
         '<div id="menu-backdrop" class="menu-backdrop" hidden></div>'
         '</body></html>'
     )
@@ -595,41 +661,95 @@ def keys_view(keys: list[ApiKey], csrf: str) -> str:
     )
 
 
-def credits_view(partner: Partner, invoices: list[PaymentInvoice], csrf: str, idempotency: str) -> str:
-    from app.payments.methods import LABELS, available_methods, checkout_label
+_BILLING_EN = {
+    'Способ оплаты': 'Payment method',
+    'БИЛЛИНГ / CREDITS': 'BILLING / CREDITS',
+    'Баланс и пополнение': 'Balance and top-up',
+    'Без скрытых списаний: история всех операций доступна в кабинете.': 'View all transactions in your dashboard.',
+    'Баланс': 'Balance',
+    'Доступные средства': 'Available funds',
+    'Кредитный лимит': 'Credit limit',
+    'Установлен администратором': 'Set by an administrator',
+    'Доступно': 'Available',
+    'Баланс + кредитный лимит': 'Balance + credit limit',
+    'Пополнить баланс': 'Top up balance',
+    'Создайте счёт через подключённого платёжного провайдера. ': (
+        'Create an invoice with an available payment provider. '
+    ),
+    'Зачисление выполняется только после подтверждения оплаты.': 'Funds are credited only after payment is confirmed.',
+    'Сумма, ₽ ': 'Amount, ₽ ',
+    'Email для чека': 'Receipt email',
+    'Создать счёт': 'Create invoice',
+    'Оплатить': 'Pay',
+    'К оплате: ': 'Checkout amount: ',
+    'Недавние счета': 'Recent invoices',
+    'Обновите страницу для актуального статуса.': 'Refresh to view the current status.',
+    'Все счета': 'All invoices',
+    'Создан': 'Created',
+    'Сумма': 'Amount',
+    'Статус': 'Status',
+    'Оплата': 'Payment',
+    'Счетов пока нет.': 'No invoices yet.',
+    'БИЛЛИНГ / INVOICES': 'BILLING / INVOICES',
+    'Счета': 'Invoices',
+    'История выставления счетов и статусы поступления средств.': 'Track invoices and when funds are credited.',
+    'Новый счёт': 'New invoice',
+    'Перейти к оплате': 'Go to payment',
+    'Отменить этот счёт?': 'Cancel this invoice?',
+    'Отменить': 'Cancel',
+    'Все': 'All',
+    'Фильтровать': 'Filter',
+    'Экспорт CSV': 'Export CSV',
+    'Счёт': 'Invoice',
+    'Провайдер': 'Provider',
+    'Действия': 'Actions',
+    'Счета ещё не создавались.': 'No invoices created yet.',
+}
+
+
+def credits_view(
+    partner: Partner, invoices: list[PaymentInvoice], csrf: str, idempotency: str,
+    *, language: str = "ru",
+) -> str:
+    from app.dashboard.billing_locale import payment_method_label
+    from app.payments.methods import available_methods, checkout_label
+
+    def label(value: str) -> str:
+        return _BILLING_EN.get(value, value) if language == "en" else value
 
     choices = available_methods()
     method_select = ""
     if choices:
         default = get_settings().payment_provider
         options = "".join(
-            f'<option value="{_e(method)}" {"selected" if method == default else ""}>{_e(LABELS[method])}</option>'
+            f'<option value="{_e(method)}" {"selected" if method == default else ""}>'
+            f'{_e(payment_method_label(method, language))}</option>'
             for method in choices
         )
-        method_select = f'<label>Способ оплаты<select name="payment_method">{options}</select></label>'
+        method_select = f'<label>{label("Способ оплаты")}<select name="payment_method">{options}</select></label>'
     title = _heading(
-        "БИЛЛИНГ / CREDITS", "Баланс и пополнение",
-        "Без скрытых списаний: история всех операций доступна в кабинете.",
+        label("БИЛЛИНГ / CREDITS"), label("Баланс и пополнение"),
+        label("Без скрытых списаний: история всех операций доступна в кабинете."),
     )
     stats = _stats([
-        ("Баланс", _rub(partner.balance_rub), "Доступные средства"),
-        ("Кредитный лимит", _rub(partner.credit_limit_rub), "Установлен администратором"),
-        ("Доступно", _rub(partner.available_balance_rub), "Баланс + кредитный лимит"),
+        (label("Баланс"), _rub(partner.balance_rub), label("Доступные средства")),
+        (label("Кредитный лимит"), _rub(partner.credit_limit_rub), label("Установлен администратором")),
+        (label("Доступно"), _rub(partner.available_balance_rub), label("Баланс + кредитный лимит")),
     ])
     form = (
-        '<section class="surface action-surface"><div><h2>Пополнить баланс</h2>'
-        '<p>Создайте счёт через подключённого платёжного провайдера. '
-        'Зачисление выполняется только после подтверждения оплаты.</p></div>'
+        f'<section class="surface action-surface"><div><h2>{label("Пополнить баланс")}</h2>'
+        f'<p>{label("Создайте счёт через подключённого платёжного провайдера. ")}'
+        f'{label("Зачисление выполняется только после подтверждения оплаты.")}</p></div>'
         '<form class="topup-form" method="post" action="/cabinet/action">'
         '<input type="hidden" name="action" value="create_invoice">'
         f'<input type="hidden" name="csrf" value="{_e(csrf)}">'
         f'<input type="hidden" name="idempotency_key" value="{_e(idempotency)}">'
-        '<label>Сумма, ₽ <input type="number" name="requested_rub" min="1000" step="1"'
+        f'<label>{label("Сумма, ₽ ")}<input type="number" name="requested_rub" min="1000" step="1"'
         ' value="1000" required></label>'
         + method_select
-        + '<label>Email для чека<input type="email" name="buyer_email"'
+        + f'<label>{label("Email для чека")}<input type="email" name="buyer_email"'
         f' value="{_e(partner.payment_email or "")}" placeholder="email@example.com" autocomplete="email"></label>'
-        '<button type="submit" class="button button-primary">Создать счёт →</button>'
+        f'<button type="submit" class="button button-primary">{label("Создать счёт")} →</button>'
         '</form></section>'
     )
     rows = []
@@ -638,31 +758,38 @@ def credits_view(partner: Partner, invoices: list[PaymentInvoice], csrf: str, id
         if inv.invoice_url and inv.invoice_url.startswith("https://"):
             link = (
                 f'<a class="text-link" href="{_e(inv.invoice_url)}"'
-                ' target="_blank" rel="noopener noreferrer">Оплатить ↗</a>'
+                f' target="_blank" rel="noopener noreferrer">{label("Оплатить")} ↗</a>'
             )
         rows.append((
             _e(_dt(inv.created_at)),
             f'<strong>{_e(_rub(inv.requested_rub))}</strong>'
-            f'<small class="model-id">К оплате: {_e(checkout_label(inv))}</small>',
-            _status(inv.status),
+            f'<small class="model-id">{label("К оплате: ")}{_e(checkout_label(inv))}</small>',
+            _status(inv.status, language),
             link,
         ))
     return (
         title + stats + form + '<section class="surface"><div class="section-top"><div>'
-        '<h2>Недавние счета</h2><p>Обновите страницу для актуального статуса.</p></div>'
-        '<a class="text-link" href="/cabinet?section=invoices">Все счета ↗</a></div>'
-        + _table(("Создан", "Сумма", "Статус", "Оплата"), rows, "Счетов пока нет.")
+        f'<h2>Недавние счета</h2><p>{label("Обновите страницу для актуального статуса.")}</p></div>'
+        f'<a class="text-link" href="/cabinet?section=invoices">{label("Все счета")} ↗</a></div>'
+        + _table(tuple(map(label, ("Создан", "Сумма", "Статус", "Оплата"))), rows, label("Счетов пока нет."))
         + "</section>"
     )
 
 
-def invoices_view(items: list[PaymentInvoice], total: int, current: int, selected_status: str, csrf: str) -> str:
-    from app.payments.methods import LABELS, checkout_label, invoice_method
+def invoices_view(
+    items: list[PaymentInvoice], total: int, current: int, selected_status: str, csrf: str,
+    *, language: str = "ru",
+) -> str:
+    from app.dashboard.billing_locale import EN_STATUS, payment_method_label
+    from app.payments.methods import checkout_label, invoice_method
+
+    def label(value: str) -> str:
+        return _BILLING_EN.get(value, value) if language == "en" else value
 
     title = _heading(
-        "БИЛЛИНГ / INVOICES", "Счета",
-        "История выставления счетов и статусы поступления средств.",
-        '<a class="button button-primary" href="/cabinet?section=credits">+ Новый счёт</a>',
+        label("БИЛЛИНГ / INVOICES"), label("Счета"),
+        label("История выставления счетов и статусы поступления средств."),
+        f'<a class="button button-primary" href="/cabinet?section=credits">+ {label("Новый счёт")}</a>',
     )
     rows = []
     for inv in items:
@@ -670,42 +797,46 @@ def invoices_view(items: list[PaymentInvoice], total: int, current: int, selecte
         if inv.invoice_url and inv.invoice_url.startswith("https://"):
             link = (
                 f'<a class="text-link" target="_blank" rel="noopener noreferrer"'
-                f' href="{_e(inv.invoice_url)}">Перейти к оплате ↗</a>'
+                f' href="{_e(inv.invoice_url)}">{label("Перейти к оплате")} ↗</a>'
             )
         cancel = ""
         if inv.status == "active" and inv.provider == "crypto_pay":
             cancel = (
-                '<form method="post" action="/cabinet/action" data-confirm="Отменить этот счёт?">'
+                f'<form method="post" action="/cabinet/action" data-confirm="{label("Отменить этот счёт?")}">'
                 '<input type="hidden" name="action" value="cancel_invoice">'
                 f'<input type="hidden" name="csrf" value="{_e(csrf)}">'
                 f'<input type="hidden" name="payment_id" value="{_e(inv.id)}">'
-                '<button type="submit" class="button-link-danger">Отменить</button></form>'
+                f'<button type="submit" class="button-link-danger">{label("Отменить")}</button></form>'
             )
         rows.append((
             f'<code>{_e(inv.id[:8])}…</code><small class="model-id">{_e(_dt(inv.created_at))} UTC</small>',
-            _e(LABELS.get(invoice_method(inv), inv.provider)),
+            _e(payment_method_label(invoice_method(inv), language, inv.provider)),
             f'<strong>{_e(_rub(inv.requested_rub))}</strong>'
-            f'<small class="model-id">К оплате: {_e(checkout_label(inv))}</small>',
-            _status(inv.status),
+            f'<small class="model-id">{label("К оплате: ")}{_e(checkout_label(inv))}</small>',
+            _status(inv.status, language),
             link + cancel,
         ))
     filters = (
         '<form action="/cabinet" method="get" class="filterbar">'
         '<input type="hidden" name="section" value="invoices">'
-        '<label>Статус<select name="status">'
+        f'<label>{label("Статус")}<select name="status">'
         + "".join(
-            f'<option value="{_e(v)}" {"selected" if v == selected_status else ""}>{_e(t)}</option>'
+            f'<option value="{_e(v)}" {"selected" if v == selected_status else ""}>'
+            f'{_e(EN_STATUS.get(v, t) if language == "en" else t)}</option>'
             for v, t in (
-                ("", "Все"), ("active", "Ожидает оплаты"), ("paid", "Оплачен"),
+                ("", label("Все")), ("active", "Ожидает оплаты"), ("paid", "Оплачен"),
                 ("credited", "Зачислен"), ("expired", "Истёк"), ("refunded", "Возвращён"),
             )
         )
-        + '</select></label><button class="button button-secondary">Фильтровать</button>'
-        '<a class="text-link" href="/cabinet/export/invoices">↓ Экспорт CSV</a></form>'
+        + f'</select></label><button class="button button-secondary">{label("Фильтровать")}</button>'
+        f'<a class="text-link" href="/cabinet/export/invoices">↓ {label("Экспорт CSV")}</a></form>'
     )
     return (
         title + '<section class="surface">' + filters
-        + _table(("Счёт", "Провайдер", "Сумма", "Статус", "Действия"), rows, "Счета ещё не создавались.")
+        + _table(
+            tuple(map(label, ("Счёт", "Провайдер", "Сумма", "Статус", "Действия"))),
+            rows, label("Счета ещё не создавались."),
+        )
         + _pagination("invoices", total, current, extra=f"&status={quote(selected_status)}")
         + "</section>"
     )
@@ -829,31 +960,36 @@ def referrals_view(
 def settings_view(
     partner: Partner, csrf: str, *, yandex_linked: bool = False,
     github_available: bool = False, github_linked: bool = False,
+    language: str = "ru",
 ) -> str:
+    def label(value: str) -> str:
+        return _portal_label(value, language)
+
     title = _heading(
-        "АККАУНТ / SETTINGS", "Настройки",
-        "Данные партнёра, контактная информация и безопасность сессии.",
+        "ACCOUNT / SETTINGS" if language == "en" else "АККАУНТ / SETTINGS", label("Настройки"),
+        "Partner profile, contact details, and session security." if language == "en"
+        else "Данные партнёра, контактная информация и безопасность сессии.",
     )
     profile = (
         '<section class="surface settings-card"><div class="section-top"><div>'
-        '<h2>Профиль организации</h2><p>Партнёрский аккаунт</p></div>'
-        '<span class="tag tag-positive">Активен</span></div>'
+        f'<h2>{label("Профиль организации")}</h2><p>{label("Партнёрский аккаунт")}</p></div>'
+        f'<span class="tag tag-positive">{label("Активен")}</span></div>'
         '<div class="detail-grid">'
-        f'<div><span>Компания</span><strong>{_e(partner.company_name)}</strong></div>'
-        f'<div><span>Проект</span><strong>{_e(partner.project_name)}</strong></div>'
+        f'<div><span>{label("Компания")}</span><strong>{_e(partner.company_name)}</strong></div>'
+        f'<div><span>{label("Проект")}</span><strong>{_e(partner.project_name)}</strong></div>'
         f'<div><span>Partner ID</span><code>{_e(partner.id)}</code></div>'
-        f'<div><span>Telegram ID</span><code>{_e(partner.telegram_id or "Не подключён")}</code></div>'
+        f'<div><span>Telegram ID</span><code>{_e(partner.telegram_id or label("Не подключён"))}</code></div>'
         '</div></section>'
     )
     email = (
-        '<section class="surface settings-card"><h2>Платёжные данные</h2>'
-        '<p>Адрес для чеков и уведомлений о пополнении.</p>'
+        f'<section class="surface settings-card"><h2>{label("Платёжные данные")}</h2>'
+        f'<p>{label("Адрес для чеков и уведомлений о пополнении.")}</p>'
         '<form class="settings-form" method="post" action="/cabinet/action">'
         '<input type="hidden" name="action" value="update_email">'
         f'<input type="hidden" name="csrf" value="{_e(csrf)}">'
-        '<label>Email для чеков<input name="buyer_email" type="email" maxlength="320"'
+        f'<label>{label("Email для чеков")}<input name="buyer_email" type="email" maxlength="320"'
         f' value="{_e(partner.payment_email or "")}" placeholder="billing@example.com"></label>'
-        '<button type="submit" class="button button-primary">Сохранить</button></form></section>'
+        f'<button type="submit" class="button button-primary">{label("Сохранить")}</button></form></section>'
     )
     from app.dashboard.yandex import configuration_errors, configured
 
@@ -881,13 +1017,13 @@ def settings_view(
             '<button type="submit" class="button button-secondary">Подключить GitHub</button></form>'
         )
     security = (
-        '<section class="surface settings-card"><h2>Безопасность</h2>'
+        f'<section class="surface settings-card"><h2>{label("Безопасность")}</h2>'
         '<p>Вход — через один из подтверждённых способов. '
         'Сеанс хранится на сервере и может быть закрыт в любой момент.</p>'
         f'{yandex}{github}'
         '<form method="post" action="/cabinet/logout">'
         f'<input type="hidden" name="csrf" value="{_e(csrf)}">'
-        '<button type="submit" class="button button-secondary">Выйти из аккаунта</button></form></section>'
+        f'<button type="submit" class="button button-secondary">{label("Выйти из аккаунта")}</button></form></section>'
     )
     return title + profile + email + security
 
