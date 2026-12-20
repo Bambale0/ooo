@@ -26,6 +26,13 @@ export interface ModelList extends JsonObject {
   data: Model[];
 }
 
+export interface GenerationInput extends JsonObject {
+  model: string;
+  stream?: false;
+}
+
+export type GenerationResult<Field extends string> = JsonObject & Record<Field, unknown[]>;
+
 export interface VideoInput extends JsonObject {
   model: string;
 }
@@ -156,6 +163,35 @@ export class Client {
       throw new ProtocolError("Unexpected model catalog response");
     }
     return value as ModelList;
+  }
+
+  async #generateJson<Field extends string>(
+    path: string, field: Field, payload: GenerationInput, key: string, options: RequestOptions,
+  ): Promise<GenerationResult<Field>> {
+    if (typeof payload.model !== "string" || !payload.model) throw new TypeError("select a model explicitly");
+    if (payload.stream !== undefined && payload.stream !== false) {
+      throw new TypeError("this method accepts non-streaming JSON only");
+    }
+    if (!idempotency.test(key)) throw new TypeError("invalid idempotency key format");
+    const value = await this.#request(path, options, JSON.stringify(payload), key);
+    if (!object(value) || !Array.isArray(value[field])) throw new SubmissionUnknown(key);
+    return value as GenerationResult<Field>;
+  }
+
+  async chatCompletions(payload: GenerationInput, key: string, options: RequestOptions = {}): Promise<GenerationResult<"choices">> {
+    return this.#generateJson("/v1/chat/completions", "choices", payload, key, options);
+  }
+
+  async createResponse(payload: GenerationInput, key: string, options: RequestOptions = {}): Promise<GenerationResult<"output">> {
+    return this.#generateJson("/v1/responses", "output", payload, key, options);
+  }
+
+  async createImage(payload: GenerationInput, key: string, options: RequestOptions = {}): Promise<GenerationResult<"data">> {
+    return this.#generateJson("/v1/images/generations", "data", payload, key, options);
+  }
+
+  async editImage(payload: GenerationInput, key: string, options: RequestOptions = {}): Promise<GenerationResult<"data">> {
+    return this.#generateJson("/v1/images/edits", "data", payload, key, options);
   }
 
   async createVideo(payload: VideoInput, key: string, options: RequestOptions = {}): Promise<VideoSubmission> {

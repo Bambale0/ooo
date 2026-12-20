@@ -24,3 +24,25 @@ test("catalog workflow is manual, read-only and carries no credentials or live t
   }
   assert.equal(workflow.pinData, undefined);
 });
+
+test("generation exports are inactive, manual, credential-free and never retry", async () => {
+  for (const [name, path] of [["chat", "chat/completions"], ["image", "images/generations"]]) {
+    const raw = await readFile(new URL(`./generate-${name}.json`, import.meta.url), "utf8");
+    const flow = JSON.parse(raw);
+    assert.equal(flow.active, false);
+    assert.equal(flow.nodes[0].type, "n8n-nodes-base.manualTrigger");
+    const [trigger, request] = flow.nodes;
+    assert.equal(flow.connections[trigger.name].main[0][0].node, request.name);
+    assert.equal(request.credentials, undefined);
+    assert.equal(request.parameters.genericAuthType, "httpHeaderAuth");
+    assert.equal(request.parameters.method, "POST");
+    assert.equal(request.parameters.url, "https://api.example.invalid/v1/" + path);
+    assert.equal(request.parameters.options.redirect.redirect.followRedirects, false);
+    assert.equal(request.retryOnFail, false);
+    assert.deepEqual(request.parameters.headerParameters.parameters, [
+      { name: "Idempotency-Key", value: "REPLACE_WITH_PERSISTED_OPERATION_KEY" },
+    ]);
+    assert.equal(JSON.parse(request.parameters.jsonBody).model, "REPLACE_WITH_MODEL_ID");
+    assert.equal(flow.settings.saveManualExecutions, false);
+  }
+});

@@ -12,3 +12,16 @@ This template only reads the catalog. It does not submit text, image or video
 jobs, manage credentials, poll, or download generated media. The checked-in
 test verifies the JSON structure and safe defaults, not a full n8n instance
 import or execution.
+
+### Generation templates
+
+Import `generate-chat.json` or `generate-image.json`. Both are inactive and
+manual, and point to a reserved placeholder host. Set the trusted HTTPS API
+origin, select an enabled model, and attach your own n8n Header Auth credential
+named `Authorization` with value `Bearer <API key>`. Keep the key out of node
+parameters. Replace the ID placeholder with a unique, durably persisted operation
+key before submitting and reuse it only for the identical request. These are
+paid POSTs when configured; never connect the templates to an unattended trigger
+without designing spending limits and durable per-operation keys. The templates
+disable redirects, retries, and saved executions. Import and execution in a live
+n8n instance are not verified by the offline template tests.

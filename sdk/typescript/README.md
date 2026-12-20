@@ -37,3 +37,10 @@ results use the authenticated content endpoint with a streaming consumer.
 
 CommonJS, browser use, text/image methods, SSE, upload and published npm
 artifacts are not included in this preview.
+
+### Text and image JSON endpoints
+
+`chatCompletions`, `createResponse`, `createImage`, and `editImage` use the
+same explicit persisted idempotency key as video submission. These are
+non-streaming JSON methods; image edits use HTTPS references, not multipart.
+Pick an enabled model supporting the endpoint. These operations can incur charges.

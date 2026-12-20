@@ -82,3 +82,29 @@ test("successful status with the wrong job ID fails closed", async () => {
   const client = mock(async () => Response.json({ request_id: "wrong-job", status: "done" }));
   await assert.rejects(client.getVideo("job-1"), ProtocolError);
 });
+
+test("every text and image JSON method uses its own endpoint and caller key", async () => {
+  for (const [method, path, field] of [
+    ["chatCompletions", "chat/completions", "choices"],
+    ["createResponse", "responses", "output"],
+    ["createImage", "images/generations", "data"],
+    ["editImage", "images/edits", "data"],
+  ]) {
+    let calls = 0;
+    const client = new Client({
+      baseUrl: "https://example.invalid", apiKey: "test-key",
+      fetch: async (url, init) => {
+        calls++;
+        assert.equal(url, "https://example.invalid/v1/" + path);
+        assert.equal(init.method, "POST");
+        assert.equal(init.redirect, "manual");
+        assert.equal(init.headers["Idempotency-Key"], "persisted-operation");
+        assert.deepEqual(JSON.parse(init.body), { model: "fixture" });
+        return Response.json({ [field]: [] });
+      },
+    });
+    await assert.rejects(client[method]({ model: "fixture", stream: true }, "persisted-operation"), TypeError);
+    assert.deepEqual(await client[method]({ model: "fixture" }, "persisted-operation"), { [field]: [] });
+    assert.equal(calls, 1);
+  }
+});
