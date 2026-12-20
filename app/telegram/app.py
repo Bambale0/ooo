@@ -85,6 +85,11 @@ _LOCALIZED_ERRORS = ('attachment_too_large',
  'payment_provider_temporarily_unavailable',
  'provider_temporarily_unavailable',
  'ticket_closed',
+ 'ticket_not_found',
+ 'attachment_not_found',
+ 'support_message_required',
+ 'payment_not_found',
+ 'development_request_not_found',
  'trial_limit_reached')
 
 _TOPUP_BOUNDARY_MARKS = frozenset({"\u200b", "\u2060", "\ufeff"})

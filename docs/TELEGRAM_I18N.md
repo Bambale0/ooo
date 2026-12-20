@@ -12,8 +12,11 @@ placeholders verified by tests. User-entered content, model IDs, URLs,
 authorization, consent versions, currencies, and billing logic are unchanged.
 
 This is a user-facing preview: onboarding, menus, API keys, invoices, history,
-support, development requests, trial entry, referrals, and model-document navigation are covered.
-Underlying legal and model PDF content, asynchronous worker notifications,
-some billing follow-ups and residual edge cases still need localization/audit.
+support, development requests and invoice screens, trial entry, referrals, and
+model-document navigation are covered.
+Published legal and model PDF content stays in Russian. Notifications rendered
+outside an inbound Telegram update stay in Russian: recipient locale is not
+persisted and taking the triggering user’s locale could select the wrong one.
+Asynchronous copy and residual edge cases still need localization/audit.
 Do not enable the flag in production without that review and actual Telegram
 staging verification. Rollback is setting the flag off; no migration is needed.

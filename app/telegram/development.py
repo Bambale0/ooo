@@ -181,7 +181,7 @@ async def render(event, dialog, *, error: str = "") -> None:
         ]
         policy = get_settings().privacy_policy_url
         if policy:
-            buttons.insert(1, ("Политика конфиденциальности", policy))
+            buttons.insert(1, (t("development.privacy"), policy))
         await show(
             event,
             t('development.review')
@@ -202,7 +202,7 @@ async def render(event, dialog, *, error: str = "") -> None:
     else:
         body += t('development.reply')
     if step > 0:
-        buttons.append(("← Назад", "dev:back"))
+        buttons.append((t("button.back"), "dev:back"))
     buttons.append((t('development.cancel_button'), "dev:cancel"))
     await show(
         event,
@@ -361,10 +361,10 @@ async def view_request(event, db, request_id: str) -> None:
     payment_lines = []
     buttons = [(t('development.mine_button'), "dev:my")]
     for invoice in invoices:
-        label = "Аванс 30%" if invoice.installment == "advance" else "Остаток 70%"
-        payment_lines.append(f"{label}: {invoice.requested_rub:.2f} ₽ · {status_label(invoice.status)}")
+        label = t("development.deposit" if invoice.installment == "advance" else "development.remainder")
+        payment_lines.append(t("development.invoice_line", label, invoice.requested_rub, status_label(invoice.status)))
         if invoice.invoice_url and invoice.status != "paid":
-            buttons.append((f"Оплатить · {label}", invoice.invoice_url))
+            buttons.append((t("development.pay", label), invoice.invoice_url))
     quote = t('development.quote', row.quoted_price_rub) if row.quoted_price_rub else ""
     payments = "\n".join(payment_lines) or t('development.no_invoices')
     await show(

@@ -99,3 +99,44 @@ async def test_default_off_keeps_english_client_on_existing_russian_flow(cabinet
     monkeypatch.setattr(get_settings(), "telegram_english_enabled", False)
     result = (await feed(text="/start", language_code="en"))[-1]
     assert labels(result)["balance"] == "Баланс"
+
+
+async def test_development_invoice_screen_translates_payment_copy(cabinet, db_session):
+    from decimal import Decimal
+
+    from app.telegram.models import DevelopmentInvoice, DevelopmentRequest
+
+    feed, _ = cabinet
+    request = DevelopmentRequest(
+        telegram_id="123", answers={"goal": "Мой собственный текст"}, quoted_price_rub=Decimal("1000"),
+    )
+    db_session.add(request)
+    await db_session.flush()
+    request_id = request.id
+    url = "https://checkout.example.test/invoice"
+    db_session.add(DevelopmentInvoice(
+        development_request_id=request_id, installment="advance", idempotency_key="test-advance",
+        requested_rub=Decimal("300"), total_price_snapshot_rub=Decimal("1000"),
+        buyer_email="buyer@example.test", invoice_url=url, status="pending",
+    ))
+    await db_session.commit()
+
+    en = (await feed(callback=f"dev:view:{request_id}", language_code="en"))[-1]
+    assert "30% deposit: 300.00 ₽" in en.text
+    assert "Мой собственный текст" in en.text
+    en_urls = {b.url: b.text for row in en.reply_markup.inline_keyboard for b in row if b.url}
+    assert en_urls[url] == "Pay · 30% deposit"
+
+    ru = (await feed(callback=f"dev:view:{request_id}", language_code="ru"))[-1]
+    assert "Аванс 30%: 300.00 ₽" in ru.text
+    ru_urls = {b.url: b.text for row in ru.reply_markup.inline_keyboard for b in row if b.url}
+    assert ru_urls[url] == "Оплатить · Аванс 30%"
+
+
+async def test_english_missing_support_ticket_has_actionable_message(cabinet, db_session):
+    from uuid import uuid4
+
+    feed, _ = cabinet
+    await partner(db_session)
+    result = (await feed(callback=f"ticket:{uuid4()}:0", language_code="en"))[-1]
+    assert "Open Support to see your current tickets." in result.text

@@ -463,4 +463,15 @@ STRINGS = {'account.deleted': 'Your account was deleted. Access and API keys are
                  'For advanced settings or references, send the full videos/generations JSON as text or '
                  'a .json file up to 1 MB. Parameters will be kept and the model is already selected. '
                  'Return to the menu to choose a different model.',
- 'trial.queued': 'Trial run {0} is queued. Cost: 0 ₽. We’ll send you the result.'}
+ 'trial.queued': 'Trial run {0} is queued. Cost: 0 ₽. We’ll send you the result.',
+ 'development.deposit': '30% deposit',
+ 'development.invoice_line': '{0}: {1:.2f} ₽ · {2}',
+ 'development.pay': 'Pay · {0}',
+ 'development.privacy': 'Privacy Policy (RU)',
+ 'development.remainder': '70% remainder',
+ 'error.attachment_not_found': 'File unavailable. Reopen the support ticket to find its attachments.',
+ 'error.development_request_not_found': 'Request unavailable. Open My requests to see your current requests.',
+ 'error.payment_not_found': 'Invoice unavailable. Open My invoices to see your current invoices.',
+ 'error.support_message_required': 'Enter a message or attach a file.',
+ 'error.ticket_not_found': 'Ticket unavailable. Open Support to see your current tickets.',
+}
