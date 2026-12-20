@@ -455,3 +455,31 @@ test("English Playground validates input before quote and keeps exact paid reque
   await expect(page.getByText(/Completed · synthetic-result · Charged 2\.42 ₽/)).toBeVisible();
   expect(runs).toBe(1);
 });
+
+test("English overview and analytics keep UTC dates, exact rubles and period navigation", async ({page})=>{
+  const today=new Date().toISOString().slice(0,10);
+  const recent=[{id:"sample-request",model:"model-id",status:"completed",amount:"18.50",createdAt:"2026-03-08T10:12:00"}];
+  await page.route("**/cabinet/workspace-data*",route=>{
+    const params=new URL(route.request().url()).searchParams;
+    expect(params.get("lang")).toBe("en");
+    const section=params.get("section"),days=Number(params.get("days")??30), hasData=days!==7;
+    const usage={days,requests:hasData?1234:0,completed:hasData?1:0,failed:0,spent:hasData?"18.50":"0.00",
+      daily:hasData?[{date:today,requests:1234,spent:"18.50"}]:[],models:hasData?[{model:"model-id",requests:1234,spent:"18.50"}]:[]};
+    return route.fulfill({json:{section,docsUrl:"/docs",balanceDisplay:"420.75 ₽",availableBalance:"420.75 ₽",
+      activeKeys:0,keys:[],recent,usage}});
+  });
+  await page.goto("/cabinet-ui/?section=overview&lang=en");
+  await expect(page.getByRole("heading",{name:"API overview"})).toBeVisible();
+  await expect(page.getByText("8 Mar 2026, 10:12",{exact:true})).toBeVisible();
+  await expect(page.getByText("1,234",{exact:true}).first()).toBeVisible();
+  await expect(page.getByText("18,50 ₽",{exact:true}).first()).toBeVisible();
+  await expect(page.getByText("No API keys yet.")).toBeVisible();
+  await page.locator('a[href="/cabinet-ui/?section=activity&lang=en"]').first().click();
+  await expect(page.getByRole("heading",{name:"Usage by model"})).toBeVisible();
+  await expect(page.getByRole("img",{name:"Actual charges by day"})).toBeVisible();
+  await expect(page.getByRole("link",{name:"30 days",exact:true})).toHaveAttribute("aria-current","page");
+  await page.getByRole("link",{name:"7 days",exact:true}).click();
+  await expect(page).toHaveURL(/section=activity&days=7&lang=en/);
+  await expect(page.getByRole("link",{name:"7 days",exact:true})).toHaveAttribute("aria-current","page");
+  await expect(page.getByText("No data for this period.")).toBeVisible();
+});

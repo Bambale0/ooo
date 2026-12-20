@@ -1085,3 +1085,34 @@ async def test_classic_playground_composer_labels_change_not_form_contract(
         assert f'<meta name="playground-csrf" content="{csrf}">' in result.text
         assert '<textarea id="pg-prompt" rows="4" required' in result.text
         assert '<button type="submit" id="pg-run" class="button button-primary" disabled>' in result.text
+
+
+async def test_overview_and_activity_locale_keep_account_usage_and_rubles(
+    portal_browser, portal_accounts, monkeypatch,
+):
+    from app.dashboard import react_ui
+
+    own, *_ = portal_accounts
+    monkeypatch.setattr(react_ui, "available", lambda: False)
+    await _authenticate(portal_browser, own)
+    route = "/cabinet?ui=classic&section="
+    ru = await portal_browser.get(route + "overview&lang=ru")
+    en = await portal_browser.get(route + "overview&lang=en")
+    assert ru.status_code == en.status_code == 200 and '<html lang="en">' in en.text
+    assert "Обзор использования" in ru.text and "API overview" in en.text
+    assert "18.50 ₽" in ru.text and "18.50 ₽" in en.text
+    assert "gemini-own" in en.text and "foreign-model-hidden" not in en.text
+    assert "/cabinet?section=activity&amp;lang=en" in en.text
+    activity = await portal_browser.get(route + "activity&days=7")
+    assert activity.status_code == 200 and "Usage by model" in activity.text
+    assert 'days=7&amp;lang=en" aria-current=page>7 days' in activity.text
+    assert "gemini-own" in activity.text and "foreign-model-hidden" not in activity.text
+    assert "18.50 ₽" in activity.text and "800.00 ₽" not in activity.text
+    assert "/cabinet/export/logs" in activity.text
+    endpoint = "/cabinet/workspace-data?section=activity&days=7"
+    en_json = (await portal_browser.get(endpoint + "&lang=en")).json()
+    ru_json = (await portal_browser.get(endpoint + "&lang=ru")).json()
+    assert en_json == ru_json
+    assert en_json["usage"]["days"] == 7
+    assert en_json["usage"]["spent"] == "18.50"
+    assert en_json["usage"]["models"] == [{"model": "gemini-own", "requests": 1, "spent": "18.50"}]

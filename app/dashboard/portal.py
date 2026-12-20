@@ -542,11 +542,11 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
                 .order_by(ApiKey.created_at.desc()).limit(5)
             )
         ).scalars().all()
-        body = overview_view(partner, usage, recent, active_keys, recent_keys)
+        body = overview_view(partner, usage, recent, active_keys, recent_keys, language=language)
         body += await render_dashboard_popup(db, partner.id, csrf)
     elif section == "activity":
         usage = await _usage(db, partner.id, period)
-        body = activity_view(usage)
+        body = activity_view(usage, language=language)
     elif section == "logs":
         query = (
             select(Generation).where(Generation.partner_id == partner.id)

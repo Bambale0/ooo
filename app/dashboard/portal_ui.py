@@ -3,7 +3,7 @@
 No templates, API bearer tokens, inline executable scripts or untrusted HTML.
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from html import escape
 from urllib.parse import quote
@@ -317,7 +317,27 @@ def _stats(cards: list[tuple[str, str, str]]) -> str:
     return '<div class="metric-grid">' + "".join(result) + "</div>"
 
 
-def _bars(daily: list[tuple[str, int, Decimal]], *, metric: str) -> str:
+_EN_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def _usage_count(value: int, language: str) -> str:
+    return f"{value:,}" if language == "en" else str(value)
+
+
+def _usage_day(value: date, *, include_year: bool = False) -> str:
+    base = f"{value.day} {_EN_MONTHS[value.month - 1]}"
+    return f"{base} {value.year}" if include_year else base
+
+
+def _usage_datetime(value: object, language: str) -> str:
+    if language != "en" or not isinstance(value, datetime):
+        return _dt(value)
+    aware = value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+    return f"{_usage_day(aware.date(), include_year=True)}, {aware:%H:%M}"
+
+
+def _bars(daily: list[tuple[str, int, Decimal]], *, metric: str, language: str = "ru") -> str:
+    english = language == "en"
     dates = [datetime.now(UTC).date() - timedelta(days=offset) for offset in range(13, -1, -1)]
     records = {day: (number, amount) for day, number, amount in daily}
     amounts = [
@@ -328,14 +348,19 @@ def _bars(daily: list[tuple[str, int, Decimal]], *, metric: str) -> str:
     elements = []
     for day, amount in zip(dates, amounts, strict=True):
         percent = max(Decimal("2"), (amount / peak) * 100)
-        label = str(int(amount)) if metric == "requests" else _rub(amount)
+        label = _usage_count(int(amount), language) if metric == "requests" else _rub(amount)
+        stamp = _usage_day(day, include_year=True) if english else day.isoformat()
+        tick = _usage_day(day) if english else day.strftime("%d.%m")
         elements.append(
-            f'<div class="chart-column" title="{_e(day.isoformat())}: {_e(label)}">'
+            f'<div class="chart-column" title="{_e(stamp)}: {_e(label)}">'
             f'<span class="chart-bar" style="height:{percent:.1f}%"></span>'
-            f'<span class="chart-tick">{day.strftime("%d.%m")}</span></div>'
+            f'<span class="chart-tick">{_e(tick)}</span></div>'
         )
+    chart_label = (
+        "Requests by day, last 14 days" if metric == "requests" else "Actual charges by day, last 14 days"
+    ) if english else "Активность за последние 14 дней"
     return (
-        '<div class="chart" role="img" aria-label="Активность за последние 14 дней">'
+        f'<div class="chart" role="img" aria-label="{chart_label}">'
         + "".join(elements) + "</div>"
     )
 
@@ -350,7 +375,9 @@ def _request_status_label(value: str, language: str) -> str | None:
     return _REQUEST_STATUS_EN.get(value) if language == "en" else None
 
 
-def _generation_rows(gens: list[Generation], *, details: bool = True, language: str = "ru") -> list[tuple[str, ...]]:
+def _generation_rows(
+    gens: list[Generation], *, details: bool = True, language: str = "ru", localize_dates: bool = False,
+) -> list[tuple[str, ...]]:
     result = []
     locale_suffix = "&amp;lang=en" if language == "en" else ""
     for gen in gens:
@@ -365,40 +392,109 @@ def _generation_rows(gens: list[Generation], *, details: bool = True, language: 
             f'<span class="model-name">{_e(gen.model_slug)}</span>',
             _status(gen.status, display=_request_status_label(gen.status, language)),
             _e(_rub(gen.actual_charge_rub)) if gen.actual_charge_rub is not None else "—",
-            _e(_dt(gen.created_at)),
+            _e(_usage_datetime(gen.created_at, language) if localize_dates else _dt(gen.created_at)),
         ))
     return result
 
 
+_USAGE_EN = {
+    'РАБОЧЕЕ ПРОСТРАНСТВО / OVERVIEW': 'WORKSPACE / OVERVIEW',
+    'Обзор использования': 'API overview',
+    'Контролируйте запросы, расходы и доступ к API в одном месте.': (
+        'Track requests, spending, and API access in one place.'
+    ),
+    '+ Создать API-ключ': '+ Create an API key',
+    'Доступный баланс': 'Available balance',
+    'С учётом кредитного лимита': 'Includes credit limit',
+    'Расход за 30 дней': '30-day spend',
+    'Фактические списания': 'Actual charges',
+    'Запросов за 30 дней': 'Requests in the last 30 days',
+    'Успешно': 'Successful',
+    'Активных API-ключей': 'Active API keys',
+    'Управление доступом': 'Manage access',
+    'Динамика запросов': 'Request volume',
+    'Последние 14 дней': 'Last 14 days',
+    'Подробная аналитика ↗': 'Analytics ↗',
+    'Последние запросы': 'Recent requests',
+    'Состояние задач и реальные списания': 'Request status and actual charges',
+    'Все запросы ↗': 'All requests ↗',
+    'ID запроса': 'Request ID',
+    'Модель': 'Model',
+    'Статус': 'Status',
+    'Списано': 'Charged',
+    'Дата UTC': 'Date (UTC)',
+    'Запросы появятся после первой генерации.': 'Requests appear after your first generation.',
+    'API-ключи': 'API keys',
+    'Последние ключи вашего проекта': 'Recent keys for your project',
+    'Управление ключами ↗': 'Manage keys ↗',
+    'Название': 'Name',
+    'Префикс': 'Prefix',
+    'У вас пока нет API-ключей.': 'No API keys yet.',
+    'УСЛУГИ / ANALYTICS': 'USAGE / ANALYTICS',
+    'Аналитика': 'Analytics',
+    'Траты и объём API-запросов по моделям, за выбранный период.': (
+        'API requests and spending by model for the selected period.'
+    ),
+    'Период': 'Period',
+    'Запросов': 'Requests',
+    'Рублёвый биллинг': 'Billed in RUB',
+    'Успешных': 'Successful',
+    'Завершено без ошибки': 'Completed without error',
+    'Неуспешных': 'Unsuccessful',
+    'Ошибки и отмены': 'Errors and cancellations',
+    'Объём запросов': 'Request volume',
+    'По дням · 14 последних дней': 'By day · last 14 days',
+    'Расходы': 'Spend',
+    'Фактические списания, ₽': 'Actual charges, ₽',
+    'Использование по моделям': 'Usage by model',
+    'Модели с наибольшими расходами': 'Models with the highest spend',
+    'Экспорт CSV ↧': 'Export CSV ↧',
+    'Расход': 'Spend',
+    'Данных за этот период пока нет.': 'No data for this period.',
+}
+
+
 def overview_view(
-    partner: Partner, usage: dict, recent: list[Generation], keys_count: int, recent_keys: list[ApiKey]
+    partner: Partner, usage: dict, recent: list[Generation], keys_count: int, recent_keys: list[ApiKey],
+    *, language: str = "ru",
 ) -> str:
+    english = language == "en"
+    locale_suffix = "&amp;lang=en" if english else ""
+
+    def label(value: str) -> str:
+        return _USAGE_EN.get(value, value) if english else value
+
+    key_action = label("+ Создать API-ключ")
+    success_hint = f'{label("Успешно")}: {_usage_count(usage["completed"], language)}'
     title = _heading(
-        "РАБОЧЕЕ ПРОСТРАНСТВО / OVERVIEW",
-        "Обзор использования",
-        "Контролируйте запросы, расходы и доступ к API в одном месте.",
-        '<a class="button button-primary" href="/cabinet?section=keys">+ Создать API-ключ</a>',
+        label("РАБОЧЕЕ ПРОСТРАНСТВО / OVERVIEW"),
+        label("Обзор использования"),
+        label("Контролируйте запросы, расходы и доступ к API в одном месте."),
+        f'<a class="button button-primary" href="/cabinet?section=keys{locale_suffix}">{key_action}</a>',
     )
     cards = _stats([
-        ("Доступный баланс", _rub(partner.available_balance_rub), "С учётом кредитного лимита"),
-        ("Расход за 30 дней", _rub(usage["spent"]), "Фактические списания"),
-        ("Запросов за 30 дней", str(usage["requests"]), f'Успешно: {usage["completed"]}'),
-        ("Активных API-ключей", str(keys_count), "Управление доступом"),
+        (label("Доступный баланс"), _rub(partner.available_balance_rub), label("С учётом кредитного лимита")),
+        (label("Расход за 30 дней"), _rub(usage["spent"]), label("Фактические списания")),
+        (label("Запросов за 30 дней"), _usage_count(usage["requests"], language), success_hint),
+        (label("Активных API-ключей"), _usage_count(keys_count, language), label("Управление доступом")),
     ])
     chart = (
         '<section class="surface chart-surface"><div class="section-top">'
-        '<div><h2>Динамика запросов</h2><p>Последние 14 дней</p></div>'
-        '<a href="/cabinet?section=activity" class="text-link">Подробная аналитика ↗</a></div>'
-        + _bars(usage["daily"], metric="requests") + "</section>"
+        f'<div><h2>{label("Динамика запросов")}</h2><p>{label("Последние 14 дней")}</p></div>'
+        f'<a href="/cabinet?section=activity{locale_suffix}" class="text-link">'
+        f'{label("Подробная аналитика ↗")}</a></div>'
+        + _bars(usage["daily"], metric="requests", language=language) + "</section>"
     )
-    log_rows = _generation_rows(recent)
+    log_rows = _generation_rows(recent, language=language, localize_dates=True)
     recent_html = (
-        '<section class="surface"><div class="section-top"><div><h2>Последние запросы</h2>'
-        '<p>Состояние задач и реальные списания</p></div>'
-        '<a class="text-link" href="/cabinet?section=logs">Все запросы ↗</a></div>'
+        f'<section class="surface"><div class="section-top"><div><h2>{label("Последние запросы")}</h2>'
+        f'<p>{label("Состояние задач и реальные списания")}</p></div>'
+        f'<a class="text-link" href="/cabinet?section=logs{locale_suffix}">{label("Все запросы ↗")}</a></div>'
         + _table(
-            ("ID запроса", "Модель", "Статус", "Списано", "Дата UTC"),
-            log_rows, "Запросы появятся после первой генерации.",
+            (label("ID запроса"), label("Модель"), label("Статус"), label("Списано"), label("Дата UTC")),
+            log_rows, label("Запросы появятся после первой генерации."),
+            empty_heading="No requests yet" if english else "Пока пусто",
+            table_label=label("Последние запросы") if english else "Таблица данных",
         )
         + "</section>"
     )
@@ -406,54 +502,72 @@ def overview_view(
         (
             f'<strong>{_e(key.name)}</strong>',
             f'<code>{_e(key.key_prefix)}••••</code>',
-            _status("completed") if key.is_active else _status("cancelled"),
+            _key_status(key.is_active, language),
         )
         for key in recent_keys
     ]
     keys_html = (
-        '<section class="surface"><div class="section-top"><div><h2>API-ключи</h2>'
-        '<p>Последние ключи вашего проекта</p></div>'
-        '<a class="text-link" href="/cabinet?section=keys">Управление ключами ↗</a></div>'
-        + _table(("Название", "Префикс", "Статус"), key_rows, "У вас пока нет API-ключей.")
+        f'<section class="surface"><div class="section-top"><div><h2>{label("API-ключи")}</h2>'
+        f'<p>{label("Последние ключи вашего проекта")}</p></div>'
+        f'<a class="text-link" href="/cabinet?section=keys{locale_suffix}">{label("Управление ключами ↗")}</a></div>'
+        + _table(
+            (label("Название"), label("Префикс"), label("Статус")), key_rows, label("У вас пока нет API-ключей."),
+            empty_heading="No keys yet" if english else "Пока пусто",
+            table_label=label("API-ключи") if english else "Таблица данных",
+        )
         + "</section>"
     )
     return title + cards + chart + recent_html + keys_html
 
 
-def activity_view(usage: dict) -> str:
+def activity_view(usage: dict, *, language: str = "ru") -> str:
+    english = language == "en"
+    locale_suffix = "&amp;lang=en" if english else ""
+
+    def label(value: str) -> str:
+        return _USAGE_EN.get(value, value) if english else value
+
     period = usage["days"]
     days_links = "".join(
-        f'<a class="period-tab {"selected" if days == period else ""}" href="/cabinet?section=activity&days={days}">'
-        f'{days} дней</a>' for days in (7, 30, 90)
+        f'<a class="period-tab {"selected" if days == period else ""}"'
+        f' href="/cabinet?section=activity&days={days}{locale_suffix}"'
+        f'{" aria-current=page" if english and days == period else ""}>'
+        f'{days} {"days" if english else "дней"}</a>' for days in (7, 30, 90)
     )
     title = _heading(
-        "УСЛУГИ / ANALYTICS", "Аналитика",
-        "Траты и объём API-запросов по моделям, за выбранный период.",
-        f'<div class="period-tabs" aria-label="Период">{days_links}</div>',
+        label("УСЛУГИ / ANALYTICS"), label("Аналитика"),
+        label("Траты и объём API-запросов по моделям, за выбранный период."),
+        f'<div class="period-tabs" aria-label="{label("Период")}">{days_links}</div>',
     )
+    period_hint = f"Last {period} days" if english else f"Последние {period} дней"
     cards = _stats([
-        ("Запросов", str(usage["requests"]), f"Последние {period} дней"),
-        ("Списано", _rub(usage["spent"]), "Рублёвый биллинг"),
-        ("Успешных", str(usage["completed"]), "Завершено без ошибки"),
-        ("Неуспешных", str(usage["failed"]), "Ошибки и отмены"),
+        (label("Запросов"), _usage_count(usage["requests"], language), period_hint),
+        (label("Списано"), _rub(usage["spent"]), label("Рублёвый биллинг")),
+        (label("Успешных"), _usage_count(usage["completed"], language), label("Завершено без ошибки")),
+        (label("Неуспешных"), _usage_count(usage["failed"], language), label("Ошибки и отмены")),
     ])
     charts = (
         '<div class="analytics-grid"><section class="surface chart-surface">'
-        '<div class="section-top"><div><h2>Объём запросов</h2><p>По дням · 14 последних дней</p></div></div>'
-        + _bars(usage["daily"], metric="requests")
+        f'<div class="section-top"><div><h2>{label("Объём запросов")}</h2>'
+        f'<p>{label("По дням · 14 последних дней")}</p></div></div>'
+        + _bars(usage["daily"], metric="requests", language=language)
         + '</section><section class="surface chart-surface"><div class="section-top">'
-        '<div><h2>Расходы</h2><p>Фактические списания, ₽</p></div></div>'
-        + _bars(usage["daily"], metric="spent") + "</section></div>"
+        f'<div><h2>{label("Расходы")}</h2><p>{label("Фактические списания, ₽")}</p></div></div>'
+        + _bars(usage["daily"], metric="spent", language=language) + "</section></div>"
     )
     rows = [
-        (_e(model), _e(count), f'<strong>{_e(_rub(spent))}</strong>')
+        (_e(model), _e(_usage_count(count, language)), f'<strong>{_e(_rub(spent))}</strong>')
         for model, count, spent in usage["models"]
     ]
     return (
         title + cards + charts + '<section class="surface"><div class="section-top"><div>'
-        '<h2>Использование по моделям</h2><p>Модели с наибольшими расходами</p></div>'
-        '<a class="text-link" href="/cabinet/export/logs">Экспорт CSV ↧</a></div>'
-        + _table(("Модель", "Запросов", "Расход"), rows, "Данных за этот период пока нет.")
+        f'<h2>{label("Использование по моделям")}</h2><p>{label("Модели с наибольшими расходами")}</p></div>'
+        f'<a class="text-link" href="/cabinet/export/logs">{label("Экспорт CSV ↧")}</a></div>'
+        + _table(
+            (label("Модель"), label("Запросов"), label("Расход")), rows, label("Данных за этот период пока нет."),
+            empty_heading="No activity yet" if english else "Пока пусто",
+            table_label=label("Использование по моделям") if english else "Таблица данных",
+        )
         + "</section>"
     )
 

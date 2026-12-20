@@ -141,17 +141,79 @@ function requestCopy(english: boolean) {
     created: "Создан", finished: "Завершён", result: "Открыть в песочнице",
   };
 }
-function Requests({ rows, english = false }: { rows: Generation[]; english?: boolean }) {
+function Requests({ rows, english = false, localizeDates = false }: { rows: Generation[]; english?: boolean; localizeDates?: boolean }) {
   const copy = requestCopy(english);
   if (!rows.length) return <Empty>{copy.empty}</Empty>;
   return <Table headers={[copy.id, copy.model, copy.status, copy.charged, copy.date]} ariaLabel={english ? copy.title : undefined}>
     {rows.map(row => <tr key={row.id} className="hover:bg-white/5">
       <td className={cell}><a className="font-mono text-xs text-acid underline-offset-4 hover:underline" href={workspaceHref("logs", { generation: row.id, ...requestLocale(english) })} title={row.id}>{row.id.slice(0,8)}…</a></td>
       <td className={cell}>{row.model}</td><td className={cell}><Status value={row.status} display={requestStatus(row.status, english)} /></td>
-      <td className={cell+" whitespace-nowrap tabular-nums"}>{rub(row.amount)}</td><td className={cell+" whitespace-nowrap text-xs text-cult-muted"}>{date(row.createdAt)}</td>
+      <td className={cell+" whitespace-nowrap tabular-nums"}>{rub(row.amount)}</td><td className={cell+" whitespace-nowrap text-xs text-cult-muted"}>{usageTimestamp(row.createdAt,english && localizeDates)}</td>
     </tr>)}</Table>;
 }
-function UsageChart({ usage, metric }: { usage: Usage; metric: "requests" | "spent" }) {
+const usageEn = new Map<string,string>([
+  ["Запросы по дням","Requests by day"],
+  ["Фактические списания по дням","Actual charges by day"],
+  ["Данные по дням","Daily data"],
+  ["Обзор использования","API overview"],
+  ["Запросы, расходы и доступ к API в одном рабочем пространстве.","Track requests, spending, and API access in one place."],
+  ["Создать API-ключ","Create an API key"],
+  ["Доступный баланс","Available balance"],
+  ["С учётом кредитного лимита","Includes credit limit"],
+  ["Расход за 30 дней","30-day spend"],
+  ["Фактические списания","Actual charges"],
+  ["Запросов за 30 дней","Requests in the last 30 days"],
+  ["Успешно: ","Successful: "],
+  ["Активных ключей","Active API keys"],
+  ["Доступ к API","API access"],
+  ["Динамика запросов","Request volume"],
+  ["Последние 30 дней","Last 30 days"],
+  ["Аналитика","Analytics"],
+  ["Последние запросы","Recent requests"],
+  ["Все запросы","All requests"],
+  ["API-ключи","API keys"],
+  ["Управление","Manage keys"],
+  ["Название","Name"],
+  ["Префикс","Prefix"],
+  ["Статус","Status"],
+  ["У вас пока нет API-ключей.","No API keys yet."],
+  ["Фактические списания и объём запросов по моделям.","Actual charges and request volume by model."],
+  ["Период","Period"],
+  ["Запросов","Requests"],
+  ["За выбранный период","For the selected period"],
+  ["Списано","Charged"],
+  ["Рублёвый биллинг","Billed in RUB"],
+  ["Успешных","Successful"],
+  ["Завершено без ошибки","Completed without error"],
+  ["Неуспешных","Unsuccessful"],
+  ["Ошибки и отмены","Errors and cancellations"],
+  ["Объём запросов","Request volume"],
+  ["Расходы","Spend"],
+  ["Использование по моделям","Usage by model"],
+  ["Модель","Model"],
+  ["Расход","Spend"],
+  ["Данных за этот период пока нет.","No data for this period."],
+]);
+function usageLabel(ru: string, english: boolean) {
+  return english ? usageEn.get(ru) ?? ru : ru;
+}
+const countEn = new Intl.NumberFormat("en-GB");
+const dayEn = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const timestampEn = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+function usageCount(value: number, english: boolean) {
+  return english ? countEn.format(value) : number(value);
+}
+function usageDay(value: string | undefined, english: boolean) {
+  if (!value || !english) return value;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? value : dayEn.format(parsed);
+}
+function usageTimestamp(value: string | null, english: boolean) {
+  if (!value || !english) return date(value);
+  const parsed = new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : value + "Z");
+  return Number.isNaN(parsed.getTime()) ? "—" : timestampEn.format(parsed);
+}
+function UsageChart({ usage, metric, english = false }: { usage: Usage; metric: "requests" | "spent"; english?: boolean }) {
   const reduced = useReducedMotion();
   const byDate = new Map(usage.daily.map(row => [row.date, row]));
   const today = new Date(); today.setUTCHours(0,0,0,0);
@@ -163,14 +225,14 @@ function UsageChart({ usage, metric }: { usage: Usage; metric: "requests" | "spe
   const values = days.map(row => Math.max(0, Number(row[metric]) || 0)); // plotting only; monetary labels stay exact
   const max = Math.max(1, ...values);
   return <div>
-    <div role="img" aria-label={metric === "requests" ? "Запросы по дням" : "Фактические списания по дням"} className="flex h-36 items-end gap-[2px] border-b border-cult-border sm:h-48 sm:gap-1">
-      {days.map((row,i) => <div key={row.date} className="group relative flex h-full min-w-0 flex-1 items-end" title={row.date + ": " + (metric === "requests" ? row.requests : rub(row.spent))}>
+    <div role="img" aria-label={metric === "requests" ? usageLabel("Запросы по дням", english) : usageLabel("Фактические списания по дням", english)} className="flex h-36 items-end gap-[2px] border-b border-cult-border sm:h-48 sm:gap-1">
+      {days.map((row,i) => <div key={row.date} className="group relative flex h-full min-w-0 flex-1 items-end" title={usageDay(row.date, english) + ": " + (metric === "requests" ? (english ? usageCount(row.requests, true) : row.requests) : rub(row.spent))}>
         <motion.span initial={false} animate={{ height: Math.max(1.5, 100*values[i]/max)+"%" }} transition={{ duration: reduced ? 0 : .45 }}
           className={"w-full rounded-t-sm " + (values[i] ? "bg-acid/80 group-hover:bg-acid" : "bg-white/10")} />
       </div>)}</div>
-    <div className="mt-3 flex justify-between font-mono text-[10px] text-cult-muted"><span>{days[0]?.date}</span><span>{days.at(-1)?.date}</span></div>
-    <details className="mt-5 text-xs text-cult-muted"><summary className="cursor-pointer">Данные по дням</summary>
-      <ul className="mt-3 grid gap-2 sm:grid-cols-2">{days.map(row => <li key={row.date}>{row.date}: {metric === "requests" ? row.requests : rub(row.spent)}</li>)}</ul>
+    <div className="mt-3 flex justify-between font-mono text-[10px] text-cult-muted"><span>{usageDay(days[0]?.date, english)}</span><span>{usageDay(days.at(-1)?.date, english)}</span></div>
+    <details className="mt-5 text-xs text-cult-muted"><summary className="cursor-pointer">{usageLabel("Данные по дням", english)}</summary>
+      <ul className="mt-3 grid gap-2 sm:grid-cols-2">{days.map(row => <li key={row.date}>{usageDay(row.date, english)}: {metric === "requests" ? (english ? usageCount(row.requests, true) : row.requests) : rub(row.spent)}</li>)}</ul>
     </details>
   </div>;
 }
@@ -428,25 +490,27 @@ export default function Workspace({ data, english = false }: { data: WorkspaceDa
   if (data.section === "settings") return <SettingsView data={data} english={english}/>;
   if (data.section === "credits") return <CreditsView data={data} english={english}/>;
   if (data.section === "invoices") return <InvoicesView data={data} english={english}/>;
+  const label = (ru: string) => usageLabel(ru, english);
+  const usageLocale = requestLocale(english);
   if (data.section === "overview") return <div className="space-y-5">
-    <Heading title="Обзор использования" description="Запросы, расходы и доступ к API в одном рабочем пространстве."><Link primary href={workspaceHref("keys")}>Создать API-ключ <ArrowUpRight size={15}/></Link></Heading>
+    <Heading title={label("Обзор использования")} description={label("Запросы, расходы и доступ к API в одном рабочем пространстве.")}><Link primary href={workspaceHref("keys",usageLocale)}>{label("Создать API-ключ")} <ArrowUpRight size={15}/></Link></Heading>
     <Metrics items={[
-      {label:"Доступный баланс",value:data.availableBalance,note:"С учётом кредитного лимита"},
-      {label:"Расход за 30 дней",value:rub(data.usage.spent),note:"Фактические списания"},
-      {label:"Запросов за 30 дней",value:number(data.usage.requests),note:"Успешно: "+number(data.usage.completed)},
-      {label:"Активных ключей",value:number(data.activeKeys),note:"Доступ к API"},
+      {label:label("Доступный баланс"),value:data.availableBalance,note:label("С учётом кредитного лимита")},
+      {label:label("Расход за 30 дней"),value:rub(data.usage.spent),note:label("Фактические списания")},
+      {label:label("Запросов за 30 дней"),value:usageCount(data.usage.requests,english),note:label("Успешно: ")+usageCount(data.usage.completed,english)},
+      {label:label("Активных ключей"),value:usageCount(data.activeKeys,english),note:label("Доступ к API")},
     ]}/>
-    <Panel title="Динамика запросов" subtitle="Последние 30 дней" action={<Link href={workspaceHref("activity")}>Аналитика <ArrowUpRight size={14}/></Link>}><UsageChart usage={data.usage} metric="requests"/></Panel>
-    <Panel title="Последние запросы" action={<Link href={workspaceHref("logs")}>Все запросы <ArrowUpRight size={14}/></Link>}><Requests rows={data.recent}/></Panel>
-    <Panel title="API-ключи" action={<Link href={workspaceHref("keys")}>Управление <ArrowUpRight size={14}/></Link>}>
-      {data.keys.length ? <Table headers={["Название","Префикс","Статус"]}>{data.keys.map((key,i) => <tr key={key.prefix+i}><td className={cell}>{key.name}</td><td className={cell+" font-mono"}>{key.prefix}••••</td><td className={cell}><Status value={key.active?"completed":"cancelled"}/></td></tr>)}</Table> : <Empty>У вас пока нет API-ключей.</Empty>}
+    <Panel title={label("Динамика запросов")} subtitle={label("Последние 30 дней")} action={<Link href={workspaceHref("activity",usageLocale)}>{label("Аналитика")} <ArrowUpRight size={14}/></Link>}><UsageChart english={english} usage={data.usage} metric="requests"/></Panel>
+    <Panel title={label("Последние запросы")} action={<Link href={workspaceHref("logs",usageLocale)}>{label("Все запросы")} <ArrowUpRight size={14}/></Link>}><Requests rows={data.recent} english={english} localizeDates/></Panel>
+    <Panel title={label("API-ключи")} action={<Link href={workspaceHref("keys",usageLocale)}>{label("Управление")} <ArrowUpRight size={14}/></Link>}>
+      {data.keys.length ? <Table ariaLabel={english?label("API-ключи"):undefined} headers={[label("Название"),label("Префикс"),label("Статус")]}>{data.keys.map((key,i) => <tr key={key.prefix+i}><td className={cell}>{key.name}</td><td className={cell+" font-mono"}>{key.prefix}••••</td><td className={cell}><Status value={key.active?"completed":"cancelled"} display={english?(key.active?"Active":"Disabled"):undefined}/></td></tr>)}</Table> : <Empty>{label("У вас пока нет API-ключей.")}</Empty>}
     </Panel></div>;
   if (data.section === "activity") return <div className="space-y-5">
-    <Heading title="Аналитика" description="Фактические списания и объём запросов по моделям."><div className="flex flex-wrap gap-2" aria-label="Период">{[7,30,90].map(days=><a key={days} href={workspaceHref("activity",{days:String(days)})} aria-current={days===data.usage.days?"page":undefined} className={days===data.usage.days ? "rounded-full bg-acid px-4 py-3 text-xs font-bold text-cult-black":button}>{days} дней</a>)}</div></Heading>
-    <Metrics items={[{label:"Запросов",value:number(data.usage.requests),note:"За выбранный период"},{label:"Списано",value:rub(data.usage.spent),note:"Рублёвый биллинг"},{label:"Успешных",value:number(data.usage.completed),note:"Завершено без ошибки"},{label:"Неуспешных",value:number(data.usage.failed),note:"Ошибки и отмены"}]}/>
-    <div className="grid gap-5 xl:grid-cols-2"><Panel title="Объём запросов"><UsageChart usage={data.usage} metric="requests"/></Panel><Panel title="Расходы"><UsageChart usage={data.usage} metric="spent"/></Panel></div>
-    <Panel title="Использование по моделям" action={<Link href="/cabinet/export/logs"><ArrowDownToLine size={15}/>CSV</Link>}>
-      {data.usage.models.length ? <Table headers={["Модель","Запросов","Расход"]}>{data.usage.models.map(row=><tr key={row.model}><td className={cell}>{row.model}</td><td className={cell}>{number(row.requests)}</td><td className={cell}>{rub(row.spent)}</td></tr>)}</Table>:<Empty>Данных за этот период пока нет.</Empty>}</Panel></div>;
+    <Heading title={label("Аналитика")} description={label("Фактические списания и объём запросов по моделям.")}><div className="flex flex-wrap gap-2" aria-label={label("Период")}>{[7,30,90].map(days=><a key={days} href={workspaceHref("activity",{days:String(days),...usageLocale})} aria-current={days===data.usage.days?"page":undefined} className={days===data.usage.days ? "rounded-full bg-acid px-4 py-3 text-xs font-bold text-cult-black":button}>{days} {english?"days":"дней"}</a>)}</div></Heading>
+    <Metrics items={[{label:label("Запросов"),value:usageCount(data.usage.requests,english),note:label("За выбранный период")},{label:label("Списано"),value:rub(data.usage.spent),note:label("Рублёвый биллинг")},{label:label("Успешных"),value:usageCount(data.usage.completed,english),note:label("Завершено без ошибки")},{label:label("Неуспешных"),value:usageCount(data.usage.failed,english),note:label("Ошибки и отмены")}]}/>
+    <div className="grid gap-5 xl:grid-cols-2"><Panel title={label("Объём запросов")}><UsageChart english={english} usage={data.usage} metric="requests"/></Panel><Panel title={label("Расходы")}><UsageChart english={english} usage={data.usage} metric="spent"/></Panel></div>
+    <Panel title={label("Использование по моделям")} action={<Link href="/cabinet/export/logs"><ArrowDownToLine size={15}/>CSV</Link>}>
+      {data.usage.models.length ? <Table ariaLabel={english?label("Использование по моделям"):undefined} headers={[label("Модель"),label("Запросов"),label("Расход")]}>{data.usage.models.map(row=><tr key={row.model}><td className={cell}>{row.model}</td><td className={cell}>{usageCount(row.requests,english)}</td><td className={cell}>{rub(row.spent)}</td></tr>)}</Table>:<Empty>{label("Данных за этот период пока нет.")}</Empty>}</Panel></div>;
   if (data.section === "models") return <div className="space-y-5">
     <Heading title="Модели и тарифы" description="Модели, доступные вашему аккаунту. Все тарифы показаны в рублях."><Link href="/cabinet-ui/">Документация API <ArrowUpRight size={14}/></Link></Heading>
     <Panel title="Каталог моделей" subtitle="Фактические списания отображаются в журнале запросов.">
