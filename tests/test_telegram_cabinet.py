@@ -40,10 +40,15 @@ async def cabinet(db_session, monkeypatch):
     bot.session = AsyncMock()
     counter = 0
 
-    async def feed(*, user=123, username=None, text=None, callback=None, document=None, reply_markup=None):
+    async def feed(
+        *, user=123, username=None, text=None, callback=None,
+        document=None, reply_markup=None, language_code=None,
+    ):
         nonlocal counter
         counter += 1
         sender = {"id": user, "is_bot": False, "first_name": "Test"}
+        if language_code is not None:
+            sender["language_code"] = language_code
         if username is not None:
             sender["username"] = username
         message = {
