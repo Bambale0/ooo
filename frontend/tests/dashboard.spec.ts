@@ -412,3 +412,46 @@ test("English Playground history result preserves GET identity and shows neutral
   await expect(page.getByText("synthetic_not_found")).toHaveCount(0);
   await expect(page.getByRole("link",{name:"Request history"})).toHaveAttribute("href","/cabinet-ui/?section=logs&lang=en");
 });
+
+test("English Playground validates input before quote and keeps exact paid request payload",async({page})=>{
+  const model={id:"test-image",name:"Test image",category:"image",protocols:["images/generations","images/edits"],
+    default_protocol:"images/generations",controls:{n:{max:1},references:{images:1}}};
+  await page.route("**/cabinet/workspace-data*",route=>route.fulfill({json:{section:"playground",docsUrl:"/docs",
+    balanceDisplay:"420.75 ₽",csrf:"test-csrf",scope:"test-composer-en",modelId:"",generationId:""}}));
+  await page.route("**/cabinet/playground/catalog",route=>route.fulfill({json:{models:[model],keys:[{id:"test-key",name:"Backend"}]}}));
+  let quote:Record<string,unknown>|null=null,runs=0;
+  await page.route("**/cabinet/playground/quote",route=>{
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBe("test-csrf");
+    quote=route.request().postDataJSON();
+    expect(quote).toEqual({protocol:"images/generations",api_key_id:"test-key",idempotency_key:expect.any(String),
+      body:{model:"test-image",prompt:"Synthetic prompt",n:1}});
+    return route.fulfill({json:{estimate_rub:"2.42",quote_token:"test-quote",expires_at:Math.floor(Date.now()/1000)+300,notice:"Оценка"}});
+  });
+  await page.route("**/cabinet/playground/run",route=>{
+    runs++;
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBe("test-csrf");
+    expect(route.request().postDataJSON()).toEqual({...quote,quote_token:"test-quote"});
+    return route.fulfill({json:{id:"synthetic-result",data:[]}});
+  });
+  await page.route("**/cabinet/playground/results/*",route=>route.fulfill({json:{status:"completed",charge_rub:"2.42",response:{data:[]}}}));
+  await page.goto("/cabinet-ui/?section=playground&lang=en");
+  const calculate=page.getByRole("button",{name:"Calculate estimate"}),submit=page.getByRole("button",{name:"Send paid request"});
+  await expect(submit).toBeDisabled();
+  await calculate.click();
+  await expect(page.getByText("Enter a prompt before continuing.")).toBeVisible();
+  expect(quote).toBeNull();
+  await page.getByLabel("HTTPS URL").fill("http://example.test/input.png");
+  await page.getByRole("button",{name:"Add URL",exact:true}).click();
+  await expect(page.getByText("Enter a valid HTTPS URL for the file.")).toBeVisible();
+  await page.getByLabel("HTTPS URL").clear();
+  await page.getByLabel("Prompt",{exact:true}).fill("Synthetic prompt");
+  await calculate.click();
+  await expect(page.getByText(/Estimate: 2\.42 ₽\./)).toBeVisible();
+  await expect(submit).toBeEnabled();
+  expect(runs).toBe(0);
+  await submit.click();
+  await expect(page.getByText(/Completed · synthetic-result · Charged 2\.42 ₽/)).toBeVisible();
+  expect(runs).toBe(1);
+});
