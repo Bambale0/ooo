@@ -124,10 +124,12 @@ def render_agent_guides(base_url, lang, public_slugs):
     claude_steps = p(
         "Один раз скопируйте команду для своей ОС: она установит Claude Code при необходимости, "
         "сохранит настройки и запустит приложение. Введите ключ только один раз. "
-        "Далее запускайте Claude Code как обычно. Для Windows можно скачать и открыть CMD-файл. Windows хранит ключ с DPAPI; "
+        "Далее запускайте Claude Code как обычно. Для Windows можно скачать и открыть CMD-файл. "
+        "Windows хранит ключ с DPAPI; "
         "macOS/Linux — в локальном файле с правами 0600 (не зашифрован), нужен Python 3.",
         "Copy the setup command once. It installs Claude Code if needed, saves your configuration "
-        "and launches it. Enter the key once, then reopen Claude Code normally. On Windows you can download and open the CMD file. Windows uses DPAPI; "
+        "and launches it. Enter the key once, then reopen Claude Code normally. "
+        "On Windows you can download and open the CMD file. Windows uses DPAPI; "
         "macOS/Linux use a local 0600 file (not encrypted) and require Python 3.")
     card("claude-code", "Claude Code", "Windows · macOS · Linux", "messages",
          claude_steps + copy("Windows · PowerShell", claude_win, "messages", "neuronych-claude.cmd")
