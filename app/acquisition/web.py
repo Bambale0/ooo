@@ -10,7 +10,7 @@ from app.api.public_ui import telegram_bot_url
 from app.infrastructure.config import get_settings
 
 router = APIRouter(include_in_schema=False)
-_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "same-origin", "X-Robots-Tag": "noindex, nofollow"}
+_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "strict-origin", "X-Robots-Tag": "noindex, nofollow"}
 
 
 @router.get("/a", response_class=HTMLResponse)
