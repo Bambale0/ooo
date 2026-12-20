@@ -15,6 +15,7 @@ class BotDialog(Base):
     telegram_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     # Last observed Telegram username, normalized for exact case-insensitive search.
     telegram_username: Mapped[str | None] = mapped_column(String(32), index=True)
+    telegram_locale: Mapped[str | None] = mapped_column(String(2))
     state: Mapped[str] = mapped_column(String(80), default="menu", nullable=False)
     data: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
 

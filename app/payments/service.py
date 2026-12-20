@@ -660,6 +660,7 @@ async def credit_paid_invoice(db: AsyncSession, *, payment_id: str) -> PaymentIn
                 referrer.telegram_id,
                 f"Партнёрское начисление: {commission.amount_rub:.2f} ₽ (7% от пополнения приглашённого пользователя).",
                 f"referral-commission:{commission.event_key}",
+                translation=("notice.referral_credit", commission.amount_rub),
             )
 
     await notify(
@@ -667,6 +668,7 @@ async def credit_paid_invoice(db: AsyncSession, *, payment_id: str) -> PaymentIn
         partner.telegram_id,
         f"На баланс зачислено {payment.requested_rub:.2f} ₽. Платёж {payment.id}.",
         f"payment-credited:{payment.id}",
+        translation=("notice.payment_credited", payment.requested_rub, payment.id,),
     )
     await notify(
         db,
@@ -742,26 +744,11 @@ async def record_confirmed_refund(
     payment.status = (
         "refunded" if Decimal(payment.refunded_rub) == Decimal(payment.requested_rub) else "partially_refunded"
     )
-    from app.referrals.service import API_TOPUP_RATE, accrue_commission, commission_amount
+    from app.referrals.service import reverse_topup_commission
 
-    old_commission = (
-        commission_amount(Decimal(payment.refunded_rub) - amount, API_TOPUP_RATE)
-        if payment.refunded_rub != amount
-        else Decimal("0")
-    )
-    new_commission = commission_amount(Decimal(payment.refunded_rub), API_TOPUP_RATE)
-    referral_reversal = new_commission - old_commission
-    reversal = await accrue_commission(
-        db,
-        referred_telegram_id=partner.telegram_id,
-        referred_partner_id=partner.id,
-        kind="api_topup_refund",
-        source_id=refund.id,
-        event_key=f"api-topup-refund:{refund.id}",
-        base_amount_rub=amount,
-        rate=API_TOPUP_RATE,
-        reverse=True,
-        amount_rub=referral_reversal,
+    reversal = await reverse_topup_commission(
+        db, payment_id=payment.id, refund_id=refund.id,
+        amount_rub=amount, cumulative_rub=Decimal(payment.refunded_rub),
     )
     if reversal is not None:
         from app.telegram.service import notify
@@ -774,6 +761,7 @@ async def record_confirmed_refund(
                 f"Партнёрская корректировка: {reversal.amount_rub:.2f} ₽ из-за возврата "
                 "пополнения приглашённого пользователя.",
                 f"referral-commission:{reversal.event_key}",
+                translation=("notice.referral_reversal", reversal.amount_rub),
             )
     await db.flush()
     await db.refresh(refund)

@@ -9,11 +9,16 @@ from app.payments.creation_recovery import expire_lava_creation_claims
 from app.payments.methods import LABELS, LAVA_ASSETS, USD_METHODS, available_methods, checkout_label, invoice_method
 from app.payments.models import PaymentInvoice
 from app.payments.schemas import normalize_buyer_email
+from app.telegram.i18n import t
 from app.telegram.models import BotAction
 from app.telegram.service import new_action, partner_for, pending_action
 from app.telegram.ui import keyboard, show, status_label
 
 ACTION_KIND = "invoice_create_selected"
+
+
+def method_label(method: str) -> str:
+    return t(f"method.{method}") if method in LABELS else method
 
 
 def _require_method(method: str) -> None:
@@ -27,38 +32,38 @@ async def _begin(event, dialog, partner, method: str) -> None:
     if method in LAVA_ASSETS and not partner.payment_email:
         dialog.state = "topup_email"
         await show(
-            event, "Укажите email для чека и оплаты через Lava.top. Затем попросим сумму.", keyboard(back="topup"),
+            event, t('payment.method.email'), keyboard(back="topup"),
         )
         return
     dialog.state = "topup"
     email_text = ""
     if method in LAVA_ASSETS:
         dialog.data = {**dialog.data, "buyer_email": partner.payment_email}
-        email_text = f"Email для чека: {partner.payment_email}.\n"
+        email_text = t('payment.method.receipt_line', partner.payment_email)
     await show(
-        event, f"Способ оплаты: {LABELS[method]}\n\n{email_text}"
-        "На какую сумму пополнить баланс? Введите целую сумму от 1 000 ₽, например 3000.",
+        event, t('payment.method.amount', method_label(method), email_text),
         keyboard(back="topup"),
     )
 
 
 async def _show_invoice(event, payment) -> None:
-    buttons = [("Обновить", f"payment:{payment.id}")]
+    buttons = [(t('button.refresh'), f"payment:{payment.id}")]
     if payment.invoice_url:
-        buttons.insert(0, ("Оплатить", payment.invoice_url))
+        buttons.insert(0, (t('button.pay'), payment.invoice_url))
     if payment.status == "creation_unknown":
         details = (
-            "Создание счёта не подтверждено. Ссылка на оплату не получена. "
-            "Этот счёт автоматически повторно не выставляется; он требует сверки. "
-            "Для нового пополнения можно выбрать другой способ оплаты."
+            t('payment.invoice.unknown')
         )
-        buttons.append(("Выбрать способ оплаты", "topup"))
+        buttons.append((t('button.payment_method'), "topup"))
     else:
-        details = "Баланс пополнится автоматически после подтверждения оплаты."
+        details = t('payment.invoice.credited')
     await show(
-        event, f"Счёт {payment.id}\nСпособ: {LABELS.get(invoice_method(payment), payment.provider)}\n"
-        f"Сумма пополнения: {payment.requested_rub:.2f} ₽\nК оплате: {checkout_label(payment)}\n"
-        f"Статус: {status_label(payment.status)}\n\n{details}", keyboard(*buttons, back="balance"),
+        event,
+        t(
+            "payment.invoice.summary", payment.id, method_label(invoice_method(payment)), payment.requested_rub,
+            checkout_label(payment), status_label(payment.status), details,
+        ),
+        keyboard(*buttons, back="balance"),
     )
 
 
@@ -71,7 +76,7 @@ async def _confirm(event, db, action_id: str, actor: str) -> bool:
         return False
     action = await pending_action(db, action_id, actor)
     if action.status != "pending":
-        await show(event, "Действие уже завершено. Новая операция не создавалась.", keyboard(back="balance"))
+        await show(event, t('payment.replayed'), keyboard(back="balance"))
         return True
     partner = await partner_for(db, actor)
     payload = action.payload
@@ -139,22 +144,25 @@ async def handle_callback(event, db, dialog) -> bool:
     dialog.state, dialog.data = "menu", {}
     if data == "topup":
         await show(
-            event, "Выберите способ пополнения баланса. Сумму укажете на следующем шаге.",
-            keyboard(*[(LABELS[method], f"topup_method:{method}") for method in methods], back="balance"),
+            event, t('payment.choose_method'),
+            keyboard(*[(method_label(method), f"topup_method:{method}") for method in methods], back="balance"),
         )
     else:
         credit = (
-            f"Кредитный лимит: {partner.credit_limit_rub:.2f} ₽\n"
-            f"Порог для новых запросов: −{partner.credit_limit_rub:.2f} ₽\n" if partner.credit_limit_rub else ""
+            t("balance.credit_multi", partner.credit_limit_rub, partner.credit_limit_rub)
+            if partner.credit_limit_rub else ""
         )
-        email = f"Email для чеков: {partner.payment_email}\n\n" if partner.payment_email else ""
+        email = t('payment.method.email_balance', partner.payment_email) if partner.payment_email else ""
         await show(
-            event, f"Баланс: {partner.balance_rub:.2f} ₽\n{credit}"
-            f"Доступный баланс: {partner.available_balance_rub:.2f} ₽\n\n{email}"
-            "Доступные способы: " + ", ".join(LABELS[m] for m in methods) + ". "
-            "Перед созданием счёта покажем сумму к оплате и сумму зачисления. "
-            "Зачисление происходит автоматически после подтверждения оплаты.",
-            keyboard(("Пополнить", "topup"), ("Мои счета", "payments:0"), ("Изменить email", "payment_email")),
+            event,
+            t("balance.multi", partner.balance_rub, credit, partner.available_balance_rub, email)
+            + ", ".join(method_label(m) for m in methods)
+            + t("balance.multi_confirm"),
+            keyboard(
+                (t("button.topup"), "topup"),
+                (t("button.invoices"), "payments:0"),
+                (t("button.change_email"), "payment_email"),
+            ),
         )
     return True
 
@@ -195,16 +203,15 @@ async def handle_message(event, db, dialog) -> bool:
 
         quote = await fetch_usd_quote()
         estimate = quote.amount(Decimal(due))
-        due_text = f"≈ ${estimate:,.2f} USD (курс ЦБ, точная сумма после создания счёта)"
+        due_text = t('payment.fx_estimate', estimate)
     action = await new_action(db, str(event.from_user.id), ACTION_KIND, {
         "partner_id": partner.id, "amount": str(amount), "buyer_email": buyer_email, "payment_provider": method,
     })
     dialog.state, dialog.data = "menu", {}
     await db.commit()
     await show(
-        event, f"Способ оплаты: {LABELS[method]}\nСоздать счёт на {due_text}?\n"
-        f"На баланс зачислится {amount:,} ₽."
-        + (f"\nEmail для чека: {buyer_email}" if method in LAVA_ASSETS else ""),
-        keyboard(("Подтвердить", f"confirm:{action.id}"), back="topup"),
+        event, t('payment.invoice.confirm', method_label(method), due_text, amount)
+        + (t('payment.method.receipt_tail', buyer_email) if method in LAVA_ASSETS else ""),
+        keyboard((t('button.confirm'), f"confirm:{action.id}"), back="topup"),
     )
     return True

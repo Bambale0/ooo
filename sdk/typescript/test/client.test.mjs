@@ -108,3 +108,65 @@ test("every text and image JSON method uses its own endpoint and caller key", as
     assert.equal(calls, 1);
   }
 });
+
+test("video wait only reads the same ID and respects 429 before a terminal result", async () => {
+  let calls = 0;
+  const client = new Client({
+    baseUrl: "https://example.invalid", apiKey: "test-key",
+    fetch: async (url, init) => {
+      assert.equal(url, "https://example.invalid/v1/videos/job-test");
+      assert.equal(init.method, "GET");
+      return ++calls === 1
+        ? new Response("", { status: 429, headers: { "Retry-After": "0" } })
+        : Response.json({ request_id: "job-test", status: "expired" });
+    },
+  });
+  assert.equal((await client.waitVideo("job-test", { deadlineMs: 1000, intervalMs: 1 })).status, "expired");
+  assert.equal(calls, 2);
+});
+
+test("SSE fragmentation and a missing terminal event never resend the request", async () => {
+  let calls = 0;
+  const encoder = new TextEncoder();
+  const client = new Client({
+    baseUrl: "https://example.invalid", apiKey: "test-key",
+    fetch: async (url, init) => {
+      assert.equal(url, "https://example.invalid/v1/responses");
+      assert.equal(init.headers["Idempotency-Key"], "persisted-operation");
+      assert.equal(JSON.parse(init.body).stream, true);
+      const full = ++calls === 1;
+      const body = new ReadableStream({
+        start(controller) {
+          const content = encoder.encode('data: {"delta":"я"}\r\n\r\n');
+          const split = content.indexOf(0xd1) + 1;
+          controller.enqueue(content.slice(0, split));
+          controller.enqueue(content.slice(split));
+          if (full) controller.enqueue(encoder.encode('data: {"type":"response.completed"}\n\n'));
+          controller.close();
+        },
+      });
+      return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
+    },
+  });
+  const result = [];
+  for await (const event of client.streamResponse({ model: "fixture" }, "persisted-operation")) result.push(event);
+  assert.deepEqual(result, [{ delta: "я" }, { type: "response.completed" }]);
+  assert.equal(calls, 1);
+  const partial = client.streamResponse({ model: "fixture" }, "persisted-operation");
+  assert.deepEqual((await partial.next()).value, { delta: "я" });
+  await assert.rejects(partial.next(), (err) => err.idempotencyKey === "persisted-operation");
+  assert.equal(calls, 2);
+});
+
+test("balance and personal rates stay decimal strings", async () => {
+  const client = new Client({
+    baseUrl: "https://example.invalid", apiKey: "test-key",
+    fetch: async (url, init) => {
+      assert.equal(init.method, "GET");
+      assert.equal(init.headers["Idempotency-Key"], undefined);
+      return Response.json(url.endsWith("/v1/balance") ? { balance_rub: "10.50" } : [{ price_rub: "2.50" }]);
+    },
+  });
+  assert.deepEqual(await client.getBalance(), { balance_rub: "10.50" });
+  assert.deepEqual(await client.listMyPricing(), [{ price_rub: "2.50" }]);
+});

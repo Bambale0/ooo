@@ -349,3 +349,32 @@ async def test_growth_funnel_is_reachable_in_admin_menu(cabinet, db_session):
     assert "Все партнёры за 30 дн." in screen[-1].text
     assert "Ручные начисления: 0.00 ₽" in screen[-1].text
     assert "admin_growth:7" in button_data(screen)
+
+
+async def test_admin_credit_purpose_is_bound_to_form_and_confirmed_once(cabinet, db_session):
+    feed, _ = cabinet
+    owner = await partner(db_session)
+    await feed(user=999, callback="admin_form:adjustment")
+    await feed(user=999, text="123")
+    prompt = await feed(user=999, text="+500")
+    choice = next(x for x in button_data(prompt) if x.startswith("admin_purpose:card:"))
+    assert len(choice.encode()) <= 64
+    await feed(user=456, callback=choice)
+    await feed(user=999, callback="admin_form:adjustment")
+    await feed(user=999, text="123")
+    prompt = await feed(user=999, text="+250")
+    fresh = next(x for x in button_data(prompt) if x.startswith("admin_purpose:card:"))
+    assert fresh != choice
+    await feed(user=999, callback=choice)
+    assert (await db_session.scalar(select(func.count()).select_from(BotAction))) == 0
+    preview = await feed(user=999, callback=fresh)
+    assert "Оплата картой" in preview[-1].text
+    assert owner.balance_rub == Decimal("1000")
+    action = (await db_session.execute(select(BotAction))).scalar_one()
+    assert action.payload["values"]["purpose"] == "card"
+    await feed(user=999, callback=fresh)
+    for _ in range(2):
+        await feed(user=999, callback=f"confirm:{action.id}")
+    assert owner.balance_rub == Decimal("1250")
+    entry = (await db_session.execute(select(LedgerEntry))).scalar_one()
+    assert entry.description == "[funding:v1:card] Оплата картой"

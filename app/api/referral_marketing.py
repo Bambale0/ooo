@@ -4,9 +4,18 @@ from app.api.public_ui import page
 from app.referrals.service import API_TOPUP_RATE, DEVELOPMENT_ORDER_RATE, rate_percent
 
 
-def referral_marketing_page():
+def referral_marketing_page(*, web_enabled: bool = False):
     api_rate = rate_percent(API_TOPUP_RATE)
     development_rate = rate_percent(DEVELOPMENT_ORDER_RATE)
+    sharing = (
+        "Веб-ссылка ведёт в кабинет и не требует Telegram. Ссылка для Telegram также доступна."
+        if web_enabled else "Она ведёт в Telegram-бота."
+    )
+    attribution = (
+        "В веб-кабинете привязка происходит после регистрации по действительной ссылке. "
+        "В Telegram учитывается первое посещение бота."
+        if web_enabled else "При первом посещении Telegram-бота по действительной партнёрской ссылке."
+    )
     body = (
         '<section class="marketing-section" aria-labelledby="rewards">'
         '<p class="eyebrow">01 / Вознаграждение</p><h2 id="rewards">Два направления сотрудничества</h2>'
@@ -26,7 +35,7 @@ def referral_marketing_page():
         '<li><h3>Получите ссылку</h3><p>Войдите в личный кабинет и откройте раздел '
         '«Партнёрская программа».</p></li>'
         '<li><h3>Приглашайте клиентов</h3><p>Поделитесь персональной ссылкой с клиентами '
-        'и вашей аудиторией. Она ведёт в Telegram-бота.</p></li>'
+        f'и вашей аудиторией. {sharing}</p></li>'
         '<li><h3>Следите за результатом</h3><p>Смотрите количество приглашений и историю '
         'начислений в веб-кабинете.</p></li></ol></section>'
         '<section class="marketing-section" aria-labelledby="audience">'
@@ -42,8 +51,8 @@ def referral_marketing_page():
         '<section class="marketing-section" aria-labelledby="faq">'
         '<p class="eyebrow">04 / Условия</p><h2 id="faq">Частые вопросы</h2>'
         '<div class="referral-faq">'
-        '<details><summary>Как закрепляется реферал?</summary><p>При первом посещении Telegram-бота '
-        'по действительной партнёрской ссылке. В дальнейшем привязка не меняется. '
+        f'<details><summary>Как закрепляется реферал?</summary><p>{attribution} '
+        'В дальнейшем привязка не меняется. '
         'Самоприглашения и повторная привязка не учитываются.</p></details>'
         '<details><summary>Когда начисляется вознаграждение?</summary>'
         '<p>По API — после подтверждённого пополнения. По разработке — после полной оплаты заказа. '

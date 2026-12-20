@@ -352,6 +352,9 @@ def session_response(token: str, *, model: str = "", registered: bool = False) -
     response.delete_cookie(_LOGIN_COOKIE, secure=True, httponly=True, samesite="strict", path="/")
     response.delete_cookie(_PROOF_COOKIE, secure=True, httponly=True, samesite="strict", path="/")
     response.delete_cookie("__Host-neironych_signup", secure=True, httponly=True, samesite="strict", path="/")
+    from app.dashboard.github_login import set_recent_oauth
+
+    set_recent_oauth(response, token)
     return response
 
 

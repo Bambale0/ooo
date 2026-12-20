@@ -17,6 +17,11 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+export interface PollOptions extends RequestOptions {
+  deadlineMs?: number;
+  intervalMs?: number;
+}
+
 export interface Model extends JsonObject {
   id: string;
 }
@@ -194,6 +199,88 @@ export class Client {
     return this.#generateJson("/v1/images/edits", "data", payload, key, options);
   }
 
+  async *#streamJson(
+    path: string, payload: GenerationInput, key: string, options: RequestOptions,
+  ): AsyncGenerator<JsonObject> {
+    if (typeof payload.model !== "string" || !payload.model) throw new TypeError("select a model explicitly");
+    if (!idempotency.test(key)) throw new TypeError("invalid idempotency key format");
+    if (options.signal?.aborted) throw new TransportError("API request aborted before it was sent");
+    const timeout = AbortSignal.timeout(this.#timeoutMs);
+    const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+    let stream: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    try {
+      const response = await this.#fetch(this.#baseUrl + path, {
+        method: "POST", redirect: "manual", signal,
+        headers: {
+          Authorization: `Bearer ${this.#apiKey}`, "Idempotency-Key": key,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ ...payload, stream: true }),
+      });
+      if (!response.ok) throw await makeError(response);
+      if (response.headers.get("content-type")?.split(";", 1)[0].trim() !== "text/event-stream") {
+        throw new SubmissionUnknown(key);
+      }
+      stream = response.body?.getReader();
+      if (!stream) throw new SubmissionUnknown(key);
+      const decoder = new TextDecoder("utf-8", { fatal: true });
+      let buffer = "", lines: string[] = [], size = 0;
+      for (;;) {
+        const { value, done } = await stream.read();
+        if (done) throw new SubmissionUnknown(key);
+        buffer += decoder.decode(value, { stream: true });
+        let newline: number;
+        while ((newline = buffer.indexOf("\n")) !== -1) {
+          const line = buffer.slice(0, newline).replace(/\r$/, "");
+          buffer = buffer.slice(newline + 1);
+          size += line.length + 1;
+          if (size > 1_048_576) throw new SubmissionUnknown(key);
+          if (line.startsWith("data:")) lines.push(line.slice(5).replace(/^ /, ""));
+          if (line !== "") continue;
+          const data = lines.join("\n");
+          lines = [];
+          size = 0;
+          if (!data) continue;
+          if (data === "[DONE]" && path === "/v1/chat/completions") return;
+          const event: unknown = JSON.parse(data);
+          if (!object(event) || event.error || event.type === "response.failed") throw new SubmissionUnknown(key);
+          yield event;
+          if (path === "/v1/responses" && ["response.completed", "response.incomplete"].includes(String(event.type))) {
+            return;
+          }
+        }
+        if (buffer.length + size > 1_048_576) throw new SubmissionUnknown(key);
+      }
+    } catch (error) {
+      if (error instanceof APIError || error instanceof SubmissionUnknown) throw error;
+      throw new SubmissionUnknown(key);
+    } finally {
+      if (stream) await stream.cancel().catch(() => undefined);
+    }
+  }
+
+  streamChatCompletions(payload: GenerationInput, key: string, options: RequestOptions = {}) {
+    return this.#streamJson("/v1/chat/completions", payload, key, options);
+  }
+
+  streamResponse(payload: GenerationInput, key: string, options: RequestOptions = {}) {
+    return this.#streamJson("/v1/responses", payload, key, options);
+  }
+
+  async getBalance(options: RequestOptions = {}): Promise<JsonObject & { balance_rub: string }> {
+    const value = await this.#request("/v1/balance", options);
+    if (!object(value) || typeof value.balance_rub !== "string") {
+      throw new ProtocolError("Unexpected balance response");
+    }
+    return value as JsonObject & { balance_rub: string };
+  }
+
+  async listMyPricing(options: RequestOptions = {}): Promise<JsonObject[]> {
+    const value = await this.#request("/api/v1/catalog/pricing/me", options);
+    if (!Array.isArray(value) || !value.every(object)) throw new ProtocolError("Unexpected pricing response");
+    return value;
+  }
+
   async createVideo(payload: VideoInput, key: string, options: RequestOptions = {}): Promise<VideoSubmission> {
     if (typeof payload.model !== "string" || !payload.model) throw new TypeError("select a model explicitly");
     if (!idempotency.test(key)) throw new TypeError("invalid idempotency key format");
@@ -212,6 +299,42 @@ export class Client {
       throw new ProtocolError("Unexpected video status response");
     }
     return value as VideoStatus;
+  }
+
+  async waitVideo(requestId: string, {
+    deadlineMs = 600_000, intervalMs = 1_000, signal: caller,
+  }: PollOptions = {}): Promise<VideoStatus> {
+    videoPath(requestId);
+    if (![deadlineMs, intervalMs].every((v) => Number.isInteger(v) && v > 0 && v <= 2_147_483_647)) {
+      throw new TypeError("poll deadline and interval must be positive integer milliseconds");
+    }
+    const finish = performance.now() + deadlineMs;
+    const timeout = AbortSignal.timeout(deadlineMs);
+    const signal = caller ? AbortSignal.any([caller, timeout]) : timeout;
+    for (let attempt = 0; !signal.aborted; attempt++) {
+      let retryAfter = 0;
+      try {
+        const status = await this.getVideo(requestId, { signal });
+        if (["done", "failed", "expired"].includes(status.status)) return status;
+      } catch (error) {
+        if (!(error instanceof APIError && error.status === 429)) throw error;
+        retryAfter = (error.retryAfterSeconds ?? 0) * 1000;
+      }
+      const delay = Math.max(retryAfter,
+        Math.min(intervalMs * 2 ** Math.min(attempt, 6), 15_000) * (0.8 + Math.random() * 0.4));
+      if (delay >= finish - performance.now()) break;
+      await new Promise<void>((resolve) => {
+        const wake = () => {
+          clearTimeout(timer);
+          signal.removeEventListener("abort", wake);
+          resolve();
+        };
+        const timer = setTimeout(wake, delay);
+        signal.addEventListener("abort", wake, { once: true });
+        if (signal.aborted) wake();
+      });
+    }
+    throw new TransportError("Video wait ended; resume with the original request ID");
   }
 
   async downloadVideo(requestId: string, options: RequestOptions = {}): Promise<ArrayBuffer> {

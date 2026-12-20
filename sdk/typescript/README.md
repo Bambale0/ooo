@@ -44,3 +44,13 @@ artifacts are not included in this preview.
 same explicit persisted idempotency key as video submission. These are
 non-streaming JSON methods; image edits use HTTPS references, not multipart.
 Pick an enabled model supporting the endpoint. These operations can incur charges.
+
+`waitVideo(requestId, { deadlineMs, intervalMs, signal })` retries only read-only
+status checks with bounded backoff and jitter, and respects 429 Retry-After
+within the deadline. The terminal response reports done, failed, or expired.
+After a timeout or cancel, resume with the existing request ID, not a new POST.
+
+`streamChatCompletions` and `streamResponse` yield SSE JSON events as async
+iterators. Cancel with AbortSignal or break out of the loop. Ambiguous failures
+retain the original persisted key and do not send another paid POST.
+`getBalance` and `listMyPricing` return money as the API's decimal strings.

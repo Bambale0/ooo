@@ -227,6 +227,9 @@ async def sync_development_invoice(
             row.telegram_id,
             f"Оплата по заявке {row.id[:8]} подтверждена: {label}, {invoice.requested_rub:.2f} ₽.",
             f"development-invoice-paid:{invoice.id}",
+            translation=(
+                f"notice.development_paid.{invoice.installment}", row.id[:8], invoice.requested_rub,
+            ),
         )
         await notify(
             db,
@@ -246,6 +249,10 @@ async def sync_development_invoice(
             f"Оплатить: {invoice.invoice_url}\n"
             f"Чек после оплаты будет отправлен на {invoice.buyer_email}.",
             f"development-invoice-issued:{invoice.id}",
+            translation=(
+                f"notice.development_issued.{invoice.installment}", row.id[:8], invoice.requested_rub,
+                invoice.invoice_url, invoice.buyer_email,
+            ),
         )
     await db.flush()
     await db.refresh(invoice)
@@ -296,6 +303,7 @@ async def _accrue_completed_order_commission(
             f"Партнёрское начисление: {commission.amount_rub:.2f} ₽ "
             "(20% от полностью оплаченного заказа на разработку).",
             f"referral-commission:{commission.event_key}",
+            translation=("notice.referral_development", commission.amount_rub),
         )
 
 

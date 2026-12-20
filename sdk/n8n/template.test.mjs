@@ -46,3 +46,27 @@ test("generation exports are inactive, manual, credential-free and never retry",
     assert.equal(flow.settings.saveManualExecutions, false);
   }
 });
+
+test("video templates submit a persisted key once, then only read an accepted ID", async () => {
+  for (const [file, method, path] of [
+    ["submit-video", "POST", "/v1/videos/generations"],
+    ["check-video", "GET", "/v1/videos/REPLACE_WITH_REQUEST_ID"],
+    ["download-video", "GET", "/v1/videos/REPLACE_WITH_REQUEST_ID/content"],
+  ]) {
+    const flow = JSON.parse(await readFile(new URL(`./${file}.json`, import.meta.url), "utf8"));
+    const [trigger, request] = flow.nodes;
+    assert.equal(flow.active, false);
+    assert.equal(trigger.type, "n8n-nodes-base.manualTrigger");
+    assert.equal(request.credentials, undefined);
+    assert.equal(request.parameters.method, method);
+    assert.equal(request.parameters.url, "https://api.example.invalid" + path);
+    assert.equal(request.retryOnFail, false);
+    assert.equal(request.parameters.options.redirect.redirect.followRedirects, false);
+    if (method === "POST") {
+      assert.equal(request.parameters.headerParameters.parameters[0].value, "REPLACE_WITH_PERSISTED_OPERATION_KEY");
+    } else {
+      assert.equal(request.parameters.sendBody, undefined);
+    }
+    if (file === "download-video") assert.equal(request.parameters.options.response.response.responseFormat, "file");
+  }
+});

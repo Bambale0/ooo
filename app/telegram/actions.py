@@ -21,6 +21,7 @@ from app.infrastructure.config import get_settings
 from app.payments.crypto_pay import get_crypto_pay_client
 from app.payments.service import cancel_configured_invoice, create_configured_invoice, credit_paid_invoice
 from app.support.service import get_ticket
+from app.telegram.i18n import t
 from app.telegram.service import notify, partner_for, pending_action
 from app.telegram.ui import keyboard, show, status_label
 
@@ -30,16 +31,16 @@ async def confirm_action(event, db, telegram_id: str, action_id: str) -> None:
     if action.status != "pending":
         await show(
             event,
-            "Подтверждение отменено. Откройте действие заново."
+            t('action.canceled')
             if action.status == "cancelled"
-            else "Действие уже выполнено. Новая операция не создавалась.",
+            else t('action.replayed'),
         )
         return
     kind, payload = action.kind, action.payload
     partner = await partner_for(db, telegram_id)
     if not kind.startswith("admin_") and (not partner or partner.id != payload.get("partner_id")):
         raise HTTPException(403, "account_unavailable")
-    result = "Готово."
+    result = t('action.done')
     markup = keyboard()
     if kind == "admin_catalog_import":
         from app.catalog.sync import import_reviewed_catalog
@@ -70,19 +71,18 @@ async def confirm_action(event, db, telegram_id: str, action_id: str) -> None:
             f"telegram-trial:{action.id}",
             trial_telegram_id=telegram_id,
         )
-        result = f"Пробная генерация {generation.id} в очереди. Стоимость: 0 ₽. Сообщим о результате."
+        result = t('trial.queued', generation.id)
     elif kind == "key_create":
         key = await create_partner_api_key(partner.id, ApiKeyCreate(name=payload["name"]), db)
         result = (
-            "Ключ создан. Сохраните его сейчас — повторно он не показывается.\n\n"
-            f"{key.api_key}\n\nНе передавайте ключ третьим лицам."
+            t('keys.created', key.api_key)
         )
     elif kind == "key_revoke":
         await revoke_partner_api_key(partner.id, payload["key_id"], db)
-        result = "Ключ отозван. Запросы с ним больше не принимаются."
+        result = t('keys.revoked')
     elif kind == "delete":
         await delete_partner(partner.id, DeletePartnerCreate(), db)
-        result = "Аккаунт удалён. Доступ и ключи отключены. Для новой заявки нажмите /start."
+        result = t('account.deleted')
     elif kind == "invoice_create":
         settings = get_settings()
         payment = await create_configured_invoice(
@@ -93,10 +93,10 @@ async def confirm_action(event, db, telegram_id: str, action_id: str) -> None:
             buyer_email=payload.get("buyer_email"),
             crypto_client=get_crypto_pay_client() if settings.payment_provider == "crypto_pay" else None,
         )
-        result = f"Счёт {payment.id}\n{payment.requested_rub:.2f} ₽\n{status_label(payment.status)}"
-        buttons = [("Проверить оплату", f"payment:{payment.id}")]
+        result = t('invoice.ready', payment.id, payment.requested_rub, status_label(payment.status))
+        buttons = [(t('invoice.check'), f"payment:{payment.id}")]
         if payment.invoice_url:
-            buttons.insert(0, ("Оплатить", payment.invoice_url))
+            buttons.insert(0, (t('button.pay'), payment.invoice_url))
         markup = keyboard(*buttons)
     elif kind == "invoice_cancel":
         await cancel_configured_invoice(
@@ -105,7 +105,7 @@ async def confirm_action(event, db, telegram_id: str, action_id: str) -> None:
             partner_id=partner.id,
             crypto_client=get_crypto_pay_client() if get_settings().crypto_pay_api_token else None,
         )
-        result = "Счёт отменён."
+        result = t('invoice.canceled')
     elif kind == "admin_dev_quote":
         from decimal import Decimal
 
@@ -156,11 +156,13 @@ async def confirm_action(event, db, telegram_id: str, action_id: str) -> None:
             approved.telegram_id,
             "Заявка одобрена. Откройте кабинет: /start",
             f"application-approved:{payload['application_id']}",
+            translation=("notice.application_approved",),
         )
     elif kind == "admin_reject":
         app = await reject_application(payload["application_id"], RejectApplicationCreate(reason=payload["reason"]), db)
         await notify(
-            db, app.telegram_id, f"Заявка отклонена. Причина: {payload['reason']}", f"application-rejected:{app.id}"
+            db, app.telegram_id, f"Заявка отклонена. Причина: {payload['reason']}", f"application-rejected:{app.id}",
+            translation=("notice.application_rejected", payload['reason'],),
         )
     elif kind == "admin_credit":
         await credit_paid_invoice(db, payment_id=payload["payment_id"])
@@ -219,6 +221,7 @@ async def confirm_action(event, db, telegram_id: str, action_id: str) -> None:
             owner.telegram_id,
             f"Обращение {ticket.id} закрыто. Новый вопрос можно отправить через раздел «Поддержка».",
             f"ticket-closed:{ticket.id}",
+            translation=("notice.ticket_closed", ticket.id,),
         )
     else:
         raise HTTPException(422, "unknown_action")
