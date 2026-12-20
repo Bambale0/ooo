@@ -78,12 +78,14 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         return russian if ru else english
 
     api_origin = get_settings().public_api_base_url.rstrip("/")
-    price_url = escape(api_origin + "/price", quote=True)
-    models_url = escape(api_origin + "/models", quote=True)
+    catalog_language = "" if ru else "?lang=en"
+    price_url = escape(api_origin + "/price" + catalog_language, quote=True)
+    models_url = escape(api_origin + "/models" + catalog_language, quote=True)
     cabinet_url = escape(get_settings().public_api_base_url.rstrip("/") + "/cabinet", quote=True)
     docs_url = escape(docs_href(f"?lang={lang}", legacy_path="/guide"), quote=True)
     home_url = (escape(get_settings().public_api_base_url.rstrip("/") + "/", quote=True)
                 if get_settings().public_docs_url and not (landing or pricing or partners) else "/")
+    home_url += catalog_language
     contents = ""
     introduction = ""
     if '<nav class="contents">' in body:
@@ -108,7 +110,7 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         action = (
             f'{bot_action}'
             f'<a class="button" href="{docs_url}#connect">{t("Документация", "Documentation")} ↗</a>'
-            f'<a class="button" href="/models">{t("Каталог моделей", "Model catalog")} →</a>'
+            f'<a class="button" href="/models{catalog_language}">{t("Каталог моделей", "Model catalog")} →</a>'
             f'<a class="button" href="{cabinet_url}">{t("Личный кабинет", "Partner cabinet")} →</a>'
         )
         side = ""
@@ -122,17 +124,27 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         )
         side = ""
     elif pricing:
-        headline = "Каталог нейросетей API.<br><span>Цены в рублях.</span>"
-        description = ("Каталог API нейросетей для видео, изображений и текста. "
-                       "Актуальные тарифы в рублях, разрешения, режимы и параметры интеграции.")
+        headline = t("Каталог нейросетей API.<br><span>Цены в рублях.</span>",
+                     "AI model catalog.<br><span>Prices in RUB.</span>")
+        description = t(
+            "Каталог API нейросетей для видео, изображений и текста. "
+            "Актуальные тарифы в рублях, разрешения, режимы и параметры интеграции.",
+            "Explore video, image and text models. Compare current rates in RUB, resolutions, modes and API options.",
+        )
         action = (
-            f'<a class="button primary" href="{docs_url}">Перейти к интеграции <span aria-hidden="true">↗</span></a>'
+            f'<a class="button primary" href="{docs_url}">{t("Перейти к интеграции", "Start integrating")} '
+            '<span aria-hidden="true">↗</span></a>'
         )
         side = (
-            '<aside class="sidebar price-aside"><p class="eyebrow">О расчётах</p><h2>Один баланс.<br>Все модели.</h2>'
-            "<p>Стоимость списывается с партнёрского баланса в рублях. Цену перепродажи вы определяете сами.</p>"
-            "<p>Цена зависит от режима и размера. Единица расчёта указана в каждой строке.</p>"
-            f'<a href="{docs_url}#models">Как выбрать модель <span aria-hidden="true">→</span></a></aside>'
+            '<aside class="sidebar price-aside">'
+            f'<p class="eyebrow">{t("О расчётах", "Billing")}</p>'
+            f'<h2>{t("Один баланс.<br>Все модели.", "One balance.<br>All models.")}</h2>'
+            f'<p>{t("Стоимость списывается с партнёрского баланса в рублях. Цену перепродажи вы определяете сами.",
+                    "Charges are deducted from your RUB balance. You set your own resale prices.")}</p>'
+            f'<p>{t("Цена зависит от режима и размера. Единица расчёта указана в каждой строке.",
+                    "Prices depend on the mode and size. Each row shows its billing unit.")}</p>'
+            f'<a href="{docs_url}#models">{t("Как выбрать модель", "How to choose a model")} '
+            '<span aria-hidden="true">→</span></a></aside>'
         )
     else:
         headline = t(
@@ -165,7 +177,10 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         )
     language = ""
     language_path = "/" if landing else escape(docs_href(legacy_path="/guide"), quote=True)
-    if not pricing and not partners:
+    catalog_page = pricing and seo_path is None
+    if catalog_page:
+        language_path = "/models"
+    if catalog_page or (not pricing and not partners):
         language = (
             f'<nav class="language" aria-label="{t("Язык", "Language")}">'
             f'<a data-language href="{language_path}?lang=ru" lang="ru" {"aria-current=page" if ru else ""}>RU</a>'
@@ -214,7 +229,7 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         else "reference-page editorial-home" if landing else "reference-page" if partners else "docs-page"
     )
     eyebrow = (
-        "Партнёрская программа" if partners else "КАТАЛОГ / MODEL API" if pricing else
+        "Партнёрская программа" if partners else t("КАТАЛОГ / MODEL API", "CATALOG / MODEL API") if pricing else
         t("Нейроныч для разработчиков", "Neironych for developers")
     )
     tags = ("API", "Разработка", "Реферальные начисления") if partners else (
@@ -271,7 +286,7 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         f'<article class="document" aria-label="{escape(title, quote=True)}">'
         f"{'<div class=reference-intro>' + introduction + '</div>' if introduction else ''}"
         f"{docs_tools}{body}</article></div>"
-        '</main><footer class="site-footer container"><span>Нейроныч · API</span>'
+        f'</main><footer class="site-footer container"><span>{t("Нейроныч", "Neironych")} · API</span>'
         f'<nav aria-label="{t("Разделы сайта", "Site links")}">'
         f'<a href="{catalog_href}">{t("Каталог", "Catalog")}</a>'
         f'{footer_docs_link}'

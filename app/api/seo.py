@@ -20,7 +20,7 @@ def model_path(slug: str) -> str:
 
 
 def seo_head(title: str, description: str, path: str, lang: str) -> str:
-    url = canonical_url(path + ("?lang=en" if lang == "en" and path in {"/", "/docs"} else ""))
+    url = canonical_url(path + ("?lang=en" if lang == "en" and path in {"/", "/docs", "/models"} else ""))
     image = canonical_url("/ui/neuronych.webp")
     esc = lambda value: escape(value, quote=True)  # noqa: E731
     tags = [f'<link rel="canonical" href="{esc(url)}">', '<meta name="robots" content="index,follow">']
@@ -41,7 +41,7 @@ def seo_head(title: str, description: str, path: str, lang: str) -> str:
         "twitter:image": image,
     }.items():
         tags.append(f'<meta name="{key}" content="{esc(value)}">')
-    if path in {"/", "/docs"}:
+    if path in {"/", "/docs", "/models"}:
         for locale, suffix in [("ru", ""), ("en", "?lang=en"), ("x-default", "")]:
             tags.append(f'<link rel="alternate" hreflang="{locale}" href="{esc(canonical_url(path + suffix))}">')
     website = {"@type": "WebSite", "@id": canonical_url("/#website"), "url": canonical_url("/"), "name": "Нейроныч API"}

@@ -179,10 +179,13 @@ async def guide(
 @router.get("/price", response_class=HTMLResponse, include_in_schema=False)
 @router.get("/prices", response_class=HTMLResponse, include_in_schema=False)
 @router.get("/models", response_class=HTMLResponse, include_in_schema=False)
-async def prices(db: DbSession):
+async def prices(db: DbSession, lang: str = Query(default="ru", pattern="^(ru|en)$")):
     rows = await _priced_rows(db)
-    response = page("Каталог нейросетей API — модели и цены в рублях | Нейроныч",
-                    render_catalog(rows, await _catalog_fx(db, rows)), pricing=True)
+    title = (
+        "AI model catalog and prices in RUB | Neironych"
+        if lang == "en" else "Каталог нейросетей API — модели и цены в рублях | Нейроныч"
+    )
+    response = page(title, render_catalog(rows, await _catalog_fx(db, rows), lang=lang), lang, pricing=True)
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -356,7 +359,7 @@ async def robots():
 @router.get("/sitemap.xml", include_in_schema=False)
 async def sitemap(db: DbSession):
     models = {model.slug: model.modality for model, _ in await _priced_rows(db) if model.slug in MODELS}
-    paths = ["/", "/?lang=en", "/models", "/partners"]
+    paths = ["/", "/?lang=en", "/models", "/models?lang=en", "/partners"]
     # Sitemap entries must belong to the same host as the sitemap.
     if not get_settings().public_docs_url or canonical_url("/docs") == canonical_url("/") + "docs":
         paths.extend(["/docs", "/docs?lang=en"])
