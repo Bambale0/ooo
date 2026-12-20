@@ -120,7 +120,12 @@ def _result(
     if response_field == "personal-pricing" and isinstance(body, list) and all(isinstance(r, dict) for r in body):
         return body
     if isinstance(body, dict):
-        if response_field is not None:
+        if response_field == "upload_url":
+            if all(isinstance(body.get(field), str) for field in (
+                "upload_url", "media_url", "upload_expires_at", "expires_at",
+            )) and all(body[field].startswith("https://") for field in ("upload_url", "media_url")):
+                return body
+        elif response_field is not None:
             if isinstance(body.get(response_field), (str if response_field == "balance_rub" else list)):
                 return body
         elif submit_key is not None:
@@ -272,6 +277,22 @@ class Client:
     def list_my_pricing(self) -> list[dict]:
         return self._request("GET", "/api/v1/catalog/pricing/me", response_field="personal-pricing")
 
+    def edit_image_files(
+        self, fields: Mapping[str, str], images: list[tuple[str, bytes, str]], *, idempotency_key: str,
+    ) -> dict:
+        if not images or any(not name or not content or not mime for name, content, mime in images):
+            raise ValueError("provide nonempty image files")
+        if "stream" in fields or any(not isinstance(value, str) for value in fields.values()):
+            raise ValueError("fields must be non-streaming form strings")
+        options = _submit_args(fields, idempotency_key)
+        return self._request(
+            "POST", "/v1/images/edits", submit_key=idempotency_key, response_field="data",
+            data=dict(fields), files=[("image[]", image) for image in images], headers=options["headers"],
+        )
+
+    def create_media_upload(self, metadata: Mapping[str, object]) -> dict:
+        return self._request("POST", "/v1/media/uploads", json=dict(metadata), response_field="upload_url")
+
     def create_video(self, payload: Mapping[str, object], *, idempotency_key: str) -> dict:
         return self._request(
             "POST", "/v1/videos/generations", submit_key=idempotency_key, **_submit_args(payload, idempotency_key),
@@ -398,6 +419,22 @@ class AsyncClient:
 
     async def list_my_pricing(self) -> list[dict]:
         return await self._request("GET", "/api/v1/catalog/pricing/me", response_field="personal-pricing")
+
+    async def edit_image_files(
+        self, fields: Mapping[str, str], images: list[tuple[str, bytes, str]], *, idempotency_key: str,
+    ) -> dict:
+        if not images or any(not name or not content or not mime for name, content, mime in images):
+            raise ValueError("provide nonempty image files")
+        if "stream" in fields or any(not isinstance(value, str) for value in fields.values()):
+            raise ValueError("fields must be non-streaming form strings")
+        options = _submit_args(fields, idempotency_key)
+        return await self._request(
+            "POST", "/v1/images/edits", submit_key=idempotency_key, response_field="data",
+            data=dict(fields), files=[("image[]", image) for image in images], headers=options["headers"],
+        )
+
+    async def create_media_upload(self, metadata: Mapping[str, object]) -> dict:
+        return await self._request("POST", "/v1/media/uploads", json=dict(metadata), response_field="upload_url")
 
     async def create_video(self, payload: Mapping[str, object], *, idempotency_key: str) -> dict:
         return await self._request(

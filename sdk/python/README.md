@@ -28,20 +28,12 @@ are the original public JSON objects so optional fields are not discarded.
 Rates and supported models remain API decisions. Do not print prompts or
 private result URLs into routine logs.
 
-There are no automatic retries or redirects. Persist the idempotency key and
-the exact payload **before** submit; keep them after network failure, cancellation
-or an uncertain 5xx. `SubmissionUnknown` exposes the original key but does not
-retry it. If you choose to resend the same logical operation, use the same key
-and the exact same payload, never a new key just because a response was lost.
-The default HTTPX timeout is 30 seconds per I/O phase, not a workflow deadline.
-Implement a bounded polling interval/deadline in the application, and stop on
-failed or expired rather than resubmitting. For large videos use the documented
-authenticated endpoint with a streaming HTTP consumer instead of buffering.
-
-`APIError` exposes HTTP status, safe-format error code, request ID when known,
-and numeric `Retry-After` seconds where present. It does not expose the raw error
-body. Uploads, streaming, text/image methods, a polling helper, TypeScript, n8n
-and registry release are not part of this source preview.
+Paid submissions are sent once, never auto-retried and never redirected.
+Persist the exact payload and operation key before submitting. If the result
+is uncertain, reuse the same key and payload rather than creating a new paid
+request. The default HTTPX timeout is 30 seconds per I/O phase, not a workflow
+deadline. Direct downloads buffer bytes; use a streaming HTTP consumer for
+large videos. `APIError` exposes safe error metadata, not raw response bodies.
 
 ### Text and image JSON endpoints
 
@@ -62,3 +54,13 @@ Use `stream_chat_completions` and `stream_response` as iterators (async
 iterators on `AsyncClient`). Close the iterator if you stop early. Missing
 terminal events or transport failures preserve the original operation key
 in `SubmissionUnknown`; the SDK never resends the paid POST.
+
+
+Use `get_balance()` and `list_my_pricing()` for account-specific read-only
+prices and balance; money values remain decimal strings. For local reference
+images, pass form strings and a list of (filename, bytes, MIME Type) tuples to
+`edit_image_files`. It submits repeated `image[]` parts using one caller key.
+For an upload ticket, `create_media_upload` submits JSON metadata and returns
+the published signed URLs and expiration times. It does not PUT bytes or
+contact the storage host. Use a separate unsigned HTTP client for the exact
+signed PUT, with no Neironych API key and redirects disabled. Never log URLs.

@@ -107,3 +107,35 @@ class GenerationTest(unittest.IsolatedAsyncioTestCase):
         with Client("https://example.invalid", "fixture-key", transport=httpx.MockTransport(handler)) as client:
             self.assertEqual(client.get_balance(), {"balance_rub": "10.50"})
             self.assertEqual(client.list_my_pricing(), [{"price_rub": "2.50"}])
+
+    def test_multipart_and_media_ticket_never_forward_credentials_to_storage(self):
+        requests = []
+
+        def handler(request):
+            requests.append(request)
+            self.assertEqual(request.url.host, "example.invalid")
+            if request.url.path == "/v1/images/edits":
+                self.assertIn("multipart/form-data; boundary=", request.headers["Content-Type"])
+                self.assertEqual(request.content.count(b'name="image[]"'), 2)
+                self.assertEqual(request.headers["Idempotency-Key"], "persisted-operation")
+                return httpx.Response(200, json={"data": []})
+            self.assertEqual(request.url.path, "/v1/media/uploads")
+            self.assertNotIn("Idempotency-Key", request.headers)
+            return httpx.Response(201, json={
+                "upload_url": "https://storage.example.invalid/put",
+                "media_url": "https://storage.example.invalid/get",
+                "upload_expires_at": "2026-01-01",
+                "expires_at": "2026-01-08",
+            })
+
+        with Client("https://example.invalid", "fixture-key", transport=httpx.MockTransport(handler)) as client:
+            self.assertEqual(client.edit_image_files(
+                {"model": "fixture", "prompt": "edit"}, [
+                    ("test.png", b"fixture", "image/png"), ("test-2.png", b"fixture-2", "image/png"),
+                ], idempotency_key="persisted-operation",
+            ), {"data": []})
+            ticket = client.create_media_upload({
+                "model": "fixture", "type": "image", "content_type": "image/png", "size_bytes": 7,
+            })
+            self.assertEqual(ticket["upload_url"], "https://storage.example.invalid/put")
+        self.assertEqual(len(requests), 2)
