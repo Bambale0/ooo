@@ -196,11 +196,14 @@ def render_agent_guides(base_url, lang, public_slugs):
            "Availability depends on VS Code version and organization policy.")
          + fields(endpoint=v1 + "/chat/completions") + copy("Base URL", v1))
     card("openclaw", "OpenClaw", "Windows / WSL · macOS · Linux", "chat/completions",
-         p("Откройте терминал с установленным OpenClaw. Выполните openclaw onboard, выберите Custom Provider, "
+         p("Откройте терминал с установленным OpenClaw. Скопируйте команду мастера настройки; "
+           "URL и модель уже подставлены. Выберите Custom Provider, "
            "OpenAI-compatible. Введите поля ниже, затем выберите модель как основную.",
-           "With OpenClaw installed, run openclaw onboard, choose Custom Provider, OpenAI-compatible. "
+           "With OpenClaw installed, copy the wizard command with URL and model prefilled. "
+           "Choose Custom Provider, OpenAI-compatible. "
            "Enter these fields, then select the model as primary.")
-         + copy("Terminal", "openclaw onboard") + fields())
+         + copy("Terminal", f'openclaw onboard --auth-choice custom-api-key --custom-base-url "{v1}" '
+                '--custom-model-id "__MODEL__" --custom-compatibility openai', "chat/completions") + fields())
     card("hermes", "Hermes Agent", "Windows / WSL · macOS · Linux", "chat/completions",
          p("Выйдите из текущей сессии Hermes, откройте терминал и выполните команду. "
            "Выберите Custom endpoint (OpenAI-compatible), введите URL, ключ и ID модели. Запустите hermes.",
@@ -209,14 +212,15 @@ def render_agent_guides(base_url, lang, public_slugs):
          + copy("Terminal", "hermes model") + fields())
     opencode = json.dumps({
         "$schema": "https://opencode.ai/config.json",
-        "provider": {"neuronych": {
-            "npm": "@ai-sdk/openai-compatible", "name": "Neuronych",
-            "options": {"baseURL": v1, "apiKey": "{env:NEURONYCH_API_KEY}"},
+        "providers": {"neuronych": {
+            "name": "Neuronych", "env": ["NEURONYCH_API_KEY"],
+            "package": "@opencode/ai/providers/openai-compatible",
+            "settings": {"baseURL": v1},
             "models": {"__MODEL__": {"name": "__MODEL__"}},
         }},
         "model": "neuronych/__MODEL__",
     }, indent=2)
-    card("opencode", "OpenCode", "Windows · macOS · Linux", "chat/completions",
+    card("opencode", "OpenCode", "V2 · Windows · macOS · Linux", "chat/completions",
          p("В папке проекта откройте opencode.json. Добавьте настройки в существующий JSON "
            "(если файла нет, создайте его). В новом терминале введите ключ и запустите OpenCode.",
            "Open opencode.json in your project folder. Merge these settings into the existing JSON "
