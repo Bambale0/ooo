@@ -179,11 +179,23 @@ async def guide(
 @router.get("/price", response_class=HTMLResponse, include_in_schema=False)
 @router.get("/prices", response_class=HTMLResponse, include_in_schema=False)
 @router.get("/models", response_class=HTMLResponse, include_in_schema=False)
-async def prices(db: DbSession):
+async def prices(request: Request, db: DbSession):
     rows = await _priced_rows(db)
-    response = page("Каталог нейросетей API — модели и цены в рублях | Нейроныч",
-                    render_catalog(rows, await _catalog_fx(db, rows)), pricing=True)
+    authorization = request.headers.get("Authorization")
+    api_key = request.headers.get("X-API-Key")
+    if authorization is not None or api_key is not None:
+        from app.api.dependencies import get_partner_auth
+        from app.catalog.router import list_my_pricing
+
+        auth = await get_partner_auth(db, authorization, api_key)
+        rates = await list_my_pricing(db, auth)
+        personal = {(r.model_slug, r.mode, r.resolution): r.price_rub for r in rates}
+        html = render_catalog(rows, None, personal_rates=personal)
+    else:
+        html = render_catalog(rows, await _catalog_fx(db, rows))
+    response = page("Каталог нейросетей API — модели и цены в рублях | Нейроныч", html, pricing=True)
     response.headers["Cache-Control"] = "no-store"
+    response.headers["Vary"] = "Authorization, X-API-Key"
     return response
 
 
@@ -207,7 +219,9 @@ async def _priced_rows(db: DbSession):
 
 async def _catalog_fx(db: DbSession, rows: list[tuple[Model, PartnerPrice]]) -> Decimal | None:
     # Other published RUB prices must remain independent of FX.
-    if not any(model.slug == HAPPYWAN_MODEL for model, _ in rows):
+    if not get_settings().new_partner_margin_42_enabled and not any(
+        model.slug == HAPPYWAN_MODEL for model, _ in rows
+    ):
         return None
     try:
         rate = (await billing_fx.current_fx(db))["rate"]

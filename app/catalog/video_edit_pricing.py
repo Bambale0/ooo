@@ -97,4 +97,9 @@ def published_new_partner_rate(price: Price) -> Decimal:
 def standard_partner_rate(model: str, price: Price, fx: Decimal) -> Decimal:
     if model == MODEL:
         return happywan_rate(price.provider_cost_usdt, fx)
-    return published_new_partner_rate(price)
+    published = published_new_partner_rate(price)
+    if get_settings().new_partner_margin_42_enabled and getattr(price, "new_partner_price_rub", None) is not None:
+        from app.catalog.margin_policy import STANDARD_NEW_COHORT_MARGIN, minimum_partner_price
+
+        return minimum_partner_price(published, price.provider_cost_usdt, fx, STANDARD_NEW_COHORT_MARGIN)
+    return published

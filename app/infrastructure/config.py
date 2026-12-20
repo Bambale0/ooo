@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     broadcast_max_attachments: int = Field(default=10, ge=1, le=20)
     log_level: str = "INFO"
     rub_per_usdt: Decimal = Field(default=Decimal("100.00"), gt=0)
+    new_partner_margin_42_enabled: bool = False
     new_partner_min_gross_margin: Decimal = Field(
         default=Decimal("0.30"), ge=0, lt=1, max_digits=5, decimal_places=4, allow_inf_nan=False
     )

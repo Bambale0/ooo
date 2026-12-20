@@ -194,13 +194,15 @@ async def _activate_application(
     )
     partner = existing.scalar_one_or_none()
     if partner is None:
+        from app.catalog.margin_policy import enrollment_margin
+
         partner = Partner(
             application_id=application.id,
             telegram_id=application.telegram_id,
             company_name=application.company_name,
             project_name=application.project_name,
             requires_dedicated_argolink_credential=require_dedicated_argolink_credential,
-            minimum_gross_margin=get_settings().new_partner_min_gross_margin,
+            minimum_gross_margin=enrollment_margin(),
         )
         db.add(partner)
         await db.flush()

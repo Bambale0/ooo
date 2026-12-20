@@ -382,7 +382,9 @@ async def upsert_price(payload: PartnerPriceUpsert, db: DbSession) -> None:
                 payload.price_rub, payload.provider_cost_usdt, rub_per_usdt,
                 get_settings().new_partner_min_gross_margin,
             )
-            await publish_global_partner_price(db, price, payload.price_rub)
+            await publish_global_partner_price(
+                db, price, payload.price_rub, fx=rub_per_usdt, procurement=payload.provider_cost_usdt,
+            )
         price.provider_cost_usdt = payload.provider_cost_usdt
         price.billing_unit = payload.billing_unit
         db.add(
@@ -415,7 +417,7 @@ async def list_pricing(db: DbSession) -> list[PricingRead]:
         if not (model.slug == EDIT_MODEL and price.mode == EDIT_MODE and edit_markup(model.slug) is None)
     ]
     fx = Decimal(1)
-    if any(model.slug == "happywan" for model, _ in rows):
+    if get_settings().new_partner_margin_42_enabled or any(model.slug == "happywan" for model, _ in rows):
         from app.billing.fx import current_fx
 
         fx = (await current_fx(db))["rate"]

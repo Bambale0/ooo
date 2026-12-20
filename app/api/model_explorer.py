@@ -13,6 +13,7 @@ from app.catalog.happywan_pricing import MODEL as HAPPYWAN_MODEL
 from app.catalog.models import Model, PartnerPrice
 from app.catalog.video_edit_pricing import EDIT_MODE, EDIT_MODEL, published_new_partner_rate, standard_partner_rate
 from app.contracts.registry import MODELS
+from app.infrastructure.config import get_settings
 from app.infrastructure.urls import docs_href
 
 
@@ -42,10 +43,14 @@ _PRICE_UNAVAILABLE = '<span class="muted">Цена временно недост
 def _rate(slug: str, price: PartnerPrice, fx: Decimal | None) -> Decimal | None:
     if fx is not None:
         return standard_partner_rate(slug, price, fx)
-    return None if slug == HAPPYWAN_MODEL else published_new_partner_rate(price)
+    if slug == HAPPYWAN_MODEL or (
+        get_settings().new_partner_margin_42_enabled and price.new_partner_price_rub is not None
+    ):
+        return None
+    return published_new_partner_rate(price)
 
 
-def _model_directory(rows: list[tuple[Model, PartnerPrice]], fx: Decimal | None) -> str:
+def _model_directory(rows: list[tuple[Model, PartnerPrice]], rate_for) -> str:
     """One entry per model; exact tariff configurations remain in the table."""
     grouped: dict[str, list[tuple[Model, PartnerPrice]]] = {}
     for model, price in rows:
@@ -56,7 +61,7 @@ def _model_directory(rows: list[tuple[Model, PartnerPrice]], fx: Decimal | None)
         _, label = _modality(model.modality)
         by_unit: dict[str, Decimal] = {}
         for _, price in variants:
-            rate = _rate(slug, price, fx)
+            rate = rate_for(slug, price)
             if rate is None:
                 continue
             unit = price.billing_unit
@@ -80,8 +85,22 @@ def _model_directory(rows: list[tuple[Model, PartnerPrice]], fx: Decimal | None)
     return '<ul id="model-directory" class="model-directory" hidden>' + "".join(entries) + '</ul>'
 
 
-def render_catalog(rows: list[tuple[Model, PartnerPrice]], fx: Decimal | None, *, directory: bool = True) -> str:
+def render_catalog(
+    rows: list[tuple[Model, PartnerPrice]], fx: Decimal | None, *, directory: bool = True,
+    personal_rates: dict[tuple[str, str, str], Decimal] | None = None,
+) -> str:
     """Return a progressive catalog: all published prices work with JS off."""
+    def rate_for(slug, price):
+        if personal_rates is not None:
+            return personal_rates.get((slug, price.mode, price.resolution))
+        return _rate(slug, price, fx)
+
+    intro = (
+        '<p>Здесь показаны действующие тарифы вашего проекта.</p>' if personal_rates is not None else
+        '<p>Выбирайте модель по задаче, сравнивайте режимы и стоимость. '
+        'Тарифы для новых клиентов указаны в рублях; действующие тарифы '
+        'вашего проекта могут отличаться — проверяйте их в личном кабинете.</p>'
+    )
     title = (
         '<div class="catalog-intro">'
         '<span class="eyebrow">MODEL EXPLORER / НЕЙРОНЫЧ API</span>'
@@ -89,9 +108,7 @@ def render_catalog(rows: list[tuple[Model, PartnerPrice]], fx: Decimal | None, *
         '<nav aria-label="Категории моделей"><a href="/models">Все модели</a> · '
         '<a href="/models/video">Видео</a> · <a href="/models/image">Изображения</a> · '
         '<a href="/models/text">Текст и LLM</a></nav>'
-        '<p>Выбирайте модель по задаче, сравнивайте режимы и стоимость. '
-        'Тарифы для новых клиентов указаны в рублях; действующие тарифы '
-        'вашего проекта могут отличаться — проверяйте их в личном кабинете.</p>'
+        f'{intro}'
         '<div class="catalog-workflow"><span>01 · Выберите модель</span>'
         '<span>02 · Сверьте режим</span><span>03 · Отправьте запрос</span></div>'
         '</div>'
@@ -156,7 +173,7 @@ def render_catalog(rows: list[tuple[Model, PartnerPrice]], fx: Decimal | None, *
         contract = MODELS.get(model.slug)
         endpoint = contract.get("endpoint") if contract else None
         section = {"video": "video", "image": "images", "text": "text"}.get(kind, "models")
-        rate = _rate(model.slug, price, fx)
+        rate = rate_for(model.slug, price)
         mode = (
             "edit · с видеореференсом"
             if model.slug == EDIT_MODEL and price.mode == EDIT_MODE
@@ -224,4 +241,5 @@ def render_catalog(rows: list[tuple[Model, PartnerPrice]], fx: Decimal | None, *
         '<button type="button" data-catalog-view="table" aria-pressed="false" '
         'aria-controls="price-table">Все тарифы</button></div>'
     ) if directory else ""
-    return title + special_rule + controls + view_switch + (_model_directory(rows, fx) if directory else "") + table
+    directory_html = _model_directory(rows, rate_for) if directory else ""
+    return title + special_rule + controls + view_switch + directory_html + table
