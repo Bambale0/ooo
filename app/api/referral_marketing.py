@@ -1,15 +1,12 @@
 """Public partner program; rates are shared with the referral ledger."""
 
 from app.api.public_ui import page
-from app.infrastructure.config import get_settings
 from app.referrals.service import API_TOPUP_RATE, DEVELOPMENT_ORDER_RATE, rate_percent
 
 
-def referral_marketing_page():
+def referral_marketing_page(*, web_enabled: bool = False):
     api_rate = rate_percent(API_TOPUP_RATE)
     development_rate = rate_percent(DEVELOPMENT_ORDER_RATE)
-    settings = get_settings()
-    web_enabled = settings.web_referral_context_enabled and settings.web_referral_activation_enabled
     sharing = (
         "Веб-ссылка ведёт в кабинет и не требует Telegram. Ссылка для Telegram также доступна."
         if web_enabled else "Она ведёт в Telegram-бота."

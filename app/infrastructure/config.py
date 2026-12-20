@@ -27,8 +27,6 @@ class Settings(BaseSettings):
     yandex_callback_url: str | None = None
     terms_url: str | None = None
     privacy_policy_url: str | None = None
-    web_referral_context_enabled: bool = False
-    web_referral_activation_enabled: bool = False
     legal_document_version: str = "2026-09-19"
     support_storage_dir: str = "./var/support"
     broadcast_storage_dir: str = "./var/broadcasts"

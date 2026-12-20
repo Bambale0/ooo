@@ -304,6 +304,7 @@ async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
             referral_stats,
         )
         from app.referrals.web_context import share_link
+        from app.referrals.web_switch import web_referrals_enabled
 
         profile = await get_or_create_profile(db, partner.id)
         stats = await referral_stats(db, partner.id)
@@ -319,7 +320,7 @@ async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
         }
         data.update({
             "code": profile.code, "link": f"{bot_url}?start=ref_{quote(profile.code, safe='')}" if bot_url else "",
-            "webLink": share_link(profile.code),
+            "webLink": share_link(profile.code, enabled=await web_referrals_enabled(db)),
             "invited": stats["invited"], "earned": _money(stats["balance_rub"]),
             "topupRate": rate_percent(API_TOPUP_RATE), "developmentRate": rate_percent(DEVELOPMENT_ORDER_RATE),
             "page": page, "pageSize": _PAGE_SIZE, "total": total,
@@ -492,7 +493,11 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
             .order_by(ReferralCommission.created_at.desc(), ReferralCommission.id.desc())
         )
         commissions, total = await _page_items(db, query, current_page)
-        body = referrals_view(profile.code, stats, commissions, total, current_page)
+        from app.referrals.web_switch import web_referrals_enabled
+
+        body = referrals_view(
+            profile.code, stats, commissions, total, current_page, web_enabled=await web_referrals_enabled(db),
+        )
     elif section == "overview":
         usage = await _usage(db, partner.id, 30)
         recent = (

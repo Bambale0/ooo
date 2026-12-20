@@ -143,7 +143,7 @@ def page_html(
     notice: str = "",
     unread_count: int = 0,
 ) -> HTMLResponse:
-    title = "Рассылки" if active == "broadcasts" else _TITLES.get(active, "Обзор")
+    title = {"broadcasts": "Рассылки", "web-referrals": "Веб-рефералы"}.get(active, _TITLES.get(active, "Обзор"))
     settings = get_settings()
     bot = settings.telegram_bot_username or "apineurobrobot"
     info = (
@@ -164,6 +164,7 @@ def page_html(
         info = f'<div class="toast-error" role="alert">{_e(payment_notices[notice])}</div>'
     admin_link = (
         '<a href="/cabinet/broadcasts" class="nav-item">Рассылки · админ</a>'
+        '<a href="/cabinet/admin/web-referrals" class="nav-item">Веб-рефералы · админ</a>'
         if settings.admin_telegram_id and partner.telegram_id == settings.admin_telegram_id else ""
     )
     notification_label = f"Уведомления ({unread_count})" if unread_count else "Уведомления"
@@ -753,12 +754,14 @@ def ledger_view(items: list[LedgerEntry], total: int, current: int, selected_typ
     )
 
 
-def referrals_view(code: str, stats: dict, commissions: list, total: int, current: int) -> str:
+def referrals_view(
+    code: str, stats: dict, commissions: list, total: int, current: int, *, web_enabled: bool = False,
+) -> str:
     from app.api.public_ui import telegram_bot_url
     from app.referrals.service import API_TOPUP_RATE, DEVELOPMENT_ORDER_RATE, rate_percent
     from app.referrals.web_context import share_link
 
-    web_link = share_link(code)
+    web_link = share_link(code, enabled=web_enabled)
     bot_url = telegram_bot_url()
     link = f"{bot_url}?start=ref_{quote(code, safe='')}" if bot_url else ""
     title = _heading(

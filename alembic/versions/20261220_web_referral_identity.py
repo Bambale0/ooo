@@ -18,6 +18,14 @@ _LEDGER_IDX = "ix_referral_commissions_referred_partner_id"
 
 
 def upgrade() -> None:
+    op.create_table(
+        "web_referral_switch",
+        sa.Column("id", sa.Integer(), autoincrement=False, primary_key=True),
+        sa.Column("enabled", sa.Boolean(), nullable=False),
+        sa.Column("updated_by", sa.String(36), nullable=True),
+        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.CheckConstraint("id = 1", name="web_referral_switch_singleton"),
+    )
     op.create_check_constraint(
         _CHECK, _TABLE, "referred_partner_id IS NOT NULL OR referred_telegram_id IS NOT NULL",
     )
@@ -46,3 +54,4 @@ def downgrade() -> None:
     op.drop_column(_LEDGER, "referred_partner_id")
     op.alter_column(_TABLE, "referred_telegram_id", existing_type=sa.String(64), nullable=False)
     op.drop_constraint(_CHECK, _TABLE, type_="check")
+    op.drop_table("web_referral_switch")

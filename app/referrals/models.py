@@ -1,10 +1,22 @@
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, ForeignKey, Numeric, String, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Integer, Numeric, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.infrastructure.database import Base
 from app.infrastructure.types import utc_created_at, uuid_pk
+
+
+class WebReferralSwitch(Base):
+    """Single durable operator setting; absence means disabled."""
+
+    __tablename__ = "web_referral_switch"
+    __table_args__ = (CheckConstraint("id = 1", name="web_referral_switch_singleton"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    updated_by: Mapped[str | None] = mapped_column(String(36))
+    updated_at: Mapped[object] = utc_created_at()
 
 
 class ReferralProfile(Base):

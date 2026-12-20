@@ -225,14 +225,14 @@ async def test_web_invite_claims_only_after_consent_without_telegram(browser, oa
     from app.referrals import web_context
     from app.referrals.models import ReferralAttribution
     from app.referrals.service import get_or_create_profile
+    from app.referrals.web_switch import set_web_referrals
 
     owner = Partner(company_name="Referrer", project_name="Example")
     db_session.add(owner)
     await db_session.flush()
     invite = await get_or_create_profile(db_session, owner.id)
+    await set_web_referrals(db_session, enabled=True, actor_id=None)
     await db_session.commit()
-    monkeypatch.setattr(get_settings(), "web_referral_context_enabled", True)
-    monkeypatch.setattr(get_settings(), "web_referral_activation_enabled", True)
 
     state = {}
 

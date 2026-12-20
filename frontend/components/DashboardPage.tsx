@@ -100,7 +100,10 @@ function Navigation({ model, close, section: activeSection, unreadCount, canMana
         })}
       </div>
     </div>)}
-    {canManageBroadcasts && <a className="block border border-cult-border px-3 py-3 text-xs text-acid" href="/cabinet/broadcasts">Рассылки · админ</a>}
+    {canManageBroadcasts && <>
+      <a className="block border border-cult-border px-3 py-3 text-xs text-acid" href="/cabinet/broadcasts">Рассылки · админ</a>
+      <a className="block border border-cult-border px-3 py-3 text-xs text-acid" href="/cabinet/admin/web-referrals">Веб-рефералы · админ</a>
+    </>}
   </nav>;
 }
 

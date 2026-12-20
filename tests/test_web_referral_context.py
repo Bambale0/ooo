@@ -9,6 +9,7 @@ from app.infrastructure.config import get_settings
 from app.infrastructure.database import get_db_session
 from app.main import app
 from app.referrals.models import ReferralProfile
+from app.referrals.web_switch import set_web_referrals
 
 
 @pytest.fixture
@@ -18,6 +19,7 @@ async def web_referral(db_session, monkeypatch):
         db_session.add(owner)
         await db_session.flush()
         db_session.add(ReferralProfile(partner_id=owner.id, code=code))
+    await set_web_referrals(db_session, enabled=True, actor_id=None)
     await db_session.commit()
 
     async def override_db():
@@ -53,13 +55,10 @@ async def web_referral(db_session, monkeypatch):
         nonlocal failed
         failed = True
 
-    monkeypatch.setenv("WEB_REFERRAL_CONTEXT_ENABLED", "true")
-    get_settings.cache_clear()
     monkeypatch.setattr("redis.asyncio.from_url", fake_redis)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="https://testserver") as client:
         yield SimpleNamespace(http=client, data=data, fail=fail)
     app.dependency_overrides.pop(get_db_session, None)
-    get_settings.cache_clear()
 
 
 async def test_valid_invite_sets_opaque_first_touch_and_discards_external_return(web_referral):
@@ -93,9 +92,9 @@ async def test_storage_failure_is_not_reported_as_a_saved_invite(web_referral):
     assert "set-cookie" not in r.headers
 
 
-async def test_disabled_gate_keeps_route_closed(web_referral):
-    settings = get_settings()
-    settings.web_referral_context_enabled = False
+async def test_disabled_gate_keeps_route_closed(web_referral, db_session):
+    await set_web_referrals(db_session, enabled=False, actor_id=None)
+    await db_session.commit()
     r = await web_referral.http.get("/r/ACTIVE123")
     assert r.status_code == 404
     assert not web_referral.data
@@ -111,7 +110,7 @@ async def test_expired_cookie_allows_a_new_invitation(web_referral):
 
 
 @pytest.mark.integration
-async def test_real_redis_preserves_first_touch_until_expiry(client, db_session, monkeypatch):
+async def test_real_redis_preserves_first_touch_until_expiry(client, db_session):
     import os
 
     import redis.asyncio as redis
@@ -122,7 +121,7 @@ async def test_real_redis_preserves_first_touch_until_expiry(client, db_session,
     if not os.getenv("TEST_POSTGRES_DATABASE_URL"):
         pytest.skip("CI Redis is not configured")
     store_url = get_settings().redis_url
-    monkeypatch.setattr(get_settings(), "web_referral_context_enabled", True)
+    await set_web_referrals(db_session, enabled=True, actor_id=None)
     for code in ("LIVEFIRST1", "LIVESECOND2"):
         owner = Partner(company_name=code, project_name="Example")
         db_session.add(owner)

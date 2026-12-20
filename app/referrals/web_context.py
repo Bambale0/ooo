@@ -24,9 +24,9 @@ _TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 _HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 
 
-def share_link(code: str) -> str:
+def share_link(code: str, *, enabled: bool) -> str:
     settings = get_settings()
-    if not (settings.web_referral_context_enabled and settings.web_referral_activation_enabled):
+    if not enabled:
         return ""
     return f"{settings.public_api_base_url.rstrip('/')}/r/{quote(code, safe='')}"
 
@@ -55,7 +55,7 @@ def has_referral_cookie(request: Request) -> bool:
 async def saved_referral_code(request: Request) -> str | None:
     """Read the opaque browser context; activation must validate the code again."""
     token = request.cookies.get(COOKIE, "")
-    if not get_settings().web_referral_context_enabled or not _TOKEN.fullmatch(token):
+    if not _TOKEN.fullmatch(token):
         return None
     async with _client() as store:
         return await _lookup(store, token)
@@ -63,7 +63,9 @@ async def saved_referral_code(request: Request) -> str | None:
 
 @router.get("/r/{code}", include_in_schema=False)
 async def invite_landing(code: str, request: Request, db: DbSession):
-    if not get_settings().web_referral_context_enabled:
+    from app.referrals.web_switch import web_referrals_enabled
+
+    if not await web_referrals_enabled(db):
         raise HTTPException(404)
     response = RedirectResponse("/cabinet", status_code=303, headers=_HEADERS)
     if not _CODE.fullmatch(code):

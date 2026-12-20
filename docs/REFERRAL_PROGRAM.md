@@ -33,8 +33,9 @@
 
 ## Web referrals (GROWTH-03, off by default)
 
-`WEB_REFERRAL_CONTEXT_ENABLED=false` leaves the existing flow untouched. With
-the flag on, the API origin accepts `/r/<existing-code>`. A valid code belonging
+The web program starts disabled. The operator can enable or disable it from
+Cabinet → Веб-рефералы · админ. The PostgreSQL setting takes effect without a restart;
+only the configured administrator can change it. With the switch on, the API origin accepts `/r/<existing-code>`. A valid code belonging
 to an active partner is stored server-side for 24 hours; the browser receives
 an opaque, secure first-party cookie. Invited users see its purpose, lifetime,
 and commission implications before signup. Existing valid browser context is retained
@@ -42,8 +43,7 @@ without extending its lifetime. All redirects are to the same-origin cabinet;
 invalid codes set no cookie. If storage is unavailable, the invite entry
 returns a retryable 503 instead of implying it was saved.
 
-With both this flag and `WEB_REFERRAL_ACTIVATION_ENABLED=true`, cabinet users
-also receive the web link and new Yandex registrations freeze the invitation
+When enabled, cabinet users also receive the web link and new Yandex registrations freeze the invitation
 decision in the consent and activation transaction. Direct sign-ups without
 a valid invite freeze a no-referrer decision. GitHub signup is not part of
 this rollout slice. No historical records or balances are backfilled.
@@ -55,7 +55,7 @@ this rollout slice. No historical records or balances are backfilled.
    Telegram decisions and commission records and verify that an old client
    can continue generating entries with Telegram IDs only. Do not backfill.
 2. On the exact staging build and API hostname, verify the disabled path,
-   then enable both web-referral flags on staging only. Use two different
+   then turn on the admin switch on staging only. Use two different
    existing invitation codes in one browser: the second must neither replace
    the first nor renew its 24-hour lifetime. Test a new Yandex signup with
    consent and an existing account sign-in, in Safari on a physical iPhone
@@ -72,6 +72,6 @@ this rollout slice. No historical records or balances are backfilled.
 
 Concurrent first visits without a prior browser cookie are not a durable
 first-touch claim; the first successful signup transaction owns that decision.
-Rollback: disable activation and invitation flags; leave existing decisions and
-ledger entries intact. The migration deliberately refuses a downgrade once
+Rollback: switch off web referrals in the cabinet. This stops new captures and claims,
+without changing existing decisions, their commissions or Telegram referrals. The migration deliberately refuses a downgrade once
 web-only rows exist.
