@@ -1,6 +1,7 @@
 import ast
 import copy
 import json
+from decimal import Decimal
 from html.parser import HTMLParser
 from importlib.resources import files
 
@@ -11,7 +12,7 @@ from app.api.partner_reference import EXAMPLES, VIDEO_LIMITS
 from app.api.public_ui import telegram_bot_url
 from app.api.text_reference import EXAMPLES as TEXT_EXAMPLES
 from app.api.text_reference import PUBLIC_TEXT_MODELS
-from app.catalog.models import Model
+from app.catalog.models import Model, PartnerPrice
 from app.contracts.registry import MODELS, validate_request
 from app.infrastructure.config import get_settings
 
@@ -100,9 +101,10 @@ async def test_public_docs_are_self_contained_without_private_surface(client, la
     pricing_url = get_settings().public_api_base_url.rstrip("/") + "/price"
     if lang == "en":
         pricing_url += "?lang=en"
-    assert all(
-        not link.startswith("http") or link in {pricing_url, telegram_bot_url()} for link in parsed.links
-    )
+    allowed_external_links = {
+        pricing_url, telegram_bot_url(), "https://github.com/neuronych/api-integrations",
+    }
+    assert all(not link.startswith("http") or link in allowed_external_links for link in parsed.links)
 
     # Test the exact executable source customers copy, including HTML round-trip.
     script = files("app.api.examples").joinpath("seedance_reference.py").read_text()
@@ -230,3 +232,32 @@ async def test_docs_describe_client_billing_without_internal_economics(client, l
                    'must be covered by the active retail rate', 'неизвестные внутренние ошибки не раскрываются',
                    'unknown internal errors are not disclosed'):
         assert phrase not in response.text
+
+@pytest.mark.parametrize(("lang", "label"), [
+    ("ru", "Примеры интеграции и SDK на GitHub"),
+    ("en", "Integration examples and SDKs on GitHub"),
+])
+async def test_official_sdk_link_in_public_docs_and_model_card(client, db_session, lang, label):
+    enabled = Model(slug="gpt-6-astra", name="Example Astra", modality="llm", status="production")
+    draft = Model(slug="wan-3", name="DRAFT_SDK_LINK_NOT_PUBLIC", modality="video", status="draft")
+    db_session.add_all([enabled, draft])
+    await db_session.flush()
+    for model in (enabled, draft):
+        db_session.add(PartnerPrice(
+            model_id=model.id, mode="default", resolution="default",
+            price_rub=Decimal("9.00"), billing_unit="million_tokens",
+        ))
+    await db_session.flush()
+
+    url = "https://github.com/neuronych/api-integrations"
+    for path in ("/docs", "/guide", "/models/gpt-6-astra"):
+        response = await client.get(path, params={"lang": lang})
+        assert response.status_code == 200
+        assert response.text.count(f'href="{url}"') == 1
+        assert f'href="{url}" rel="external">{label}</a>' in response.text
+        assert "DRAFT_SDK_LINK_NOT_PUBLIC" not in response.text
+        assert "github.com/Bambale0" not in response.text
+
+    unpublished = await client.get("/models/wan-3", params={"lang": lang})
+    assert unpublished.status_code == 404
+    assert url not in unpublished.text

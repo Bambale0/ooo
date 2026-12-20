@@ -5,7 +5,7 @@ import json
 import sqlite3
 import time
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from http.client import HTTPException
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -13,6 +13,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
+UTC = timezone.utc  # noqa: UP017 - the operator host runs Python 3.10
 INTERVAL = 60
 FRESH_FOR = 180
 WINDOWS = {"24h": 1, "7d": 7, "30d": 30, "90d": 90}
@@ -179,6 +180,13 @@ def summarize(conn, now):
 def page(report, locale):
     lang = int(locale == "ru")
     title = ("Neuronych API status", "Статус API Нейроныча")[lang]
+    scope = ""
+    if report.get("scope") == "local_same_host":
+        scope = (
+            "Local pilot on the API host. Host outages are not observable; inference is not measured.",
+            "Локальный пилот на хосте API. Падение хоста не измеряется; генерация не проверяется.",
+        )[lang]
+        scope = f"<p><strong>{scope}</strong></p>"
     unknown = STATES["unknown"][lang]
     as_of = datetime.fromtimestamp(report["generated_at"], UTC).strftime("%Y-%m-%d %H:%M UTC")
     rows = []
@@ -224,7 +232,7 @@ def page(report, locale):
         '<script src="freshness.js" defer></script>'
         '<main><nav aria-label="Language"><a href="index.html" lang="en">English</a> · '
         '<a href="ru.html" lang="ru">Русский</a></nav>'
-        f'<h1>{title}</h1><p>{date_label}: {as_of}</p>'
+        f'<h1>{title}</h1>{scope}<p>{date_label}: {as_of}</p>'
         f'<p role="status" data-until="{monitor_expiry}" data-unknown="{monitor_unknown}" '
         f'data-status="{monitor_fresh}">{monitor_unknown}</p><p>{note}</p>'
         f'<div class="table"><table><thead><tr><th scope="col">{component_label}</th>'
@@ -273,6 +281,7 @@ def main(argv=None):
             cmd.add_argument("--origin", required=True)
         else:
             cmd.add_argument("--out", required=True, type=Path)
+            cmd.add_argument("--local-pilot", action="store_true", help="Label same-host observations; do not publish")
     args = cli.parse_args(argv)
     if args.command == "render" and args.store.resolve().is_relative_to(args.out.resolve()):
         cli.error("The state database must be outside the public directory")
@@ -294,6 +303,8 @@ def main(argv=None):
             # One read transaction pins samples and heartbeat to a coherent commit.
             conn.execute("BEGIN")
             report = summarize(conn, now)
+        if args.local_pilot:
+            report["scope"] = "local_same_host"
         args.out.mkdir(parents=True, exist_ok=True)
         for file, value in {
             "status.json": json.dumps(report, separators=(",", ":")),

@@ -79,6 +79,25 @@ class StatusSnapshotTest(unittest.TestCase):
         with patch.object(snapshot, "build_opener", return_value=type("Opener", (), {"open": staticmethod(respond)})()):
             assert snapshot.probe("https://gateway.invalid") == {"catalog": False}
 
+    def test_same_host_pilot_is_labeled_and_never_promotes_inference(self):
+        database = Path("/missing-pilot-state.sqlite")
+        dest = Path("/missing-pilot-view")
+        outputs = {}
+        with (
+            patch.object(Path, "exists", return_value=False),
+            patch.object(Path, "mkdir"),
+            patch.object(snapshot, "write_atomic", side_effect=lambda path, value: outputs.update({path.name: value})),
+        ):
+            assert snapshot.main(["render", "--store", str(database), "--out", str(dest), "--local-pilot"]) == 0
+        assert set(outputs) == {"index.html", "ru.html", "status.json", "freshness.js", "status.css"}
+        report = json.loads(outputs["status.json"])
+        assert report["scope"] == "local_same_host"
+        assert "Host outages are not observable" in outputs["index.html"]
+        assert "Падение хоста не измеряется" in outputs["ru.html"]
+        assert all(component["state"] == "unknown" for component in report["components"].values())
+        report.pop("scope")
+        assert "Host outages are not observable" not in snapshot.page(report, "en")
+
     def test_gateway_outage_and_missing_probe_heartbeat_are_distinct(self):
         now = 1_800_000_000
 
