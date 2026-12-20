@@ -30,8 +30,8 @@ class GitHubBrowserContractTests(unittest.IsolatedAsyncioTestCase):
         self.state = {}
         self.logins = []
 
-        async def save(state, browser, verifier):
-            self.state[state, browser] = {"verifier": verifier}
+        async def save(state, browser, flow):
+            self.state[state, browser] = flow
 
         async def take(state, browser):
             return self.state.pop((state, browser), None)
@@ -41,7 +41,7 @@ class GitHubBrowserContractTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(verifier), 43)
             return "713"
 
-        async def login(subject):
+        async def login(db, subject, *, model):
             self.logins.append(subject)
             return PlainTextResponse("verified")
 

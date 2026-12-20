@@ -46,7 +46,7 @@ class GitHubOAuth:
         ):
             raise ValueError("Invalid GitHub OAuth configuration")
 
-    def authorization_url(self, state: str, verifier: str) -> str:
+    def authorization_url(self, state: str, verifier: str, *, choose_account: bool = False) -> str:
         if not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", state):
             raise ValueError("Invalid GitHub OAuth state")
         self._validate_verifier(verifier)
@@ -58,6 +58,7 @@ class GitHubOAuth:
             "state": state,
             "code_challenge": challenge.decode("ascii").rstrip("="),
             "code_challenge_method": "S256",
+            **({"prompt": "select_account"} if choose_account else {}),
         })
 
     @staticmethod

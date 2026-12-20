@@ -160,12 +160,14 @@ def _document(
 
 
 def _login_page(csrf: str, *, model: str = "", telegram_studio: bool = False) -> HTMLResponse:
+    from app.dashboard.github_login import available as github_available
     from app.dashboard.yandex import configuration_errors, configured
 
     bot = get_settings().telegram_bot_username or ""
     telegram_ready = bool(re.fullmatch(r"[A-Za-z0-9_]{5,32}", bot))
     yandex_ready = not telegram_studio and configured() and not configuration_errors()
-    if not telegram_ready and not yandex_ready:
+    github_ready = not telegram_studio and github_available()
+    if not telegram_ready and not yandex_ready and not github_ready:
         body = (
             '<section class="login-card"><p class="eyebrow">Личный кабинет</p>'
             '<h1>Вход временно недоступен</h1>'
@@ -192,7 +194,7 @@ def _login_page(csrf: str, *, model: str = "", telegram_studio: bool = False) ->
             'и проверьте статус партнёрского аккаунта.</p>'
         )
     else:
-        body += '<p>Войдите или зарегистрируйтесь с Яндекс ID.</p>'
+        body += '<p>Войдите или создайте партнёрский аккаунт.</p>'
     if yandex_ready:
         body += (
             '<form class="login-options" method="post" action="/cabinet/yandex/start">'
@@ -202,6 +204,13 @@ def _login_page(csrf: str, *, model: str = "", telegram_studio: bool = False) ->
             '<button type="submit" name="mode" value="register" class="outline">'
             'Зарегистрироваться с Яндекс ID</button></form>'
             '<p class="hint">Войдите или создайте аккаунт через Яндекс ID. Telegram не требуется.</p>'
+        )
+    if github_ready:
+        body += (
+            '<form class="login-options" method="post" action="/cabinet/github/start">'
+            f'<input type="hidden" name="csrf" value="{escape(csrf, quote=True)}">'
+            f'<input type="hidden" name="model" value="{escape(model, quote=True)}">'
+            '<button type="submit" class="outline">Продолжить с GitHub</button></form>'
         )
     body += '</section>'
     return _document("Вход", body, login=True, csrf=csrf, telegram_studio=telegram_studio)
@@ -351,9 +360,11 @@ async def logout(request: Request, db: DbSession, csrf: str = Form(...)) -> Redi
         raise HTTPException(503, "cabinet_session_unavailable") from exc
     response = RedirectResponse("/cabinet", status_code=303, headers=_HEADERS)
     response.delete_cookie(_SESSION_COOKIE, secure=True, httponly=True, samesite="strict", path="/")
+    from app.dashboard.github_login import _RECENT_COOKIE
     from app.dashboard.yandex import _PROOF_COOKIE
 
     response.delete_cookie(_PROOF_COOKIE, secure=True, httponly=True, samesite="strict", path="/")
+    response.delete_cookie(_RECENT_COOKIE, secure=True, httponly=True, samesite="strict", path="/")
     return response
 
 

@@ -76,20 +76,33 @@ async def begin_signup(subject: str, *, model: str = "") -> HTMLResponse:
     return response
 
 
-def _form(data: dict, *, message: str = "", status: int = 200) -> HTMLResponse:
+def _form(
+    data: dict, request: Request | None = None, *, referrals_enabled: bool = False,
+    message: str = "", status: int = 200,
+) -> HTMLResponse:
     from app.dashboard.web import _document
     from app.dashboard.yandex import _failure
 
     settings = get_settings()
     if not settings.terms_url or not settings.privacy_policy_url:
         return _failure(503, "yandex_login_unavailable")
+    from app.referrals.web_context import has_referral_cookie
+
+    referral_notice = ""
+    if referrals_enabled and request is not None and has_referral_cookie(request):
+        referral_notice = (
+            '<p>При переходе по партнёрской ссылке браузер сохраняет приглашение на 24 часа '
+            'с помощью файла cookie. Если приглашение ещё действует, при создании аккаунта '
+            'мы закрепим его за вами. Партнёр может получить вознаграждение за подтверждённое '
+            'пополнение API-баланса. Ваша цена от этого не меняется.</p>'
+        )
     csrf, version = escape(data["csrf"], quote=True), escape(data["legal_version"])
     response = _document("Регистрация через Яндекс ID", (
         '<section class="login-card"><h1>Регистрация через Яндекс ID</h1>'
         '<p>Яндекс ID подтверждён. Telegram для регистрации и входа не требуется.</p>'
         '<p>Если у вас уже есть аккаунт с балансом, войдите в него и подключите Яндекс '
         'в настройках. Эта регистрация создаёт отдельный аккаунт.</p>'
-        f'<p role="status">{escape(message)}</p>'
+        f'{referral_notice}<p role="status">{escape(message)}</p>'
         '<form class="signup-form" method="post" action="/cabinet/yandex/register">'
         f'<input type="hidden" name="csrf" value="{csrf}">'
         '<label>Компания или имя<input name="company_name" required minlength="2" maxlength="255"></label>'
@@ -109,7 +122,7 @@ def _form(data: dict, *, message: str = "", status: int = 200) -> HTMLResponse:
 
 
 @router.get("/cabinet/yandex/register", include_in_schema=False)
-async def registration_page(request: Request):
+async def registration_page(request: Request, db: DbSession):
     from app.dashboard.yandex import _failure, configuration_errors, configured
 
     if not configured() or configuration_errors():
@@ -118,7 +131,11 @@ async def registration_page(request: Request):
         data = await _read(request.cookies.get(_COOKIE, ""))
     except RedisError:
         return _failure(503, "cabinet_session_unavailable")
-    return _form(data) if data else _failure(403, "invalid_or_expired_oauth_state")
+    from app.referrals.web_switch import web_referrals_enabled
+
+    if not data:
+        return _failure(403, "invalid_or_expired_oauth_state")
+    return _form(data, request, referrals_enabled=await web_referrals_enabled(db))
 
 
 @router.post("/cabinet/yandex/register", include_in_schema=False)
@@ -128,6 +145,10 @@ async def register(
 ):
     from app.dashboard.web import _store_session
     from app.dashboard.yandex import _failure, configuration_errors, configured, session_response
+    from app.referrals.service import claim_web_attribution
+    from app.referrals.web_context import COOKIE as REFERRAL_COOKIE
+    from app.referrals.web_context import saved_referral_code
+    from app.referrals.web_switch import web_referrals_enabled
 
     settings = get_settings()
     if not configured() or configuration_errors():
@@ -143,12 +164,19 @@ async def register(
             return _failure(403, "invalid_or_expired_oauth_state")
         if not settings.terms_url or not settings.privacy_policy_url:
             return _failure(503, "yandex_login_unavailable")
+        referral_activation = await web_referrals_enabled(db)
         company_name, project_name = company_name.strip(), project_name.strip()
         if (not (2 <= len(company_name) <= 255 and 2 <= len(project_name) <= 255)
                 or any(ord(ch) < 32 for ch in company_name + project_name)):
-            return _form(data, message="Укажите имя или компанию и проект (от 2 до 255 символов).", status=422)
+            return _form(
+                data, request, referrals_enabled=referral_activation,
+                message="Укажите имя или компанию и проект (от 2 до 255 символов).", status=422,
+            )
         if accepted_terms != "yes" or accepted_privacy != "yes":
-            return _form(data, message="Для регистрации примите оба документа.", status=422)
+            return _form(
+                data, request, referrals_enabled=referral_activation,
+                message="Для регистрации примите оба документа.", status=422,
+            )
         subject = data["subject"]
         # The same lock is used by activation and pool assignment. Concurrent
         # browser flows for one subject cannot create accounts or claim keys twice.
@@ -186,12 +214,17 @@ async def register(
             try:
                 async with db.begin_nested():
                     partner = await auto_activate_application(application.id, db)
+                    if referral_activation:
+                        await claim_web_attribution(db, partner, code=await saved_referral_code(request))
                     await db.flush()
             except HTTPException as exc:
                 if exc.status_code not in {409, 503}:
                     raise
                 await db.commit()
-                return _form(data, message="Регистрация временно недоступна. Повторите попытку позже.", status=503)
+                return _form(
+                    data, request, referrals_enabled=referral_activation,
+                    message="Регистрация временно недоступна. Повторите попытку позже.", status=503,
+                )
         if partner is None or partner.status != "active":
             return _failure(403, "partner_account_not_active")
         if await _read(token, consume=True) != data:
@@ -200,7 +233,10 @@ async def register(
         await db.commit()
         session = secrets.token_urlsafe(32)
         await _store_session(session, partner.id)
-        return session_response(session, model=data.get("model", ""), registered=identity is None)
+        response = session_response(session, model=data.get("model", ""), registered=identity is None)
+        if referral_activation and identity is None:
+            response.delete_cookie(REFERRAL_COOKIE, secure=True, httponly=True, samesite="lax", path="/")
+        return response
     except RedisError:
         await db.rollback()
         return _failure(503, "cabinet_session_unavailable")
