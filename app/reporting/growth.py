@@ -20,6 +20,7 @@ from app.api.dependencies import DbSession, require_admin
 from app.billing.funding import BY_NOTE, PAYMENT_NOTES
 from app.billing.models import LedgerEntry
 from app.generations.models import Generation
+from app.infrastructure.metrics import GROWTH_RECONCILIATION_BATCHES, GROWTH_RECONCILIATION_QUERY_SECONDS
 from app.media.models import MediaAsset
 from app.payments.models import PaymentInvoice, PaymentRefund
 from app.reporting.growth_metrics import EVENTS, summarize
@@ -405,7 +406,8 @@ async def reconcile(
     ledger_row = _ledger_totals(start, end, cutoff).subquery()
     # Both single-row aggregates must see the same PostgreSQL statement snapshot.
     query = select(funnel_row, ledger_row).select_from(funnel_row.join(ledger_row, literal(True)))
-    row = (await db.execute(query)).mappings().one()
+    with GROWTH_RECONCILIATION_QUERY_SECONDS.time():
+        row = (await db.execute(query)).mappings().one()
     report = _funnel_data(row, start, end, cutoff)
     ledger = {
         "topup_credited": row["ledger_count"], "gross_credited_rub": _money(row["ledger_gross"]),
@@ -415,10 +417,12 @@ async def reconcile(
     discrepancies = [key for key, value in ledger.items() if expected[key] != value]
     if sum(report["activation"].values()) != report["counts"]["first_api_key_created"]:
         discrepancies.append("activation")
+    alerts = discrepancies + [key for key, value in report["data_quality"].items() if value]
+    GROWTH_RECONCILIATION_BATCHES.labels(outcome="findings" if alerts else "clean").inc()
     response.headers["Cache-Control"] = "private, no-store"
     return {
         **report, "ledger": ledger, "discrepancies": discrepancies,
-        "alerts": discrepancies + [key for key, value in report["data_quality"].items() if value],
+        "alerts": alerts,
         "next_from": _utc(end) if end < stop else None,
     }
 

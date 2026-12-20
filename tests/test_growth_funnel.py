@@ -378,6 +378,14 @@ async def test_growth_activation_partitions_key_holders_without_inventing_failur
 
 
 async def test_growth_history_reconciles_pages_and_resumes(client, db_session, admin_headers):
+    from app.infrastructure.metrics import GROWTH_RECONCILIATION_BATCHES
+
+    def completed(outcome):
+        sample = GROWTH_RECONCILIATION_BATCHES.collect()[0]
+        return next((point.value for point in sample.samples
+                     if point.name.endswith("_total") and point.labels == {"outcome": outcome}), 0)
+
+    clean, findings = completed("clean"), completed("findings")
     for name in ("early", "other"):
         owner = await partner(db_session, name)
         await key(db_session, owner, name)
@@ -405,6 +413,9 @@ async def test_growth_history_reconciles_pages_and_resumes(client, db_session, a
     assert (await client.get(url, params={**PARAMS, "batch_days": 0}, headers=admin_headers)).status_code == 422
     assert (await client.get(url, params={k: v for k, v in PARAMS.items() if k != "as_of"},
                              headers=admin_headers)).status_code == 422
+
+    assert completed("clean") == clean + 1
+    assert completed("findings") == findings + 2
 
 
 async def test_growth_history_detects_orphan_ledger_without_changing_cash(client, db_session, admin_headers):
