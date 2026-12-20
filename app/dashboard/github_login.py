@@ -127,14 +127,14 @@ def _login_cookie(request: Request) -> str:
     return request.cookies.get(_LOGIN_COOKIE, "")
 
 
-async def _login(db, subject: str, *, model: str):
+async def _login(db, subject: str, *, model: str, language: str = "ru"):
     from app.dashboard.github_signup import begin_signup
     from app.dashboard.web import _store_session
     from app.dashboard.yandex import session_response
 
     identity = await _identity(db, subject)
     if identity is None:
-        return await begin_signup(subject, model=model)
+        return await begin_signup(subject, model=model, language=language)
     partner = await db.get(Partner, identity.partner_id)
     if partner is None or partner.status != "active":
         return _failure(403, "partner_account_not_active")
@@ -195,7 +195,9 @@ async def github_start(
     transport = _transport()
     if transport is None:
         return _failure(404, "github_login_unavailable")
-    flow: dict[str, str] = {"mode": mode}
+    from app.dashboard.account_locale import account_locale
+
+    flow: dict[str, str] = {"mode": mode, "language": account_locale(request)}
     if mode == "link":
         partner, session = await _partner_from_cookie(request, db)
         if partner is None or session is None:
@@ -257,7 +259,7 @@ async def github_callback(request: Request, db: DbSession, state: str = "", code
             return _clear(await _link(db, subject, flow))
         if flow.get("mode") != "login":
             return _clear(_failure(403, "invalid_or_expired_oauth_state"))
-        return _clear(await _login(db, subject, model=flow.get("model", "")))
+        return _clear(await _login(db, subject, model=flow.get("model", ""), language=flow.get("language", "ru")))
     except (_FlowUnavailable, RedisError):
         return _clear(_failure(503, "cabinet_session_unavailable"))
 

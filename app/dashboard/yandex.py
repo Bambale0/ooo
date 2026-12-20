@@ -212,7 +212,11 @@ async def start(
         return _failure(400, "invalid_login_mode")
     state, browser, verifier = (secrets.token_urlsafe(32) for _ in range(3))
     try:
-        await _save_flow(state, browser, {"verifier": verifier, "mode": mode, **bound})
+        from app.dashboard.account_locale import account_locale
+
+        await _save_flow(state, browser, {
+            "verifier": verifier, "mode": mode, "language": account_locale(request), **bound,
+        })
     except RedisError:
         return _failure(503, "cabinet_session_unavailable")
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
@@ -304,8 +308,8 @@ async def callback(request: Request, db: DbSession):
                 from app.dashboard.yandex_signup import begin_signup
 
                 if flow.get("model"):
-                    return await begin_signup(subject, model=flow["model"])
-                return await begin_signup(subject)
+                    return await begin_signup(subject, model=flow["model"], language=flow.get("language", "ru"))
+                return await begin_signup(subject, language=flow.get("language", "ru"))
             if partner.status != "active":
                 return _failure(403, "partner_account_not_active")
         token = secrets.token_urlsafe(32)

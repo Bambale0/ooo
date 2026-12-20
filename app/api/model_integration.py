@@ -348,6 +348,19 @@ def render_model_selection(rows, base_url, root, slug="", *, lang="ru"):
     doc = model_document(selected.slug, selected.name, base_url)
     pdf_url = escape(model_link(root, slug, format="pdf"), quote=True)
     agent_url = escape(model_link(root, slug, format="agent"), quote=True)
+    if lang == "en":
+        return (
+            f'<section id="integrations"><a href="{escape(root, quote=True)}#integrations">← All models</a>'
+            f'<h2>{escape(doc.name)}</h2><p>Model ID: <code>{escape(doc.slug)}</code></p>'
+            '<h3>Manual integration</h3><p>API contract, request examples and response handling.</p>'
+            f'<p><a class="button button-secondary" href="{pdf_url}" hreflang="ru">Download PDF (Russian)</a></p>'
+            '<h3>Integration with an AI agent</h3><p>Copy the instructions or download them in Markdown.</p>'
+            '<p><button class="copy-button" type="button" data-copy-target="model-agent-instructions">'
+            'Copy instructions (Russian)</button> '
+            f'<a class="button button-secondary" href="{agent_url}" hreflang="ru">Download Markdown (Russian)</a></p>'
+            f'<pre lang="ru"><code id="model-agent-instructions">{escape(agent_instructions(doc))}</code></pre>'
+            '</section>'
+        )
     return (
         f'<section id="integrations"><a href="{escape(root, quote=True)}#integrations">← Все модели</a>'
         f'<h2>{escape(doc.name)}</h2><p>Model ID: <code>{escape(doc.slug)}</code></p>'

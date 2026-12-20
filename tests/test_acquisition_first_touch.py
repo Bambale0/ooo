@@ -66,9 +66,10 @@ async def test_explicit_opt_in_and_first_touch_survive_github_signup(browser, gi
     assert accepted.status_code == 303 and "HttpOnly" in accepted.headers["set-cookie"]
     assert "set-cookie" not in (await consent(browser, "beta")).headers
     assert len(capture_store) == 1
-    response = await github_tests._finish(browser, await github_tests._start(browser))
-    assert response.status_code == 200
+    response = await github_tests._finish(browser, await github_tests._start(browser, entry="/cabinet?lang=en"))
+    assert response.status_code == 200 and '<html lang="en">' in response.text
     page = await browser.get("/cabinet/github/register")
+    assert "Russian originals below are authoritative" in page.text
     data = {
         "csrf": re.search(r'name="csrf" value="([^"]+)"', page.text).group(1),
         "company_name": "Company", "project_name": "Sample",

@@ -50,7 +50,7 @@ async def _read(token: str, *, consume: bool = False) -> dict | None:
         await client.aclose()
 
 
-async def begin_signup(subject: str, *, model: str = "") -> HTMLResponse:
+async def begin_signup(subject: str, *, model: str = "", language: str = "ru") -> HTMLResponse:
     from app.dashboard.github_login import _COOKIE as oauth_cookie
     from app.dashboard.web import _HEADERS, _LOGIN_COOKIE
 
@@ -58,18 +58,23 @@ async def begin_signup(subject: str, *, model: str = "") -> HTMLResponse:
     await _save(token, {
         "subject": subject, "csrf": secrets.token_urlsafe(32),
         "legal_version": get_settings().legal_document_version,
+        "language": language,
         **({"model": model} if model else {}),
     })
     # A same-origin document allows the following navigation to send Strict cookies.
+    english = language == "en"
+    label = "Registration" if english else "Регистрация"
+    next_label = "Continue registration" if english else "Продолжить регистрацию"
+    html_lang = "en" if english else "ru"
     response = HTMLResponse(
-        '<!doctype html><html lang="ru"><head><meta charset="utf-8">'
+        f'<!doctype html><html lang="{html_lang}"><head><meta charset="utf-8">'
         '<meta http-equiv="refresh" content="0;url=/cabinet/github/register">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<link rel="stylesheet" href="/ui/cabinet.css?v=4">'
         '<link rel="stylesheet" href="/ui/cult.css?v=1">'
-        '<title>Регистрация</title></head><body class="cult-auth">'
-        '<main class="workspace"><section class="login-card"><h1>Регистрация</h1>'
-        '<a class="primary" href="/cabinet/github/register">Продолжить регистрацию</a></section></main></body></html>',
+        f'<title>{label}</title></head><body class="cult-auth">'
+        f'<main class="workspace"><section class="login-card"><h1>{label}</h1>'
+        f'<a class="primary" href="/cabinet/github/register">{next_label}</a></section></main></body></html>',
         headers=_HEADERS,
     )
     response.set_cookie(_COOKIE, token, max_age=_TTL, secure=True, httponly=True, samesite="strict", path="/")
@@ -90,6 +95,16 @@ def _form(
     if not settings.terms_url or not settings.privacy_policy_url:
         return _failure(503, "github_registration_unavailable")
     referral_notice = registration_referral_notice(request, enabled=referrals_enabled)
+    from app.dashboard.account_locale import account_locale, english_signup
+
+    if account_locale(request, data.get("language", "")) == "en":
+        response = _document(
+            "Create an account",
+            english_signup("github", data, settings, bool(referral_notice), message),
+            language="en",
+        )
+        response.status_code = status
+        return response
     csrf, version = escape(data["csrf"], quote=True), escape(data["legal_version"])
     response = _document("Регистрация через GitHub", (
         '<section class="login-card"><h1>Регистрация через GitHub</h1>'
@@ -137,11 +152,11 @@ async def register(
     request: Request, db: DbSession, csrf: str = Form(""), company_name: str = Form(""),
     project_name: str = Form(""), accepted_terms: str = Form(""), accepted_privacy: str = Form(""),
 ):
+    from app.acquisition.context import COOKIE as ACQUISITION_COOKIE
+    from app.acquisition.context import load_context
     from app.dashboard.github_login import _failure, available
     from app.dashboard.web import _partner_from_cookie, _store_session
     from app.dashboard.yandex import session_response
-    from app.acquisition.context import COOKIE as ACQUISITION_COOKIE
-    from app.acquisition.context import load_context
     from app.referrals.service import claim_web_attribution
     from app.referrals.web_context import COOKIE as REFERRAL_COOKIE
     from app.referrals.web_context import saved_referral_code
@@ -239,6 +254,13 @@ async def register(
         session = secrets.token_urlsafe(32)
         await _store_session(session, partner.id)
         response = session_response(session, model=data.get("model", ""), registered=identity is None)
+        from app.dashboard.account_locale import COOKIE as locale_cookie
+        from app.dashboard.account_locale import account_locale
+
+        if account_locale(request, data.get("language", "")) == "en":
+            response.set_cookie(
+                locale_cookie, "en", max_age=31536000, secure=True, httponly=True, samesite="lax", path="/",
+            )
         if referral_activation and identity is None:
             response.delete_cookie(REFERRAL_COOKIE, secure=True, httponly=True, samesite="lax", path="/")
         response.delete_cookie(_COOKIE, secure=True, httponly=True, samesite="strict", path="/")
