@@ -248,8 +248,10 @@ async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
     if section not in REACT_WORKSPACE_SECTIONS:
         return JSONResponse({"detail": "section_not_available"}, status_code=404, headers=headers)
     from app.broadcasts.web import dashboard_popup_projection, operator, unread_count
+    from app.onboarding.service import can_access_onboarding
 
     data = {
+        "onboardingAvailable": await can_access_onboarding(db, partner.id),
         "section": section, "balanceDisplay": _money(partner.balance_rub), "docsUrl": docs_href(),
         "unreadCount": await unread_count(db, partner.id), "canManageBroadcasts": operator(partner),
     }
@@ -649,9 +651,11 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
             partner, csrf, yandex_linked=linked, github_available=github_ready, github_linked=github_linked,
             language=language,
         )
+    from app.onboarding.service import can_access_onboarding
+
     return preserve_language(page_html(
         partner, section, body, csrf, notice=notice, unread_count=await unread_count(db, partner.id),
-        language=language,
+        language=language, onboarding_available=await can_access_onboarding(db, partner.id),
     ))
 
 

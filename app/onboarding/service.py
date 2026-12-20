@@ -75,6 +75,11 @@ def _eligible_accounts(actor_partner_id: str | None):
     )
 
 
+async def can_access_onboarding(db: AsyncSession, actor_partner_id: str | None) -> bool:
+    eligible = _eligible_accounts(actor_partner_id)
+    return eligible is not None and await db.scalar(eligible) is not None
+
+
 async def _progress(db: AsyncSession, eligible) -> tuple[int, str, str | None] | None:
     authorized = eligible.subquery()
     # Read eligibility even when no progress exists. Never query another tenant.

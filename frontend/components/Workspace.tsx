@@ -18,7 +18,7 @@ type Detail = Generation & { mode: string; resolution: string | null; duration: 
   prompt: string; finalizedAt: string | null };
 type Ledger = { id: string; createdAt: string; type: string; amount: string; balance: string };
 type TariffModel = { id: string; name: string; category: string; tariffs: { label: string; price: string; unit: string }[] };
-type Shared = { docsUrl: string; balanceDisplay: string; unreadCount?: number; canManageBroadcasts?: boolean };
+type Shared = { docsUrl: string; balanceDisplay: string; unreadCount?: number; canManageBroadcasts?: boolean; onboardingAvailable?: boolean };
 type Paged = { total: number; page: number; pageSize: number };
 type MutationData = { csrf: string; notice: string };
 type AccountKey = KeySummary & { id: string; createdAt: string; webhookUrl: string };

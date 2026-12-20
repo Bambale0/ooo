@@ -129,7 +129,7 @@ def _document(
     title: str, body: str, *, login: bool = False, csrf: str = "", telegram_studio: bool = False, language: str = "ru",
 ) -> HTMLResponse:
     extra = (
-        f'<script src="/ui/cabinet.js?v={4 if telegram_studio else 2}" defer></script>'
+        '<script src="/ui/cabinet.js?v=5" defer></script>'
         + ('<meta name="tg-studio-login" content="true">' if telegram_studio else '')
         + f'<meta name="tg-login-csrf" content="{escape(csrf, quote=True)}">'
         if login
@@ -168,14 +168,18 @@ def _document(
     return HTMLResponse(html, headers={**_HEADERS, "Referrer-Policy": "same-origin"})
 
 
-def _login_page(csrf: str, *, model: str = "", telegram_studio: bool = False, language: str = "ru") -> HTMLResponse:
+def _login_page(
+    csrf: str, *, model: str = "", telegram_studio: bool = False, language: str = "ru",
+    onboarding_login: bool = False,
+) -> HTMLResponse:
     from app.dashboard.github_login import available as github_available
     from app.dashboard.yandex import configuration_errors, configured
 
     bot = get_settings().telegram_bot_username or ""
     telegram_ready = bool(re.fullmatch(r"[A-Za-z0-9_]{5,32}", bot))
-    yandex_ready = not telegram_studio and configured() and not configuration_errors()
-    github_ready = not telegram_studio and github_available()
+    allow_oauth = not telegram_studio and not onboarding_login
+    yandex_ready = allow_oauth and configured() and not configuration_errors()
+    github_ready = allow_oauth and github_available()
     if language == "en" and not telegram_studio:
         from app.dashboard.account_locale import english_login
 
@@ -307,6 +311,7 @@ async def integration_data(request: Request, db: DbSession) -> JSONResponse:
     if partner is None or session_id is None:
         return JSONResponse({"detail": "cabinet_not_authenticated"}, status_code=401, headers=headers)
     from app.broadcasts.web import operator, unread_count
+    from app.onboarding.service import can_access_onboarding
 
     rows = await documented_models(db, partner.id)
     slug = request.query_params.get("model", "")
@@ -328,6 +333,7 @@ async def integration_data(request: Request, db: DbSession) -> JSONResponse:
         "docsUrl": docs_href(),
         "balanceDisplay": _money(partner.balance_rub),
         "unreadCount": await unread_count(db, partner.id), "canManageBroadcasts": operator(partner),
+        "onboardingAvailable": await can_access_onboarding(db, partner.id),
         "models": [{"id": row.slug, "name": row.name, "category": row.modality} for row in rows],
         "model": model,
         "agentGuidesHtml": render_agent_guides(base_url, account_locale(request), [row.slug for row in rows],
@@ -403,6 +409,10 @@ from app.dashboard.yandex import router as yandex_router  # noqa: E402
 
 router.include_router(yandex_router)
 router.include_router(portal_router)
+
+from app.dashboard.onboarding import router as onboarding_router  # noqa: E402
+
+router.include_router(onboarding_router)
 
 from app.dashboard.github_login import router as github_login_router  # noqa: E402
 
