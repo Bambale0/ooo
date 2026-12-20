@@ -518,3 +518,18 @@ test("English overview and analytics keep UTC dates, exact rubles and period nav
   await expect(page.getByRole("link",{name:"7 days",exact:true})).toHaveAttribute("aria-current","page");
   await expect(page.getByText("No data for this period.")).toBeVisible();
 });
+
+test("English referral rewards preserve the selected filter", async ({page})=>{
+  await page.route("**/cabinet/workspace-data*",route=>{
+    const type=new URL(route.request().url()).searchParams.get("type")||"";
+    return route.fulfill({json:{section:"referrals",type,code:"refcode",link:"https://t.me/demo?start=ref_refcode",
+      invited:1,earned:"10 ₽",topupRate:"7%",developmentRate:"20%",rows:[],page:1,pageSize:25,total:0,
+      totals:{api_topup:{events:1,base:"100.00",amount:"7.00"}}}});
+  });
+  await page.goto("/cabinet-ui/?section=referrals&lang=en");
+  await page.getByText("Referral message").click();
+  await expect(page.getByText(/My referral link/)).toBeVisible();
+  await page.getByRole("link",{name:/API deposits/}).click();
+  await expect(page).toHaveURL(/type=api_topup/);
+  await expect(page.getByText("No rewards in this category.")).toBeVisible();
+});

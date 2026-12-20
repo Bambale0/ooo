@@ -363,6 +363,8 @@ STRINGS = {'account.deleted': 'Your account was deleted. Access and API keys are
                   'Earned: {3:.2f} ₽\n'
                   '\n'
                   'Referrals are attributed on their first visit and do not change.',
+ 'referral.web': '\n\nWeb link\n{0}',
+ 'button.web_referral': 'Open web link',
  'referral.link': '\n\nYour link:\n{0}',
  'settings.delete_confirm': 'Delete your account? Your keys will be disabled and the remaining {0:.2f} ₽ '
                             'is nonrefundable. Running jobs will finish and be charged. Required '

@@ -1,12 +1,29 @@
 """Public partner program; rates are shared with the referral ledger."""
 
+from decimal import Decimal
+
 from app.api.public_ui import page
-from app.referrals.service import API_TOPUP_RATE, DEVELOPMENT_ORDER_RATE, rate_percent
+from app.referrals.service import API_TOPUP_RATE, DEVELOPMENT_ORDER_RATE, commission_amount, rate_percent
 
 
-def referral_marketing_page(*, web_enabled: bool = False):
+def referral_marketing_page(*, web_enabled: bool = False, lang="ru", values=None):
     api_rate = rate_percent(API_TOPUP_RATE)
     development_rate = rate_percent(DEVELOPMENT_ORDER_RATE)
+    calculator = _estimate_form(lang, values)
+    if lang == "en":
+        where = "your first valid web invitation at signup or Telegram" if web_enabled else "Telegram"
+        return page(
+            "Neuronych API referral program", (
+                '<section class="marketing-section"><h2>Refer clients</h2>'
+                f'<p>Earn {api_rate} on each confirmed API deposit and {development_rate} on fully paid '
+                'development projects. An advance alone does not qualify. Refunds may reduce earnings.</p>'
+                f'<p>Open your account and share your link with interested clients via {where}. '
+                'The first binding is permanent. Self-referrals do not qualify.</p>'
+                '<p>Rewards are separate from API credit. Contact support about payouts.</p></section>'
+                + calculator + '<a class="button primary" href="/cabinet?section=referrals&amp;lang=en">'
+                'My referrals →</a>'
+            ), lang, partners=True,
+        )
     sharing = (
         "Веб-ссылка ведёт в кабинет и не требует Telegram. Ссылка для Telegram также доступна."
         if web_enabled else "Она ведёт в Telegram-бота."
@@ -29,6 +46,7 @@ def referral_marketing_page(*, web_enabled: bool = False):
         f'<strong class="referral-rate">{development_rate}</strong><h3>От заказов на разработку</h3>'
         '<p>Получайте вознаграждение за приведённого заказчика после полной оплаты заказа '
         'на разработку.</p></article></div></section>'
+        f'{calculator}'
         '<section class="marketing-section" aria-labelledby="how">'
         '<p class="eyebrow">02 / Как это работает</p><h2 id="how">От рекомендации до начисления</h2>'
         '<ol class="onboarding-steps">'
@@ -77,4 +95,33 @@ def referral_marketing_page(*, web_enabled: bool = False):
             f"Партнёрская программа Нейроныч: {api_rate} от пополнений API пожизненно "
             f"и {development_rate} от полностью оплаченных заказов на разработку. Личный кабинет партнёра."
         ),
+    )
+
+
+def _estimate_form(lang, values):
+    def t(ru, en):
+        return ru if lang == "ru" else en
+
+    topup, order = values or (Decimal(0), Decimal(0))
+    result = ""
+    if values:
+        api = commission_amount(topup, API_TOPUP_RATE) if topup else Decimal("0.00")
+        dev = commission_amount(order, DEVELOPMENT_ORDER_RATE) if order else Decimal("0.00")
+        result = (
+            f'<p>API · {api} ₽ + {t("Разработка", "Development")} · {dev} ₽</p>'
+            f'<output id="reward-total">{api + dev} ₽</output>'
+        )
+    return (
+        '<section class="marketing-section" id="estimate">'
+        f'<h2>{t("Оценка вознаграждения", "Estimate your reward")}</h2>'
+        f'<p>{t("Пример для одного пополнения и одного заказа. Фактические начисления зависят от оплат и возвратов.",
+                "One deposit and one order. Actual rewards depend on payments and refunds.")}</p>'
+        '<form method="post" action="/partners/estimate#estimate">'
+        f'<input type="hidden" name="lang" value="{lang}">'
+        f'<p><label>{t("Подтверждённое пополнение API", "Confirmed API deposit")} ₽ '
+        f'<input type="number" step="0.01" min="0" max="9999999999.99" required name="topup" value="{topup}">'
+        f'</label></p><p><label>{t("Полностью оплаченный проект", "Fully paid project")} ₽ '
+        f'<input type="number" step="0.01" min="0" max="9999999999.99" required name="order" value="{order}">'
+        f'</label></p><button class="button primary">{t("Рассчитать", "Calculate")}</button>'
+        f'{result}</form></section>'
     )

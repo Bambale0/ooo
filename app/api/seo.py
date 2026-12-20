@@ -20,7 +20,7 @@ def model_path(slug: str) -> str:
 
 
 def seo_head(title: str, description: str, path: str, lang: str) -> str:
-    localized = path in {"/", "/docs", "/models"} or path.startswith("/models/")
+    localized = path in {"/", "/docs", "/models", "/partners"} or path.startswith("/models/")
     suffix = "?lang=en" if lang == "en" and localized else ""
     url = canonical_url(path + suffix)
     image = canonical_url("/ui/neuronych.webp")

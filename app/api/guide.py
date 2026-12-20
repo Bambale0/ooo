@@ -6,7 +6,7 @@ from html import escape
 from importlib.resources import files
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Form, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse
 from sqlalchemy import select
 
@@ -160,11 +160,26 @@ async def home(lang: str = Query(default="ru", pattern="^(ru|en)$")):
 
 
 @router.get("/partners", response_class=HTMLResponse, include_in_schema=False)
-async def partners(db: DbSession):
+async def partners(db: DbSession, lang: str = Query("ru", pattern="^(ru|en)$")):
     from app.referrals.web_switch import web_referrals_enabled
 
-    response = referral_marketing_page(web_enabled=await web_referrals_enabled(db))
+    response = referral_marketing_page(lang=lang, web_enabled=await web_referrals_enabled(db))
     response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.post("/partners/estimate", include_in_schema=False)
+async def reward_estimate(
+    db: DbSession, lang: str = Form(pattern="^(ru|en)$"),
+    topup: str = Form(pattern=r"^[0-9]{1,10}(?:[.][0-9]{1,2})?$"),
+    order: str = Form(pattern=r"^[0-9]{1,10}(?:[.][0-9]{1,2})?$"),
+):
+    from app.referrals.web_switch import web_referrals_enabled
+
+    response = referral_marketing_page(
+        lang=lang, web_enabled=await web_referrals_enabled(db), values=(Decimal(topup), Decimal(order))
+    )
+    response.headers["Cache-Control"] = "private, no-store"
     return response
 
 
