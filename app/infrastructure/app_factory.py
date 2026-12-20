@@ -63,6 +63,9 @@ def create_app() -> FastAPI:
     from app.inference.router import router as inference_router
 
     app.include_router(inference_router, prefix="/v1", tags=["Native inference"])
+    from app.inference.agent_router import router as agent_router
+
+    app.include_router(agent_router, prefix="/agents/v1", tags=["Agent inference"])
     from app.billing.router import partner_balance_router
 
     app.include_router(partner_balance_router, prefix="/v1", tags=["Partner balance"])

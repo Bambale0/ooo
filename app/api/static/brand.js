@@ -115,6 +115,15 @@
       }
     });
   });
+  document.querySelectorAll('select[data-agent-model]').forEach(select => {
+    select.addEventListener('change', () => {
+      document.querySelectorAll('[data-agent-template]').forEach(code => {
+        if (code.dataset.agentProtocol === select.dataset.agentModel) {
+          code.textContent = code.dataset.agentTemplate.replaceAll('__MODEL__', select.value);
+        }
+      });
+    });
+  });
   const search = document.querySelector('#price-search');
   if (search) {
     const toolbar = document.querySelector('.price-tools');
