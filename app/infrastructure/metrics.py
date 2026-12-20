@@ -85,6 +85,19 @@ PROVIDER_FLOAT_USDT = Gauge(
     "Current provider float estimate in USDT.",
 )
 
+# --- Admin growth reconciliation ---
+GROWTH_RECONCILIATION_BATCHES = Counter(
+    "neironych_growth_reconciliation_batches_total",
+    "Completed read-only growth reconciliation requests by bounded result.",
+    ["outcome"],
+)
+GROWTH_RECONCILIATION_QUERY_SECONDS = Histogram(
+    "neironych_growth_reconciliation_query_seconds",
+    "Wall time of the read-only growth reconciliation SQL query.",
+    buckets=(0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0),
+)
+
+
 # --- DB pool metrics ---
 DB_POOL_CHECKED_OUT = Gauge(
     "neironych_db_pool_checked_out",
