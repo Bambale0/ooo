@@ -103,6 +103,7 @@ def _error(response: httpx.Response) -> APIError:
 
 def _result(
     response: httpx.Response, *, raw: bool, submit_key: str | None, expected_video_id: str | None,
+    response_field: str | None,
 ) -> dict | bytes:
     if not response.is_success:
         raise _error(response)
@@ -113,7 +114,10 @@ def _result(
     except ValueError:
         body = None
     if isinstance(body, dict):
-        if submit_key is not None:
+        if submit_key is not None and response_field is not None:
+            if isinstance(body.get(response_field), list):
+                return body
+        elif submit_key is not None:
             request_id = body.get("request_id")
             if isinstance(request_id, str) and _IDENTIFIER.fullmatch(request_id):
                 return body
@@ -146,7 +150,8 @@ class Client:
 
     def _request(
         self, method: str, path: str, *, raw: bool = False,
-        submit_key: str | None = None, expected_video_id: str | None = None, **kwargs,
+        submit_key: str | None = None, expected_video_id: str | None = None,
+        response_field: str | None = None, **kwargs,
     ):
         try:
             response = self._http.request(method, path, **kwargs)
@@ -154,10 +159,32 @@ class Client:
             if submit_key is not None:
                 raise SubmissionUnknown(submit_key) from None
             raise TransportError("API request did not complete") from None
-        return _result(response, raw=raw, submit_key=submit_key, expected_video_id=expected_video_id)
+        return _result(
+            response, raw=raw, submit_key=submit_key, expected_video_id=expected_video_id,
+            response_field=response_field,
+        )
 
     def list_models(self) -> dict:
         return self._request("GET", "/v1/models")
+
+    def _generate_json(self, path: str, field: str, payload: Mapping[str, object], key: str) -> dict:
+        if payload.get("stream", False) is not False:
+            raise ValueError("this method accepts non-streaming JSON only")
+        return self._request(
+            "POST", path, submit_key=key, response_field=field, **_submit_args(payload, key),
+        )
+
+    def chat_completions(self, payload: Mapping[str, object], *, idempotency_key: str) -> dict:
+        return self._generate_json("/v1/chat/completions", "choices", payload, idempotency_key)
+
+    def create_response(self, payload: Mapping[str, object], *, idempotency_key: str) -> dict:
+        return self._generate_json("/v1/responses", "output", payload, idempotency_key)
+
+    def create_image(self, payload: Mapping[str, object], *, idempotency_key: str) -> dict:
+        return self._generate_json("/v1/images/generations", "data", payload, idempotency_key)
+
+    def edit_image(self, payload: Mapping[str, object], *, idempotency_key: str) -> dict:
+        return self._generate_json("/v1/images/edits", "data", payload, idempotency_key)
 
     def create_video(self, payload: Mapping[str, object], *, idempotency_key: str) -> dict:
         return self._request(
@@ -191,7 +218,8 @@ class AsyncClient:
 
     async def _request(
         self, method: str, path: str, *, raw: bool = False,
-        submit_key: str | None = None, expected_video_id: str | None = None, **kwargs,
+        submit_key: str | None = None, expected_video_id: str | None = None,
+        response_field: str | None = None, **kwargs,
     ):
         try:
             response = await self._http.request(method, path, **kwargs)
@@ -199,10 +227,32 @@ class AsyncClient:
             if submit_key is not None:
                 raise SubmissionUnknown(submit_key) from None
             raise TransportError("API request did not complete") from None
-        return _result(response, raw=raw, submit_key=submit_key, expected_video_id=expected_video_id)
+        return _result(
+            response, raw=raw, submit_key=submit_key, expected_video_id=expected_video_id,
+            response_field=response_field,
+        )
 
     async def list_models(self) -> dict:
         return await self._request("GET", "/v1/models")
+
+    async def _generate_json(self, path: str, field: str, payload: Mapping[str, object], key: str) -> dict:
+        if payload.get("stream", False) is not False:
+            raise ValueError("this method accepts non-streaming JSON only")
+        return await self._request(
+            "POST", path, submit_key=key, response_field=field, **_submit_args(payload, key),
+        )
+
+    async def chat_completions(self, payload: Mapping[str, object], *, idempotency_key: str) -> dict:
+        return await self._generate_json("/v1/chat/completions", "choices", payload, idempotency_key)
+
+    async def create_response(self, payload: Mapping[str, object], *, idempotency_key: str) -> dict:
+        return await self._generate_json("/v1/responses", "output", payload, idempotency_key)
+
+    async def create_image(self, payload: Mapping[str, object], *, idempotency_key: str) -> dict:
+        return await self._generate_json("/v1/images/generations", "data", payload, idempotency_key)
+
+    async def edit_image(self, payload: Mapping[str, object], *, idempotency_key: str) -> dict:
+        return await self._generate_json("/v1/images/edits", "data", payload, idempotency_key)
 
     async def create_video(self, payload: Mapping[str, object], *, idempotency_key: str) -> dict:
         return await self._request(

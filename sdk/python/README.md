@@ -42,3 +42,12 @@ authenticated endpoint with a streaming HTTP consumer instead of buffering.
 and numeric `Retry-After` seconds where present. It does not expose the raw error
 body. Uploads, streaming, text/image methods, a polling helper, TypeScript, n8n
 and registry release are not part of this source preview.
+
+### Text and image JSON endpoints
+
+Both clients expose `chat_completions`, `create_response`, `create_image` and
+`edit_image`. Pass the public API payload and an explicit persisted
+`idempotency_key` to each method, as for video. These are non-streaming JSON
+methods; image edits use HTTPS image references rather than multipart upload.
+Pick an enabled model that supports the exact endpoint. Do not retry an uncertain
+submission with a new key. Calls to these endpoints can incur charges.
