@@ -160,6 +160,7 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         action = (
             f'<a class="button primary" href="#connect">{t("Быстрый старт", "Quickstart")} '
             '<span aria-hidden="true">↗</span></a>'
+            f'<a class="button" href="#agents">{t("AI-агенты", "AI agents")}</a>'
             f'<a class="button" href="#models">{t("Список моделей", "Model list")}</a>'
         )
         side = (
@@ -260,9 +261,9 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         f'<meta name="description" content="{escape(description, quote=True)}"><title>{escape(title)}</title>'
         f'{seo_head(title, description, path, lang)}'
         '<link rel="icon" href="/ui/logo-mark.svg" type="image/svg+xml">'
-        '<link rel="stylesheet" href="/ui/brand.css?v=9">'
+        '<link rel="stylesheet" href="/ui/brand.css?v=10">'
         f'<link rel="stylesheet" href="{theme_url}"><link rel="stylesheet" href="{motion_css}">'
-        f'<script src="/ui/brand.js?v=3" defer></script>{motion_script}'
+        f'<script src="/ui/brand.js?v=4" defer></script>{motion_script}'
         f'</head><body class="{body_class}">'
         f'<a class="skip-link" href="#main">{t("К содержимому", "Skip to content")}</a>'
         '<header class="site-header"><div class="header-inner">'

@@ -495,3 +495,26 @@ input::placeholder { color: var(--muted); }
 #site-analytics[open] .button {
     margin-block: 0.25rem;
 }
+
+/* Agent quickstart uses the existing documentation surfaces and color tokens. */
+.agent-model-selectors{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px;margin:18px 0}
+.agent-model-selectors label{display:flex;flex-direction:column;gap:6px;color:var(--muted);font-size:13px;min-width:0}
+.agent-model-selectors select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;
+  color:var(--text);background:var(--panel);font:inherit}
+.agent-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:12px;margin:20px 0}
+.agent-card{min-width:0;border:1px solid var(--line);border-radius:10px;background:var(--panel);overflow:hidden}
+.agent-card[open]{grid-column:1/-1}
+.agent-card summary{display:flex;flex-direction:column;gap:4px;padding:17px 18px;cursor:pointer;position:relative;
+  list-style:none;padding-right:44px}
+.agent-card summary::-webkit-details-marker{display:none}
+.agent-card summary::after{content:"＋";position:absolute;right:17px;top:17px;color:var(--muted)}
+.agent-card[open] summary::after{content:"−"}
+.agent-card summary strong{font-size:16px}
+.agent-card summary span{font-size:12px;color:var(--muted)}
+.agent-card summary:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
+.agent-card-body{border-top:1px solid var(--line);padding:16px 18px;min-width:0}
+.agent-copy{margin:12px 0;min-width:0}
+.agent-copy-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.agent-copy pre{margin:6px 0 0;max-width:100%;overflow:auto}
+@media (max-width:650px){.agent-grid{grid-template-columns:1fr}.agent-card summary{padding:14px 40px 14px 14px}
+.agent-card-body{padding:12px}}

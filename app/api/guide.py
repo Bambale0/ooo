@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse
 from sqlalchemy import select
 
+from app.api.agent_guides import render_agent_guides
 from app.api.dependencies import DbSession
 from app.api.marketing import marketing_page
 from app.api.model_explorer import render_catalog
@@ -144,7 +145,10 @@ async def _public_connection_guide(db: DbSession, lang: str, model: str = "", ou
     )
     body = body.replace(anchor, reference + anchor, 1)
     model_anchor = '<h2 id="models">'
-    body = body.replace(model_anchor, _integration_examples_link(lang) + integration + model_anchor, 1)
+    agents = render_agent_guides(base_url, lang, video_models)
+    agents_nav = "AI-агенты" if ru else "AI agents"
+    body = body.replace('<a href="#models">', f'<a href="#agents">{agents_nav}</a> · <a href="#models">', 1)
+    body = body.replace(model_anchor, agents + _integration_examples_link(lang) + integration + model_anchor, 1)
     response = page(title, body, lang)
     response.headers["Cache-Control"] = "no-store"
     return response

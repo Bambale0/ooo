@@ -929,3 +929,47 @@ async def test_native_model_discovery_is_public_but_hides_drafts(client, db_sess
     assert result.status_code == 200
     assert [m["id"] for m in result.json()["data"]] == ["gpt-6-astra"]
     assert all(m["owned_by"] == "neironych" for m in result.json()["data"])
+
+
+async def test_agent_gateway_preserves_explicit_idempotency_and_strict_native_contract(client, db_session, monkeypatch):
+    calls = []
+
+    def handler(request):
+        calls.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "id": "private-provider-id",
+                "output": [{"type": "message", "content": [{"type": "output_text", "text": "OK"}]}],
+                "usage": {"input_tokens": 10, "output_tokens": 20},
+            },
+        )
+
+    partner, headers, upstream = await setup(db_session, monkeypatch, handler)
+    body = {"model": "gpt-5.4", "input": "Hello", "max_output_tokens": 128}
+    auth_only = {"Authorization": headers["Authorization"]}
+    assert (await client.post("/v1/responses", json=body, headers=auth_only)).status_code == 422
+    assert (await client.post("/agents/v1/responses", json=body)).status_code == 401
+    assert (await client.post(
+        "/agents/v1/responses", json=body, headers={**auth_only, "Idempotency-Key": "bad"},
+    )).status_code == 422
+    assert (await client.post(
+        "/agents/v1/responses", json=body, headers={**auth_only, "x-stainless-retry-count": "1"},
+    )).status_code == 409
+    assert calls == []
+    first = await client.post("/agents/v1/responses", json=body, headers=auth_only)
+    second = await client.post("/agents/v1/responses", json=body, headers=auth_only)
+    assert first.status_code == second.status_code == 200
+    assert first.json()["id"] != second.json()["id"]
+    explicit = await client.post("/agents/v1/responses", json=body, headers=headers)
+    replay = await client.post("/agents/v1/responses", json=body, headers=headers)
+    assert explicit.status_code == replay.status_code == 200
+    assert explicit.json()["id"] == replay.json()["id"]
+    assert calls == [body, body, body]
+    await db_session.refresh(partner)
+    assert partner.balance_rub == Decimal("999999.91")
+    assert (await client.get("/agents/v1/models")).json()["data"] == [
+        {"id": "gpt-5.4", "object": "model", "owned_by": "neironych"},
+    ]
+    assert (await client.post("/agents/v1/images/generations", json=body, headers=auth_only)).status_code == 404
+    await upstream.aclose()
