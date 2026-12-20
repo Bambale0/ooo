@@ -63,6 +63,103 @@ STRINGS = {'account.deleted': 'Аккаунт удалён. Доступ и кл
  'button.terms_short': 'Условия',
  'button.topup': 'Пополнить',
  'button.uuid': 'Поиск по UUID',
+ 'development.cancel_button': '✖ Отмена',
+ 'development.cancel_review_button': '✖ Отменить',
+ 'development.check_answers': 'Проверьте ответы и нажмите «Отправить заявку».',
+ 'development.choose': 'Выберите подходящий вариант кнопкой ниже.',
+ 'development.choose_step': 'Выберите действие на текущем шаге.',
+ 'development.closed': 'Эта анкета уже закрыта. Чтобы оставить новую заявку, начните заново.',
+ 'development.details': 'Заявка {0} · {1}\n'
+                        'Создана: {2}\n'
+                        '{3}\n'
+                        '{4}\n'
+                        '\n'
+                        '{5}\n'
+                        '\n'
+                        'По этой заявке с вами свяжутся в Telegram или по указанному контакту.',
+ 'development.edit_button': '← Исправить ответы',
+ 'development.empty': 'Заявок пока нет.\n'
+                      '\n'
+                      'Опишите идею — мы поможем определить требования, сроки и бюджет.',
+ 'development.label_0': 'Какой бот вам нужен?',
+ 'development.label_1': 'Выберите направление. Если сомневаетесь, мы подскажем.',
+ 'development.label_10': 'Какой планируете бюджет?',
+ 'development.label_11': 'Диапазоны помогают предложить реалистичный объём работ. Это не прайс.',
+ 'development.label_12': 'Как с вами связаться?',
+ 'development.label_13': 'Можем ответить прямо в Telegram. Другой контакт указывать необязательно.\n'
+                         'Не присылайте пароли и API-ключи.',
+ 'development.label_14': '⚙️ Автоматизация',
+ 'development.label_15': '✨ Генеративный / AI-бот',
+ 'development.label_16': '🔗 Комбинированный',
+ 'development.label_17': '🤔 Нужна консультация',
+ 'development.label_18': 'Сайт / веб-приложение',
+ 'development.label_19': 'Несколько платформ',
+ 'development.label_2': 'Где должен работать бот?',
+ 'development.label_20': 'Пока не знаю',
+ 'development.label_21': 'CRM / учёт заявок',
+ 'development.label_22': 'Таблицы и документы',
+ 'development.label_23': 'Платежи и магазины',
+ 'development.label_24': 'Свои интеграции ✍️',
+ 'development.label_25': 'Не нужны / не знаю',
+ 'development.label_26': 'Как можно быстрее',
+ 'development.label_27': 'В течение месяца',
+ 'development.label_28': '1–3 месяца',
+ 'development.label_29': 'Срок не определён',
+ 'development.label_3': 'Выберите основную платформу.',
+ 'development.label_30': 'До 50 тыс. ₽',
+ 'development.label_31': '50–150 тыс. ₽',
+ 'development.label_32': '150–300 тыс. ₽',
+ 'development.label_33': 'Более 300 тыс. ₽',
+ 'development.label_34': 'Бюджет пока не определён',
+ 'development.label_35': '💬 Ответить мне в Telegram',
+ 'development.label_36': '✍️ Укажу другой контакт',
+ 'development.label_37': 'Тип',
+ 'development.label_38': 'Платформа',
+ 'development.label_39': 'Задача',
+ 'development.label_4': 'Что бот должен делать?',
+ 'development.label_40': 'Интеграции',
+ 'development.label_41': 'Срок',
+ 'development.label_42': 'Бюджет',
+ 'development.label_43': 'Связь',
+ 'development.label_44': 'Получена',
+ 'development.label_45': 'В работе',
+ 'development.label_46': 'Завершена',
+ 'development.label_47': 'Рассматривается',
+ 'development.label_5': 'Опишите задачу своими словами: кто будет пользоваться, что происходит на входе '
+                        'и какой результат нужен.\n'
+                        'Пример: «Принимать заявки из Telegram, уточнять детали и отправлять их '
+                        'менеджеру».\n'
+                        'От 15 до 1500 символов.',
+ 'development.label_6': 'Нужны интеграции?',
+ 'development.label_7': 'Например, CRM, таблицы, платежи или сторонние API.',
+ 'development.label_8': 'Когда хотелось бы запустить?',
+ 'development.label_9': 'Ориентировочный срок, не обязательство по разработке.',
+ 'development.length': 'Введите от {0} до {1} символов. Ответ пока не сохранён.',
+ 'development.menu_button': 'В главное меню',
+ 'development.mine': 'Мои заявки на разработку\n\n',
+ 'development.mine_button': 'Мои заявки',
+ 'development.new_button': '🤖 Новая заявка',
+ 'development.new_list_button': '➕ Новая заявка',
+ 'development.no_invoices': 'Счета ещё не выставлены.',
+ 'development.quote': '\nСтоимость проекта: {0:.2f} ₽\n',
+ 'development.reply': '\n\nОтправьте ответ одним сообщением.',
+ 'development.required': 'Заполните все этапы перед отправкой.',
+ 'development.review': 'Проверьте заявку 🤖\n\n',
+ 'development.review_legal': '\n'
+                             '\n'
+                             'После отправки заявку получит команда Нейроныча. Ответим по указанному '
+                             'контакту; это не заказ и не списание с баланса.\n'
+                             'Нажимая «Отправить заявку», вы соглашаетесь, что мы свяжемся с вами по '
+                             'вашему запросу.',
+ 'development.select': '\n\nВыберите заявку для просмотра.',
+ 'development.sent': '✅ Заявка {0} отправлена.\n'
+                     '\n'
+                     'Мы получили описание проекта. Команда свяжется с вами для уточнения деталей, '
+                     'оценки стоимости и сроков. Баланс не изменился.',
+ 'development.skip_button': 'Пропустить',
+ 'development.stale': 'Эта кнопка устарела. Выберите вариант ниже.',
+ 'development.step': '🤖 Заявка на разработку · шаг {0} из {1}\n',
+ 'development.submit_button': '✅ Отправить заявку',
  'docs.agent_caption': 'Готовая инструкция для ИИ. Скопируйте содержимое файла в своего агента.',
  'docs.delivery_failed': 'Не удалось подготовить или отправить документ. Попробуйте ещё раз.',
  'docs.home': 'Руководство по API Нейроныча\n'
@@ -79,8 +176,33 @@ STRINGS = {'account.deleted': 'Аккаунт удалён. Доступ и кл
  'docs.pdf_caption': '{0} — документация API',
  'error.action': 'Не удалось завершить действие. Откройте меню /start и проверьте результат перед '
                  'повтором.',
+ 'error.attachment_too_large': 'Файл больше 20 МБ. Отправьте файл меньшего размера.',
+ 'error.buyer_email_rejected_by_provider': 'Lava.top не принимает этот email для покупки. Email '
+                                           'владельца магазина нельзя использовать для оплаты '
+                                           'собственного продукта. Укажите другой email — мы сохраним '
+                                           'его для следующих пополнений.',
+ 'error.buyer_email_required': 'Для оплаты через Lava.top сначала укажите email для чека.',
+ 'error.confirmation_expired': 'Подтверждение устарело. Откройте действие заново.',
+ 'error.consent_required': 'Это подтверждение уже неактуально. Откройте /start или раздел «Документы», '
+                           'ознакомьтесь с текущей версией и нажмите «Принимаю оба документа».',
  'error.input': 'Не удалось распознать данные. Проверьте формат и повторите ввод.',
+ 'error.invalid_webhook_url': 'Нужен доступный публичный HTTPS-адрес webhook.',
+ 'error.invoice_technical': 'Не удалось подготовить счёт: техническая ошибка. Это не ошибка введённой '
+                            'суммы. Вернитесь в раздел «Баланс» и попробуйте снова.',
  'error.payment': 'Платёжный сервис временно недоступен. Повторите проверку позже.',
+ 'error.payment_fx_unavailable': 'Не удалось получить актуальный курс доллара. Повторите попытку позже.',
+ 'error.payment_not_cancellable': 'Этот счёт нельзя отменить через платёжный API. При необходимости '
+                                  'создайте новый.',
+ 'error.payment_not_ready_for_credit': 'Провайдер ещё не подтвердил оплату этого счёта.',
+ 'error.payment_provider_not_configured': 'Пополнение временно недоступно. Администратор уже может '
+                                          'проверить настройки.',
+ 'error.payment_provider_temporarily_unavailable': 'Платёжный сервис временно недоступен. Проверьте этот '
+                                                   'счёт позже.',
+ 'error.provider_temporarily_unavailable': 'Поставщик временно недоступен. Повторите запрос после '
+                                           'восстановления.',
+ 'error.ticket_closed': 'Обращение закрыто. Создайте новое обращение.',
+ 'error.trial_limit_reached': 'Оба бесплатных запуска уже использованы. Коммерческие запросы доступны '
+                              'через API.',
  'error.unavailable': 'Действие недоступно. Проверьте данные или вернитесь в меню.',
  'history.charge': 'Списано: {0:.2f} ₽',
  'history.charge_pending': 'Фактического списания пока нет.',
@@ -310,6 +432,7 @@ STRINGS = {'account.deleted': 'Аккаунт удалён. Доступ и кл
                     'файлы до 20 МБ каждый.',
  'support.ticket': 'Обращение {0}\n{1}\n{2}',
  'support.you': 'Вы',
+ 'time.moscow': 'МСК',
  'topup.amount': 'На какую сумму пополнить баланс?\n'
                  '\n'
                  'Введите целую сумму в рублях, от 1 000 ₽, без пробелов и знака валюты. Например: 3000. '

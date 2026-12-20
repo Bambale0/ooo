@@ -64,6 +64,101 @@ STRINGS = {'account.deleted': 'Your account was deleted. Access and API keys are
  'button.terms_short': 'Terms',
  'button.topup': 'Top up',
  'button.uuid': 'Find by UUID',
+ 'development.cancel_button': '✖ Cancel',
+ 'development.cancel_review_button': '✖ Cancel',
+ 'development.check_answers': 'Review your answers and choose “Submit request”.',
+ 'development.choose': 'Choose an option below.',
+ 'development.choose_step': 'Choose an action for this step.',
+ 'development.closed': 'This questionnaire is closed. Start a new request to try again.',
+ 'development.details': 'Request {0} · {1}\n'
+                        'Created: {2}\n'
+                        '{3}\n'
+                        '{4}\n'
+                        '\n'
+                        '{5}\n'
+                        '\n'
+                        'We’ll contact you in Telegram or at the contact you provided.',
+ 'development.edit_button': '← Edit answers',
+ 'development.empty': 'No requests yet.\n'
+                      '\n'
+                      'Describe your idea and we’ll help define the requirements, timeline, and budget.',
+ 'development.label_0': 'What kind of bot do you need?',
+ 'development.label_1': 'Choose a category. If you’re unsure, we can help.',
+ 'development.label_10': 'What budget do you have in mind?',
+ 'development.label_11': 'These ranges help us suggest a realistic scope. They are not a price quote.',
+ 'development.label_12': 'How should we contact you?',
+ 'development.label_13': 'We can reply in Telegram. Another contact method is optional.\n'
+                         'Do not send passwords or API keys.',
+ 'development.label_14': '⚙️ Automation',
+ 'development.label_15': '✨ Generative AI bot',
+ 'development.label_16': '🔗 Hybrid',
+ 'development.label_17': '🤔 I need advice',
+ 'development.label_18': 'Website / web app',
+ 'development.label_19': 'Multiple platforms',
+ 'development.label_2': 'Where should the bot run?',
+ 'development.label_20': 'Not sure yet',
+ 'development.label_21': 'CRM / inquiry tracking',
+ 'development.label_22': 'Spreadsheets and documents',
+ 'development.label_23': 'Payments and stores',
+ 'development.label_24': 'Custom integrations ✍️',
+ 'development.label_25': 'None / not sure',
+ 'development.label_26': 'As soon as possible',
+ 'development.label_27': 'Within a month',
+ 'development.label_28': '1–3 months',
+ 'development.label_29': 'No deadline yet',
+ 'development.label_3': 'Choose the main platform.',
+ 'development.label_30': 'Up to 50,000 ₽',
+ 'development.label_31': '50,000–150,000 ₽',
+ 'development.label_32': '150,000–300,000 ₽',
+ 'development.label_33': 'Over 300,000 ₽',
+ 'development.label_34': 'Budget not decided yet',
+ 'development.label_35': '💬 Reply in Telegram',
+ 'development.label_36': '✍️ Enter a different contact',
+ 'development.label_37': 'Type',
+ 'development.label_38': 'Platform',
+ 'development.label_39': 'Goal',
+ 'development.label_4': 'What should the bot do?',
+ 'development.label_40': 'Integrations',
+ 'development.label_41': 'Timeline',
+ 'development.label_42': 'Budget',
+ 'development.label_43': 'Contact',
+ 'development.label_44': 'Received',
+ 'development.label_45': 'In progress',
+ 'development.label_46': 'Completed',
+ 'development.label_47': 'Under review',
+ 'development.label_5': 'Describe who will use it, what comes in, and what outcome you need.\n'
+                        'For example: “Take inquiries in Telegram, collect details, and send them to a '
+                        'manager.”\n'
+                        'Use 15–1,500 characters.',
+ 'development.label_6': 'Do you need integrations?',
+ 'development.label_7': 'For example, CRM, spreadsheets, payments, or third-party APIs.',
+ 'development.label_8': 'When would you like to launch?',
+ 'development.label_9': 'An estimated target, not a delivery commitment.',
+ 'development.length': 'Enter {0} to {1} characters. Your answer has not been saved.',
+ 'development.menu_button': 'Main menu',
+ 'development.mine': 'My development requests\n\n',
+ 'development.mine_button': 'My requests',
+ 'development.new_button': '🤖 New request',
+ 'development.new_list_button': '➕ New request',
+ 'development.no_invoices': 'No invoices have been issued.',
+ 'development.quote': '\nProject price: {0:.2f} ₽\n',
+ 'development.reply': '\n\nSend your answer in one message.',
+ 'development.required': 'Complete every step before submitting.',
+ 'development.review': 'Review your request 🤖\n\n',
+ 'development.review_legal': '\n'
+                             '\n'
+                             'The Neuronych team will review your request and contact you. Sending a '
+                             'request does not place an order or charge your balance.\n'
+                             'By submitting it, you agree that we can contact you about the request.',
+ 'development.select': '\n\nChoose a request to view it.',
+ 'development.sent': '✅ Request {0} submitted.\n'
+                     '\n'
+                     'We received your project description and will contact you about the details, cost, '
+                     'and timeline. Your balance has not changed.',
+ 'development.skip_button': 'Skip',
+ 'development.stale': 'This button is outdated. Choose an option below.',
+ 'development.step': '🤖 Development request · step {0} of {1}\n',
+ 'development.submit_button': '✅ Submit request',
  'docs.agent_caption': 'AI agent guide (Russian). Copy the file contents into your agent.',
  'docs.delivery_failed': 'Couldn’t prepare or send the document. Please try again.',
  'docs.home': 'Neuronych API guide\n'
@@ -79,8 +174,29 @@ STRINGS = {'account.deleted': 'Your account was deleted. Access and API keys are
  'docs.model_selected': '{0}\nModel ID: {1}\n\nChoose how to integrate this model.',
  'docs.pdf_caption': '{0} — API documentation (Russian)',
  'error.action': 'Couldn’t complete the action. Open /start and check the result before retrying.',
+ 'error.attachment_too_large': 'The file is larger than 20 MB. Send a smaller file.',
+ 'error.buyer_email_rejected_by_provider': 'That email can’t be used for this purchase. Try an email '
+                                           'other than the store owner’s. We’ll save it for your next '
+                                           'top-up.',
+ 'error.buyer_email_required': 'Enter an email for your payment receipt first.',
+ 'error.confirmation_expired': 'This confirmation expired. Open the action again.',
+ 'error.consent_required': 'This confirmation is no longer current. Open /start or Documents, read the '
+                           'current versions and choose “I accept both documents”.',
  'error.input': 'We couldn’t read the input. Check the format and try again.',
+ 'error.invalid_webhook_url': 'Enter a public HTTPS webhook URL.',
+ 'error.invoice_technical': 'A technical error prevented us from preparing the invoice. The amount is '
+                            'not the problem. Return to Balance and try again.',
  'error.payment': 'The payment service is temporarily unavailable. Check again later.',
+ 'error.payment_fx_unavailable': 'Couldn’t load the current USD exchange rate. Try again later.',
+ 'error.payment_not_cancellable': 'This invoice can’t be canceled online. Create a new invoice if '
+                                  'needed.',
+ 'error.payment_not_ready_for_credit': 'Payment hasn’t been confirmed for this invoice yet.',
+ 'error.payment_provider_not_configured': 'Top-ups are temporarily unavailable. Please try again later.',
+ 'error.payment_provider_temporarily_unavailable': 'Payments are temporarily unavailable. Check this '
+                                                   'invoice again later.',
+ 'error.provider_temporarily_unavailable': 'This model is temporarily unavailable. Try again later.',
+ 'error.ticket_closed': 'This ticket is closed. Open a new ticket.',
+ 'error.trial_limit_reached': 'You’ve used both free runs. Paid requests are available through the API.',
  'error.unavailable': 'This action is unavailable. Check your input or return to the menu.',
  'history.charge': 'Charged: {0:.2f} ₽',
  'history.charge_pending': 'No confirmed charge yet.',
@@ -304,6 +420,7 @@ STRINGS = {'account.deleted': 'Your account was deleted. Access and API keys are
                     'files up to 20 MB each.',
  'support.ticket': 'Ticket {0}\n{1}\n{2}',
  'support.you': 'You',
+ 'time.moscow': 'MSK',
  'topup.amount': 'How much would you like to add?\n'
                  '\n'
                  'Enter a whole amount in rubles, at least 1,000 ₽, without spaces or a currency sign. '

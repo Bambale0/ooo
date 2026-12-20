@@ -12,6 +12,7 @@ from sqlalchemy import select
 
 from app.infrastructure.config import get_settings
 from app.payments.schemas import normalize_buyer_email
+from app.telegram.i18n import locale_scope, t
 from app.telegram.models import DevelopmentInvoice, DevelopmentRequest
 from app.telegram.service import is_admin, new_action, notify
 from app.telegram.ui import format_msk, keyboard, show, status_label
@@ -96,6 +97,62 @@ STATUSES = {
 }
 
 
+
+_LABEL_KEYS = {'150–300 тыс. ₽': 'development.label_32',
+ '1–3 месяца': 'development.label_28',
+ '50–150 тыс. ₽': 'development.label_31',
+ 'CRM / учёт заявок': 'development.label_21',
+ 'Более 300 тыс. ₽': 'development.label_33',
+ 'Бюджет': 'development.label_42',
+ 'Бюджет пока не определён': 'development.label_34',
+ 'В работе': 'development.label_45',
+ 'В течение месяца': 'development.label_27',
+ 'Выберите направление. Если сомневаетесь, мы подскажем.': 'development.label_1',
+ 'Выберите основную платформу.': 'development.label_3',
+ 'Где должен работать бот?': 'development.label_2',
+ 'Диапазоны помогают предложить реалистичный объём работ. Это не прайс.': 'development.label_11',
+ 'До 50 тыс. ₽': 'development.label_30',
+ 'Завершена': 'development.label_46',
+ 'Задача': 'development.label_39',
+ 'Интеграции': 'development.label_40',
+ 'Как можно быстрее': 'development.label_26',
+ 'Как с вами связаться?': 'development.label_12',
+ 'Какой бот вам нужен?': 'development.label_0',
+ 'Какой планируете бюджет?': 'development.label_10',
+ 'Когда хотелось бы запустить?': 'development.label_8',
+ QUESTIONS[6][1]: "development.label_13",
+ 'Например, CRM, таблицы, платежи или сторонние API.': 'development.label_7',
+ 'Не нужны / не знаю': 'development.label_25',
+ 'Несколько платформ': 'development.label_19',
+ 'Нужны интеграции?': 'development.label_6',
+ QUESTIONS[2][1]: "development.label_5",
+ 'Ориентировочный срок, не обязательство по разработке.': 'development.label_9',
+ 'Платежи и магазины': 'development.label_23',
+ 'Платформа': 'development.label_38',
+ 'Пока не знаю': 'development.label_20',
+ 'Получена': 'development.label_44',
+ 'Рассматривается': 'development.label_47',
+ 'Сайт / веб-приложение': 'development.label_18',
+ 'Свои интеграции ✍️': 'development.label_24',
+ 'Связь': 'development.label_43',
+ 'Срок': 'development.label_41',
+ 'Срок не определён': 'development.label_29',
+ 'Таблицы и документы': 'development.label_22',
+ 'Тип': 'development.label_37',
+ 'Что бот должен делать?': 'development.label_4',
+ '⚙️ Автоматизация': 'development.label_14',
+ '✍️ Укажу другой контакт': 'development.label_36',
+ '✨ Генеративный / AI-бот': 'development.label_15',
+ '💬 Ответить мне в Telegram': 'development.label_35',
+ '🔗 Комбинированный': 'development.label_16',
+ '🤔 Нужна консультация': 'development.label_17'}
+
+
+def _label(value: str) -> str:
+    key = _LABEL_KEYS.get(value)
+    return t(key) if key else value
+
+
 def _telegram_id(event) -> str:
     return str(event.from_user.id)
 
@@ -110,7 +167,7 @@ def _update(dialog, *, step: int, answers: dict, text_mode: bool = False) -> Non
 
 
 def _summary(answers: dict) -> str:
-    return "\n".join(f"{LABELS[name]}: {answers.get(name, '—')}" for name in FIELDS)
+    return "\n".join(f"{_label(LABELS[name])}: {answers.get(name, '—')}" for name in FIELDS)
 
 
 async def render(event, dialog, *, error: str = "") -> None:
@@ -118,37 +175,35 @@ async def render(event, dialog, *, error: str = "") -> None:
     answers = _answers(dialog)
     if step >= len(FIELDS):
         buttons = [
-            ("✅ Отправить заявку", "dev:submit"),
-            ("← Исправить ответы", "dev:back"),
-            ("✖ Отменить", "dev:cancel"),
+            (t('development.submit_button'), "dev:submit"),
+            (t('development.edit_button'), "dev:back"),
+            (t('development.cancel_review_button'), "dev:cancel"),
         ]
         policy = get_settings().privacy_policy_url
         if policy:
             buttons.insert(1, ("Политика конфиденциальности", policy))
         await show(
             event,
-            "Проверьте заявку 🤖\n\n"
+            t('development.review')
             + _summary(answers)
-            + "\n\nПосле отправки заявку получит команда Нейроныча. "
-            "Ответим по указанному контакту; это не заказ и не списание с баланса.\n"
-            "Нажимая «Отправить заявку», вы соглашаетесь, что мы свяжемся с вами по вашему запросу.",
+            + t('development.review_legal'),
             keyboard(*buttons, back=None),
         )
         return
 
-    title, hint = QUESTIONS[step]
-    header = f"🤖 Заявка на разработку · шаг {step + 1} из {len(FIELDS)}\n"
+    title, hint = map(_label, QUESTIONS[step])
+    header = t('development.step', step + 1, len(FIELDS))
     body = f"\n{title}\n\n{hint}"
     buttons = []
     if not dialog.data.get("text_mode"):
-        buttons.extend((label, f"dev:choose:{code}") for label, code, _ in CHOICES.get(step, ()))
+        buttons.extend((_label(label), f"dev:choose:{code}") for label, code, _ in CHOICES.get(step, ()))
         if step in SKIP:
-            buttons.append(("Пропустить", "dev:skip"))
+            buttons.append((t('development.skip_button'), "dev:skip"))
     else:
-        body += "\n\nОтправьте ответ одним сообщением."
+        body += t('development.reply')
     if step > 0:
         buttons.append(("← Назад", "dev:back"))
-    buttons.append(("✖ Отмена", "dev:cancel"))
+    buttons.append((t('development.cancel_button'), "dev:cancel"))
     await show(
         event,
         header + (f"\n{error}\n" if error else "") + body,
@@ -173,14 +228,14 @@ async def _save_answer(event, dialog, value: str) -> None:
 async def handle_message(event, db, dialog, value: str) -> None:
     step = int(dialog.data.get("step", 0))
     if step >= len(FIELDS):
-        await render(event, dialog, error="Проверьте ответы и нажмите «Отправить заявку».")
+        await render(event, dialog, error=t('development.check_answers'))
         return
     if step != 2 and not dialog.data.get("text_mode"):
-        await render(event, dialog, error="Выберите подходящий вариант кнопкой ниже.")
+        await render(event, dialog, error=t('development.choose'))
         return
     lower, upper = (15, 1500) if step == 2 else ((2, 300) if step == 3 else (3, 150))
     if not lower <= len(value) <= upper:
-        await render(event, dialog, error=f"Введите от {lower} до {upper} символов. Ответ пока не сохранён.")
+        await render(event, dialog, error=t('development.length', lower, upper))
         return
     await _save_answer(event, dialog, value)
 
@@ -202,8 +257,10 @@ async def handle_callback(event, db, dialog, data: str) -> None:
     if dialog.state != "development_intake":
         await show(
             event,
-            "Эта анкета уже закрыта. Чтобы оставить новую заявку, начните заново.",
-            keyboard(("🤖 Новая заявка", "dev:start"), ("Мои заявки", "dev:my"), back="main_menu"),
+            t('development.closed'),
+            keyboard(
+                (t("development.new_button"), "dev:start"), (t("development.mine_button"), "dev:my"), back="main_menu",
+            ),
         )
         return
     step = int(dialog.data.get("step", 0))
@@ -216,7 +273,7 @@ async def handle_callback(event, db, dialog, data: str) -> None:
         return
     if data == "dev:submit":
         if step != len(FIELDS) or any(not _answers(dialog).get(field) for field in FIELDS):
-            await render(event, dialog, error="Заполните все этапы перед отправкой.")
+            await render(event, dialog, error=t('development.required'))
             return
         request = DevelopmentRequest(
             telegram_id=_telegram_id(event),
@@ -227,12 +284,14 @@ async def handle_callback(event, db, dialog, data: str) -> None:
         db.add(request)
         await db.flush()
         username = f"@{request.telegram_username}" if request.telegram_username else "без username"
+        with locale_scope("ru"):
+            admin_summary = _summary(request.answers)
         await notify(
             db,
             get_settings().admin_telegram_id,
             f"🤖 Новая заявка на разработку {request.id}\n"
             f"От: {username}, Telegram ID {request.telegram_id}\n\n"
-            f"{_summary(request.answers)[:2900]}\n\n"
+            f"{admin_summary[:2900]}\n\n"
             "Откройте раздел «Заявки на разработку» в админке.",
             f"development-request:{request.id}",
         )
@@ -241,10 +300,8 @@ async def handle_callback(event, db, dialog, data: str) -> None:
         await db.commit()
         await show(
             event,
-            f"✅ Заявка {request.id[:8]} отправлена.\n\n"
-            "Мы получили описание проекта. Команда свяжется с вами для уточнения деталей, "
-            "оценки стоимости и сроков. Баланс не изменился.",
-            keyboard(("Мои заявки", "dev:my"), ("В главное меню", "main_menu"), back=None),
+            t('development.sent', request.id[:8]),
+            keyboard((t('development.mine_button'), "dev:my"), (t('development.menu_button'), "main_menu"), back=None),
         )
         return
     if data == "dev:skip" and step in SKIP:
@@ -254,14 +311,14 @@ async def handle_callback(event, db, dialog, data: str) -> None:
         code = data.rsplit(":", 1)[1]
         choice = next((option for option in CHOICES[step] if option[1] == code), None)
         if choice is None:
-            await render(event, dialog, error="Эта кнопка устарела. Выберите вариант ниже.")
+            await render(event, dialog, error=t('development.stale'))
         elif choice[2] is None:
             _update(dialog, step=step, answers=_answers(dialog), text_mode=True)
             await render(event, dialog)
         else:
             await _save_answer(event, dialog, choice[2])
         return
-    await render(event, dialog, error="Выберите действие на текущем шаге.")
+    await render(event, dialog, error=t('development.choose_step'))
 
 
 async def my_requests(event, db) -> None:
@@ -274,18 +331,18 @@ async def my_requests(event, db) -> None:
         )
     ).scalars().all()
     buttons = [
-        (f"{STATUSES.get(row.status, 'Рассматривается')} · {row.id[:8]}", f"dev:view:{row.id}")
+        (f"{_label(STATUSES.get(row.status, 'Рассматривается'))} · {row.id[:8]}", f"dev:view:{row.id}")
         for row in rows
     ]
-    buttons.append(("➕ Новая заявка", "dev:start"))
+    buttons.append((t('development.new_list_button'), "dev:start"))
     status_list = "\n".join(
-        f"• {row.id[:8]} · {STATUSES.get(row.status, 'Рассматривается')}" for row in rows
+        f"• {row.id[:8]} · {_label(STATUSES.get(row.status, 'Рассматривается'))}" for row in rows
     )
     await show(
         event,
-        ("Мои заявки на разработку\n\n" + status_list + "\n\nВыберите заявку для просмотра.")
+        (t('development.mine') + status_list + t('development.select'))
         if rows
-        else "Заявок пока нет.\n\nОпишите идею — мы поможем определить требования, сроки и бюджет.",
+        else t('development.empty'),
         keyboard(*buttons, back="main_menu"),
     )
 
@@ -302,19 +359,20 @@ async def view_request(event, db, request_id: str) -> None:
         )
     ).scalars().all()
     payment_lines = []
-    buttons = [("Мои заявки", "dev:my")]
+    buttons = [(t('development.mine_button'), "dev:my")]
     for invoice in invoices:
         label = "Аванс 30%" if invoice.installment == "advance" else "Остаток 70%"
         payment_lines.append(f"{label}: {invoice.requested_rub:.2f} ₽ · {status_label(invoice.status)}")
         if invoice.invoice_url and invoice.status != "paid":
             buttons.append((f"Оплатить · {label}", invoice.invoice_url))
-    quote = f"\nСтоимость проекта: {row.quoted_price_rub:.2f} ₽\n" if row.quoted_price_rub else ""
-    payments = "\n".join(payment_lines) or "Счета ещё не выставлены."
+    quote = t('development.quote', row.quoted_price_rub) if row.quoted_price_rub else ""
+    payments = "\n".join(payment_lines) or t('development.no_invoices')
     await show(
         event,
-        f"Заявка {row.id[:8]} · {STATUSES.get(row.status, 'Рассматривается')}\n"
-        f"Создана: {format_msk(row.created_at)}\n{quote}\n{payments}\n\n{_summary(row.answers)}\n\n"
-        "По этой заявке с вами свяжутся в Telegram или по указанному контакту.",
+        t(
+            "development.details", row.id[:8], _label(STATUSES.get(row.status, "Рассматривается")),
+            format_msk(row.created_at), quote, payments, _summary(row.answers),
+        ),
         keyboard(*buttons, back="main_menu"),
     )
 

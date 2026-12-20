@@ -22,7 +22,7 @@ def format_msk(value: object, fmt: str = "%d.%m.%Y %H:%M") -> str:
     if not isinstance(value, datetime):
         return str(value or "—")
     aware = value.replace(tzinfo=UTC) if value.tzinfo is None else value
-    return f"{aware.astimezone(MSK).strftime(fmt)} МСК"
+    return f"{aware.astimezone(MSK).strftime(fmt)} {t('time.moscow')}"
 
 
 def transaction_label(operation_type: str) -> str:

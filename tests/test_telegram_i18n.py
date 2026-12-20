@@ -78,3 +78,24 @@ async def test_english_customer_key_creation_and_support_preserve_user_input(cab
     support = (await feed(callback="support", language_code="en"))[-1]
     assert "No support tickets yet." in support.text
     assert "Do not send API keys" in support.text
+
+
+async def test_english_development_choices_keep_canonical_answers(cabinet, db_session):
+    from app.telegram.models import BotDialog
+
+    feed, _ = cabinet
+    start = (await feed(callback="dev:start", language_code="en"))[-1]
+    assert "What kind of bot do you need?" in start.text
+    assert labels(start)["dev:choose:automation"] == "⚙️ Automation"
+    next_step = (await feed(callback="dev:choose:automation", language_code="en"))[-1]
+    assert "Where should the bot run?" in next_step.text
+    dialog = await db_session.get(BotDialog, "123")
+    assert dialog.data["answers"]["kind"] == "Автоматизация"
+
+
+async def test_default_off_keeps_english_client_on_existing_russian_flow(cabinet, db_session, monkeypatch):
+    feed, _ = cabinet
+    await partner(db_session)
+    monkeypatch.setattr(get_settings(), "telegram_english_enabled", False)
+    result = (await feed(text="/start", language_code="en"))[-1]
+    assert labels(result)["balance"] == "Баланс"

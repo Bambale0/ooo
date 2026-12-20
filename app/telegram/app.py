@@ -26,7 +26,7 @@ from app.infrastructure.database import SessionLocal
 from app.payments.crypto_pay import CryptoPayError
 from app.telegram import payment_methods
 from app.telegram.handlers import handle_callback, handle_message
-from app.telegram.i18n import locale_scope, t
+from app.telegram.i18n import current_locale, locale_scope, t
 from app.telegram.lifecycle import InFlightUpdatesMiddleware
 from app.telegram.security import CabinetAccessMiddleware
 from app.telegram.service import is_admin, lock_dialog
@@ -71,6 +71,21 @@ ERRORS = {
     ),
 }
 
+
+_LOCALIZED_ERRORS = ('attachment_too_large',
+ 'buyer_email_rejected_by_provider',
+ 'buyer_email_required',
+ 'confirmation_expired',
+ 'consent_required',
+ 'invalid_webhook_url',
+ 'payment_fx_unavailable',
+ 'payment_not_cancellable',
+ 'payment_not_ready_for_credit',
+ 'payment_provider_not_configured',
+ 'payment_provider_temporarily_unavailable',
+ 'provider_temporarily_unavailable',
+ 'ticket_closed',
+ 'trial_limit_reached')
 
 _TOPUP_BOUNDARY_MARKS = frozenset({"\u200b", "\u2060", "\ufeff"})
 
@@ -153,7 +168,9 @@ class CabinetSessionMiddleware(BaseMiddleware):
                 )
                 await show(
                     event,
-                    ERRORS.get(detail, t('error.unavailable')),
+                    t(f"error.{detail}") if detail in _LOCALIZED_ERRORS
+                    else (ERRORS.get(detail, t("error.unavailable")) if current_locale() == "ru"
+                          else t("error.unavailable")),
                     markup,
                 )
             except (ValueError, ValidationError, InvalidOperation) as exc:
@@ -171,8 +188,7 @@ class CabinetSessionMiddleware(BaseMiddleware):
                     logger.warning("cabinet_input_processing_failed", extra=details)
                     await show(
                         event,
-                        "Не удалось подготовить счёт: техническая ошибка. Это не ошибка введённой суммы. "
-                        "Вернитесь в раздел «Баланс» и попробуйте снова.",
+                        t("error.invoice_technical"),
                         keyboard(back="balance"),
                     )
                 else:
