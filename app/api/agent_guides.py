@@ -6,6 +6,7 @@ Only currently published text contracts are offered. The browser never accepts a
 import json
 from html import escape
 
+from app.api.agent_setup import claude_desktop_profile, claude_unix_setup, claude_windows_setup
 from app.contracts.registry import MODELS, TEXT_PROTOCOLS
 
 AGENT_SOURCES = {
@@ -23,7 +24,7 @@ AGENT_SOURCES = {
     "gemini": "https://geminicli.com/docs/reference/configuration/",
     "antigravity": "https://antigravity.google/docs/models/",
     "cursor": "https://cursor.com/docs/settings/api-keys",
-    "claude-desktop": "https://claude.com/docs/third-party/claude-desktop/firewall",
+    "claude-desktop": "https://claude.com/docs/third-party/claude-desktop/gateway",
 }
 
 
@@ -52,7 +53,7 @@ def render_agent_guides(base_url, lang, public_slugs):
     cards = []
     counter = 0
 
-    def copy(label, template, protocol=None):
+    def copy(label, template, protocol=None, filename=None):
         nonlocal counter
         if protocol and not by_protocol[protocol]:
             return ""
@@ -64,10 +65,15 @@ def render_agent_guides(base_url, lang, public_slugs):
                 f' data-agent-protocol="{escape(protocol)}" data-agent-template="{escape(template, quote=True)}"'
             )
             template = template.replace("__MODEL__", by_protocol[protocol][0])
+        download = (
+            f' <button class="copy-button" type="button" data-agent-download-target="{identifier}" '
+            f'data-agent-filename="{escape(filename, quote=True)}">{t("Скачать", "Download")}</button>'
+            if filename else ""
+        )
         return (
             '<div class="agent-copy"><div class="agent-copy-head">'
             f'<strong>{escape(label)}</strong><button class="copy-button" type="button" '
-            f'data-copy-target="{identifier}">{t("Копировать", "Copy")}</button></div>'
+            f'data-copy-target="{identifier}">{t("Копировать", "Copy")}</button>{download}</div>'
             f'<pre><code id="{identifier}"{attributes}>{escape(template)}</code></pre></div>'
         )
 
@@ -112,25 +118,22 @@ def render_agent_guides(base_url, lang, public_slugs):
         '(Read-Host "API key" -AsSecureString)).Password'
     )
     get_key_sh = 'read -rsp "API key: " NEURONYCH_API_KEY; printf "\\n"; export NEURONYCH_API_KEY'
-    # No keys in generated snippets, no installation scripts fetched and run,
-    # no changes to an existing agent's settings or trust/approval policies.
-    claude_win = (
-        get_key_win + '\n$env:ANTHROPIC_AUTH_TOKEN = $env:NEURONYCH_API_KEY'
-        + f'\n$env:ANTHROPIC_BASE_URL = "{base}"'
-        + '\nRemove-Item Env:ANTHROPIC_API_KEY -ErrorAction SilentlyContinue'
-        + '\nclaude --model "__MODEL__"'
-    )
-    claude_sh = (
-        '(\n' + get_key_sh + '\n  unset ANTHROPIC_API_KEY\n'
-        + f'  export ANTHROPIC_BASE_URL="{base}" ANTHROPIC_AUTH_TOKEN="$NEURONYCH_API_KEY"\n'
-        + '  claude --model "__MODEL__"\n)'
-    )
-    claude_steps = p("Установите Claude Code по официальной инструкции, если команды claude ещё нет. "
-                     "Запускайте из папки проекта. После запуска отправьте: «Ответь OK».",
-                     "Install Claude Code from the official instructions if claude is not installed. "
-                     "Run from your project folder. Send: “Reply OK.”")
+    # Setup is local; neither the snippets nor the documentation page receive a key.
+    claude_win = claude_windows_setup(base)
+    claude_sh = claude_unix_setup(base)
+    claude_steps = p(
+        "Один раз скопируйте команду для своей ОС: она установит Claude Code при необходимости, "
+        "сохранит настройки и запустит приложение. Введите ключ только один раз. "
+        "Далее запускайте Claude Code как обычно. Для Windows можно скачать и открыть CMD-файл. "
+        "Windows хранит ключ с DPAPI; "
+        "macOS/Linux — в локальном файле с правами 0600 (не зашифрован), нужен Python 3.",
+        "Copy the setup command once. It installs Claude Code if needed, saves your configuration "
+        "and launches it. Enter the key once, then reopen Claude Code normally. "
+        "On Windows you can download and open the CMD file. Windows uses DPAPI; "
+        "macOS/Linux use a local 0600 file (not encrypted) and require Python 3.")
     card("claude-code", "Claude Code", "Windows · macOS · Linux", "messages",
-         claude_steps + command_blocks(claude_win, claude_sh, "messages"))
+         claude_steps + copy("Windows · PowerShell", claude_win, "messages", "neuronych-claude.cmd")
+         + copy("macOS / Linux · Bash", claude_sh, "messages", "neuronych-claude.sh"))
     card("claude-vscode", "Claude Code в VS Code" if lang == "ru" else "Claude Code in VS Code",
          "VS Code · Terminal", "messages",
          p("Откройте встроенный терминал VS Code (Terminal → New Terminal) и выполните команду. "
@@ -350,11 +353,21 @@ def render_agent_guides(base_url, lang, public_slugs):
            "If your version exposes OpenAI API Key and Override OpenAI Base URL, use Chat Completions and "
            "a model from the matching list above. Agent, bundled tools and completion support are not verified. "
            "If those fields are unavailable, use Cline.") + fields())
-    card("claude-desktop", "Claude Desktop / Claude App", "Windows · macOS", None,
-         p("Обычный вход Claude не даёт универсального поля Base URL. Управляемый Desktop Gateway — отдельный "
-           "enterprise-сценарий; полная совместимость не подтверждена. Для личного ключа используйте Claude Code.",
-           "Ordinary Claude sign-in does not expose a universal Base URL. Managed Desktop Gateway is a separate "
-           "enterprise scenario; full compatibility is unverified. For a personal key use Claude Code."))
+    card("claude-desktop", "Claude Desktop / Claude App", "Windows · macOS · Linux", "messages",
+         p("Не вводите ключ Нейроныча на обычном экране входа Claude API. "
+           "В меню приложения выберите Help → Troubleshooting → Enable Developer Mode, "
+           "затем Developer → Configure Third-Party Inference. Выберите Import configuration "
+           "и импортируйте JSON-профиль ниже (сохраните его как neuronych.json). "
+           "В Connection указан Gateway и Static API key: введите ключ только там, "
+           "нажмите Test connection, Apply Changes и Save & Restart. "
+           "После сохранения повторный ввод ключа не нужен; совместимость Desktop ещё проверяется.",
+           "Do not enter your Neuronych key on the normal Claude API sign-in screen. "
+           "Open Help → Troubleshooting → Enable Developer Mode, then Developer → Configure Third-Party Inference. "
+           "Choose Import configuration and import this JSON profile (save it as neuronych.json). "
+           "In Connection, Gateway and Static API key are preselected: enter the key there, "
+           "then Test connection, Apply Changes and Save & Restart. The app saves the key; "
+           "Desktop compatibility is still being verified.")
+         + copy("neuronych.json", claude_desktop_profile(base), "messages", "neuronych.json"))
     card("gemini", "Gemini CLI", t("Требуется адаптер Gemini", "Gemini adapter required"), None,
          p("Gemini CLI ожидает нативный Google API и его собственные пути. Текущий контракт Нейроныча "
            "не совпадает с ними. Не вставляйте ключ в Google login; используйте совместимый чат-клиент.",
