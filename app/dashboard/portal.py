@@ -601,7 +601,7 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
                 .order_by(ApiKey.created_at.desc()).limit(200)
             )
         ).scalars().all()
-        body = keys_view(keys, csrf)
+        body = keys_view(keys, csrf, language=language)
     elif section == "credits":
         latest = (
             await db.execute(
@@ -669,6 +669,7 @@ async def portal_action(
     payment_method: str = Form(""),
     payment_id: str = Form(""),
 ) -> Response:
+    from app.dashboard.account_locale import account_locale
     from app.dashboard.portal_ui import secret_page
     from app.dashboard.web import _HEADERS
 
@@ -685,7 +686,7 @@ async def portal_action(
         result = await create_new_api_key(payload, db, partner)
         if request.headers.get("accept") == "application/json":
             return JSONResponse({"apiKey": result.api_key}, headers={**_HEADERS, "Vary": "Cookie, Accept"})
-        return secret_page(partner, csrf, result.api_key)
+        return secret_page(partner, csrf, result.api_key, language=account_locale(request))
     if action == "revoke_key":
         from app.dashboard.router import deactivate_api_key
 

@@ -169,20 +169,78 @@ const notices: Record<string,string> = {
   payment_email_required:"Укажите email для чека.",
   payment_email_rejected:"Платёжный сервис не принял email. Укажите другой адрес.",
 };
-function Notice({ value }: {value:string}) {
-  const message = Object.prototype.hasOwnProperty.call(notices,value) ? notices[value] : undefined;
+function Notice({ value, updatedText }: {value:string;updatedText?:string}) {
+  const message = value === "updated" && updatedText
+    ? updatedText : Object.prototype.hasOwnProperty.call(notices,value) ? notices[value] : undefined;
   return message ? <p role={value==="updated"?"status":"alert"} className={"rounded-xl border border-cult-border p-4 text-sm "+(value==="updated"?"text-acid":"text-red-300")}>{message}</p> : null;
 }
-function KeysView({data}:{data:KeysData}) {
+const keyCopy = {
+  ru: {
+    title: "API-ключи",
+    description: "Отдельные ключи для интеграций и настройка webhook.",
+    created: "API-ключ создан",
+    createTitle: "Создать новый ключ",
+    once: "Полное значение показывается только один раз. Сохраните его в менеджере секретов.",
+    copied: "Скопировано",
+    copy: "Копировать ключ",
+    done: "Готово",
+    name: "Название ключа",
+    creating: "Создаём…",
+    create: "Создать ключ",
+    list: "Ваши ключи",
+    active: "Активен",
+    disabled: "Отключён",
+    notConfigured: "Не настроен",
+    configure: "Настроить webhook",
+    signingSecret: "Секрет подписи (новый, необязательно)",
+    saveWebhook: "Сохранить webhook",
+    revokeConfirm: "Отозвать этот API-ключ? Это действие необратимо.",
+    revoke: "Отозвать",
+    empty: "Создайте первый API-ключ.",
+    createError: "Не удалось получить новый ключ. Проверьте список ключей перед повторной попыткой.",
+    copyError: "Не удалось скопировать. Выделите ключ вручную.",
+    updated: "Изменения сохранены",
+    activeCount: (count:number) => `${count} активных`,
+  },
+  en: {
+    title: "API keys",
+    description: "Separate keys for integrations and webhook configuration.",
+    created: "API key created",
+    createTitle: "Create a new key",
+    once: "The full key is shown once. Save it in your secrets manager.",
+    copied: "Copied",
+    copy: "Copy key",
+    done: "Done",
+    name: "Key name",
+    creating: "Creating…",
+    create: "Create key",
+    list: "Your keys",
+    active: "Active",
+    disabled: "Disabled",
+    notConfigured: "Not configured",
+    configure: "Configure webhook",
+    signingSecret: "Signing secret (new, optional)",
+    saveWebhook: "Save webhook",
+    revokeConfirm: "Revoke this API key? This cannot be undone.",
+    revoke: "Revoke",
+    empty: "Create your first API key.",
+    createError: "Could not retrieve the new key. Check your key list before retrying.",
+    copyError: "Could not copy the key. Select and copy it manually.",
+    updated: "Changes saved",
+    activeCount: (count:number) => `${count} active`,
+  },
+};
+function KeysView({data,english}:{data:KeysData;english:boolean}) {
+  const copyText = keyCopy[english ? "en" : "ru"];
   const [secret,setSecret] = useState<string|null>(null);
   const [pending,setPending] = useState(false);
-  const [error,setError] = useState("");
+  const [error,setError] = useState<"createError"|"copyError"|null>(null);
   const [copied,setCopied] = useState(false);
   const busy = useRef(false);
   async function create(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy.current || secret) return;
-    busy.current=true; setPending(true); setError("");
+    busy.current=true; setPending(true); setError(null);
     const body = new URLSearchParams();
     for (const [key,value] of new FormData(event.currentTarget).entries()) if (typeof value === "string") body.set(key,value);
     try {
@@ -192,42 +250,42 @@ function KeysView({data}:{data:KeysData}) {
       if (!result.apiKey) throw Error("invalid response");
       setSecret(result.apiKey);
     } catch {
-      setError("Не удалось получить новый ключ. Проверьте список ключей перед повторной попыткой.");
+      setError("createError");
     } finally {busy.current=false;setPending(false);}
   }
   async function copy() {
     if (!secret) return;
     try { await navigator.clipboard.writeText(secret); setCopied(true); }
-    catch { setError("Не удалось скопировать. Выделите ключ вручную."); }
+    catch { setError("copyError"); }
   }
   return <div className="space-y-5">
-    <Heading title="API-ключи" description="Отдельные ключи для интеграций и настройка webhook."/>
-    <Notice value={data.notice}/>
-    <Panel title={secret?"API-ключ создан":"Создать новый ключ"} subtitle="Полное значение показывается только один раз. Сохраните его в менеджере секретов.">
+    <Heading title={copyText.title} description={copyText.description}/>
+    <Notice value={data.notice} updatedText={copyText.updated}/>
+    <Panel title={secret?copyText.created:copyText.createTitle} subtitle={copyText.once}>
       {secret ? <div className="space-y-4">
         <code data-native-cursor className="block select-all break-all border border-cult-border p-4 text-sm" data-testid="new-api-key">{secret}</code>
-        <div className="flex flex-wrap gap-3"><button className={primaryButton} type="button" onClick={()=>void copy()}>{copied?"Скопировано":"Копировать ключ"}</button>
-        <button className={button} type="button" onClick={()=>{setSecret(null);navigateCabinet(workspaceHref("keys"), true);}}>Готово</button></div>
+        <div className="flex flex-wrap gap-3"><button className={primaryButton} type="button" onClick={()=>void copy()}>{copied?copyText.copied:copyText.copy}</button>
+        <button className={button} type="button" onClick={()=>{setSecret(null);navigateCabinet(workspaceHref("keys", english ? {lang:"en"} : {}), true);}}>{copyText.done}</button></div>
       </div> : <form onSubmit={create} className="flex flex-wrap items-end gap-3">
         <ActionFields csrf={data.csrf} action="create_key"/>
-        <label className={labelClass+" flex-1 basis-52"}>Название ключа<input className={field+" mt-2"} name="name" minLength={2} maxLength={120} required placeholder="Production backend"/></label>
-        <button className={primaryButton} disabled={pending}>{pending?"Создаём…":"Создать ключ"}</button>
+        <label className={labelClass+" flex-1 basis-52"}>{copyText.name}<input className={field+" mt-2"} name="name" minLength={2} maxLength={120} required placeholder="Production backend"/></label>
+        <button className={primaryButton} disabled={pending}>{pending?copyText.creating:copyText.create}</button>
       </form>}
-      {error && <p role="alert" className="mt-4 text-sm text-red-300">{error}</p>}
+      {error && <p role="alert" className="mt-4 text-sm text-red-300">{copyText[error]}</p>}
     </Panel>
-    <Panel title="Ваши ключи" subtitle={data.keys.filter(key=>key.active).length+" активных"}>
+    <Panel title={copyText.list} subtitle={copyText.activeCount(data.keys.filter(key=>key.active).length)}>
       {data.keys.length ? <div className="grid gap-3 xl:grid-cols-2">{data.keys.map(key=><article key={key.id} className="min-w-0 rounded-xl border border-cult-border p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap justify-between gap-2"><h3 className="min-w-0 break-words font-medium">{key.name}</h3><span className={key.active?"text-sm text-acid":"text-sm text-cult-muted"}>{key.active?"Активен":"Отключён"}</span></div>
+        <div className="flex flex-wrap justify-between gap-2"><h3 className="min-w-0 break-words font-medium">{key.name}</h3><span className={key.active?"text-sm text-acid":"text-sm text-cult-muted"}>{key.active?copyText.active:copyText.disabled}</span></div>
         <p className="break-all font-mono text-sm">{key.prefix}••••••</p><p className="text-xs text-cult-muted">{date(key.createdAt)} UTC</p>
-        <p className="break-all text-xs text-cult-muted">Webhook: {key.webhookUrl||"Не настроен"}</p>
-        {key.active && <><details className="border-t border-cult-border pt-3"><summary className="cursor-pointer text-sm text-acid">Настроить webhook</summary>
+        <p className="break-all text-xs text-cult-muted">Webhook: {key.webhookUrl||copyText.notConfigured}</p>
+        {key.active && <><details className="border-t border-cult-border pt-3"><summary className="cursor-pointer text-sm text-acid">{copyText.configure}</summary>
           <form action="/cabinet/action" method="post" className="mt-4 space-y-4"><ActionFields csrf={data.csrf} action="set_webhook"/><input type="hidden" name="key_id" value={key.id}/>
           <label className={labelClass}>HTTPS webhook URL<input className={field+" mt-2"} type="url" name="webhook_url" defaultValue={key.webhookUrl} maxLength={2048} placeholder="https://example.com/webhook"/></label>
-          <label className={labelClass}>Секрет подписи (новый, необязательно)<input className={field+" mt-2"} type="password" name="webhook_secret" minLength={16} maxLength={4096} autoComplete="new-password"/></label>
-          <button className={button}>Сохранить webhook</button></form></details>
-          <form action="/cabinet/action" method="post" onSubmit={event=>{if(!window.confirm("Отозвать этот API-ключ? Это действие необратимо."))event.preventDefault();}}>
-            <ActionFields csrf={data.csrf} action="revoke_key"/><input type="hidden" name="key_id" value={key.id}/><button className={button+" text-red-300"}>Отозвать</button></form></>}
-      </article>)}</div>:<Empty>Создайте первый API-ключ.</Empty>}
+          <label className={labelClass}>{copyText.signingSecret}<input className={field+" mt-2"} type="password" name="webhook_secret" minLength={16} maxLength={4096} autoComplete="new-password"/></label>
+          <button className={button}>{copyText.saveWebhook}</button></form></details>
+          <form action="/cabinet/action" method="post" onSubmit={event=>{if(!window.confirm(copyText.revokeConfirm))event.preventDefault();}}>
+            <ActionFields csrf={data.csrf} action="revoke_key"/><input type="hidden" name="key_id" value={key.id}/><button className={button+" text-red-300"}>{copyText.revoke}</button></form></>}
+      </article>)}</div>:<Empty>{copyText.empty}</Empty>}
     </Panel>
   </div>;
 }
@@ -340,7 +398,7 @@ export default function Workspace({ data, english = false }: { data: WorkspaceDa
   if (data.section === "playground") return <PlaygroundView csrf={data.csrf} selectedModel={data.modelId} initialGeneration={data.generationId} scope={data.scope}/>;
   if (data.section === "referrals") return <ReferralsView data={data}/>;
   if (data.section === "notifications") return <NotificationsView data={data}/>;
-  if (data.section === "keys") return <KeysView data={data}/>;
+  if (data.section === "keys") return <KeysView data={data} english={english}/>;
   if (data.section === "settings") return <SettingsView data={data} english={english}/>;
   if (data.section === "credits") return <CreditsView data={data} english={english}/>;
   if (data.section === "invoices") return <InvoicesView data={data} english={english}/>;
