@@ -13,6 +13,9 @@ from app.infrastructure.types import utc_created_at, uuid_pk
 class BotDialog(Base):
     __tablename__ = "bot_dialogs"
     telegram_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    # NULL first_seen_at marks an existing dialog with unmeasured acquisition history.
+    first_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    first_start_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     # Last observed Telegram username, normalized for exact case-insensitive search.
     telegram_username: Mapped[str | None] = mapped_column(String(32), index=True)
     state: Mapped[str] = mapped_column(String(80), default="menu", nullable=False)
