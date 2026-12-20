@@ -195,15 +195,105 @@ def render_agent_guides(base_url, lang, public_slugs):
            "Select the added model in chat. BYOK does not replace GitHub for inline completions. "
            "Availability depends on VS Code version and organization policy.")
          + fields(endpoint=v1 + "/chat/completions") + copy("Base URL", v1))
-    card("openclaw", "OpenClaw", "Windows / WSL · macOS · Linux", "chat/completions",
-         p("Откройте терминал с установленным OpenClaw. Скопируйте команду мастера настройки; "
-           "URL и модель уже подставлены. Выберите Custom Provider, "
-           "OpenAI-compatible. Введите поля ниже, затем выберите модель как основную.",
-           "With OpenClaw installed, copy the wizard command with URL and model prefilled. "
-           "Choose Custom Provider, OpenAI-compatible. "
-           "Enter these fields, then select the model as primary.")
-         + copy("Terminal", f'openclaw onboard --auth-choice custom-api-key --custom-base-url "{v1}" '
-                '--custom-model-id "__MODEL__" --custom-compatibility openai', "chat/completions") + fields())
+    openclaw_protocols = (
+        ("messages", "anthropic", "neuronych-claude", "Claude · Anthropic Messages"),
+        ("responses", "openai-responses", "neuronych-gpt", "GPT · OpenAI Responses"),
+        ("chat/completions", "openai", "neuronych-chat", "OpenAI Chat Completions"),
+    )
+    openclaw_content = p(
+        "Откройте терминал с установленным OpenClaw. Выберите семейство моделей ниже, затем "
+        "скопируйте команду мастера настройки. Введите ключ при запросе. Если мастер откроет "
+        "ручной выбор, выберите Custom Provider и укажите соответствующий протокол и поля.",
+        "With OpenClaw installed, choose a model family below and copy the setup wizard command. "
+        "Enter the key when prompted. If the wizard requires manual selection, choose Custom Provider "
+        "and enter the matching protocol and fields.",
+    )
+    for protocol, compatibility, provider_id, label in openclaw_protocols:
+        if not by_protocol[protocol]:
+            continue
+        openclaw_content += (
+            f"<h3>{escape(label)}</h3>"
+            + copy(
+                "Terminal",
+                f'openclaw onboard --auth-choice custom-api-key --custom-base-url "{v1}" '
+                f'--custom-model-id "__MODEL__" --custom-provider-id {provider_id} '
+                f'--custom-compatibility {compatibility}',
+                protocol,
+            )
+            + copy("Provider ID", provider_id)
+            + fields(protocol)
+            + copy(
+                t("Проверить подключение", "Test connection"),
+                f'openclaw infer model run --local --model "{provider_id}/__MODEL__" --prompt "Reply OK"',
+                protocol,
+            )
+        )
+    if by_protocol["messages"]:
+        # A standalone first request, without modifying an existing OpenClaw profile or starting a gateway.
+        smoke_config = json.dumps({
+            "models": {"mode": "merge", "providers": {"neuronych-claude": {
+                "baseUrl": v1, "apiKey": "$" + "{NEURONYCH_API_KEY}", "api": "anthropic-messages",
+                "models": [{"id": "__MODEL__", "name": "__MODEL__"}],
+            }}},
+            "agents": {"defaults": {"model": {"primary": "neuronych-claude/__MODEL__"}, "workspace": ""}},
+            "gateway": {"mode": "local"},
+        }, indent=2)
+        smoke_test = 'openclaw infer model run --local --model "neuronych-claude/__MODEL__" --prompt "Reply OK"'
+        smoke_win = (
+            '& {\n'
+            '  $oldState = $env:OPENCLAW_STATE_DIR; $oldConfig = $env:OPENCLAW_CONFIG_PATH\n'
+            '  $oldKey = $env:NEURONYCH_API_KEY\n'
+            '  try {\n'
+            '    $root = Join-Path ([IO.Path]::GetTempPath()) ("neuronych-openclaw-" + [guid]::NewGuid())\n'
+            '    [IO.Directory]::CreateDirectory($root) | Out-Null\n'
+            '    $env:OPENCLAW_STATE_DIR = $root; $env:OPENCLAW_CONFIG_PATH = Join-Path $root "openclaw.json"\n'
+            f'    {get_key_win}\n'
+            "    $config = @'\n" + smoke_config + "\n'@ | ConvertFrom-Json\n"
+            '    $config.agents.defaults.workspace = $root\n'
+            '    [IO.File]::WriteAllText($env:OPENCLAW_CONFIG_PATH, ($config | ConvertTo-Json -Depth 20), '
+            '[Text.UTF8Encoding]::new($false))\n'
+            f'    {smoke_test}\n'
+            '  } finally {\n'
+            '    $env:OPENCLAW_STATE_DIR = $oldState; $env:OPENCLAW_CONFIG_PATH = $oldConfig\n'
+            '    $env:NEURONYCH_API_KEY = $oldKey\n'
+            '  }\n'
+            '}'
+        )
+        smoke_unix = (
+            '(\n' + get_key_sh + '\n'
+            '  export OPENCLAW_STATE_DIR="$(mktemp -d)"\n'
+            '  export OPENCLAW_CONFIG_PATH="$OPENCLAW_STATE_DIR/openclaw.json"\n'
+            "  node -e 'const fs=require(\"fs\"); const c=JSON.parse(fs.readFileSync(0,\"utf8\")); "
+            'c.agents.defaults.workspace=process.env.OPENCLAW_STATE_DIR; '
+            'fs.writeFileSync(process.env.OPENCLAW_CONFIG_PATH,JSON.stringify(c));'
+            "' <<'JSON'\n" + smoke_config + '\nJSON\n'
+            + '  ' + smoke_test + '\n)'
+        )
+        openclaw_content += (
+            f'<h3>{t("Быстрый тест Claude без настройки OpenClaw", "Quick Claude test without setup")}</h3>'
+            + p(
+                "Уже установлен OpenClaw? Скопируйте команду для своей ОС и введите API-ключ. "
+                "Будет один платный запрос к Claude в отдельной временной конфигурации, без изменения "
+                "основного профиля и запуска шлюза OpenClaw.",
+                "Already have OpenClaw? Copy the command for your OS and enter your API key. "
+                "It makes one billed Claude request with an isolated temporary configuration, without "
+                "changing your main profile or starting the OpenClaw gateway.",
+            )
+            + command_blocks(smoke_win, smoke_unix, "messages")
+        )
+    if not any(by_protocol.values()):
+        openclaw_content = p(
+            "Сейчас нет публичных моделей для OpenClaw. Проверьте каталог позже.",
+            "No public models for OpenClaw are currently available. Check the catalog later.",
+        )
+    else:
+        openclaw_content += p(
+            "Команда проверки делает один платный запрос к выбранной модели. Для уже настроенного "
+            "OpenClaw можно добавить отдельного Custom Provider, не сбрасывая текущую конфигурацию.",
+            "The test command makes one billed request to the selected model. In an existing OpenClaw "
+            "installation you can add a separate Custom Provider without resetting current settings.",
+        )
+    card("openclaw", "OpenClaw", "Claude · GPT · Chat / Windows · macOS · Linux", None, openclaw_content)
     card("hermes", "Hermes Agent", "Windows / WSL · macOS · Linux", "chat/completions",
          p("Выйдите из текущей сессии Hermes, откройте терминал и выполните команду. "
            "Выберите Custom endpoint (OpenAI-compatible), введите URL, ключ и ID модели. Запустите hermes.",
