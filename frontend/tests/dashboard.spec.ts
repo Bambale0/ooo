@@ -385,7 +385,7 @@ test("English history keeps raw status filters, exact charges and locale for res
   await page.goto("/cabinet-ui/?section=logs&lang=en");
   await expect(page.getByRole("heading",{name:"Request history"})).toBeVisible();
   await expect(page.getByLabel("Status")).toHaveValue("completed");
-  await expect(page.getByText("18.50 ₽",{exact:true})).toBeVisible();
+  await expect(page.getByText("18,50 ₽",{exact:true})).toBeVisible();
   await expect(page.getByRole("link",{name:"Next"})).toHaveAttribute("href",/lang=en&page=2/);
   await page.getByRole("link",{name:/^7bbfc891/}).click();
   await expect(page.getByRole("link",{name:"Open result in Playground"})).toHaveAttribute(
