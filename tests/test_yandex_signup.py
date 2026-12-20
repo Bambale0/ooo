@@ -219,3 +219,53 @@ async def test_two_yandex_accounts_have_distinct_ownership_without_telegram(
     assert await db_session.scalar(select(func.count()).select_from(PartnerApplication)) == 2
     assert await db_session.scalar(select(func.count()).select_from(PartnerIdentity)) == 2
     assert await db_session.scalar(select(func.count()).select_from(ConsentAcceptance)) == 4
+
+
+async def test_web_invite_claims_only_after_consent_without_telegram(browser, oauth, pool, db_session, monkeypatch):
+    from app.referrals import web_context
+    from app.referrals.models import ReferralAttribution
+    from app.referrals.service import get_or_create_profile
+    from app.referrals.web_switch import set_web_referrals
+
+    owner = Partner(company_name="Referrer", project_name="Example")
+    db_session.add(owner)
+    await db_session.flush()
+    invite = await get_or_create_profile(db_session, owner.id)
+    await set_web_referrals(db_session, enabled=True, actor_id=None)
+    await db_session.commit()
+
+    state = {}
+
+    class Store:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            pass
+
+        async def get(self, key):
+            return state.get(key)
+
+        async def set(self, key, value, **kwargs):
+            state[key] = value
+            return True
+
+    monkeypatch.setattr(web_context, "_client", Store)
+    landing = await browser.get(f"/r/{invite.code}")
+    assert landing.status_code == 303 and landing.headers["location"] == "/cabinet"
+    fields = await signup_form(browser)
+    rejected = await browser.post("/cabinet/yandex/register", data={**fields, "accepted_privacy": ""},
+                                  headers={"origin": "https://testserver"})
+    assert rejected.status_code == 422
+    notice = "сохраняет приглашение на 24 часа"
+    assert notice in rejected.text
+    assert notice in (await browser.get("/cabinet/yandex/register")).text
+    assert invite.code not in rejected.text
+    assert await db_session.scalar(select(ReferralAttribution)) is None
+    response = await browser.post("/cabinet/yandex/register", data=fields, headers={"origin": "https://testserver"})
+    assert response.status_code == 200
+    assert web_context.COOKIE not in browser.cookies
+    partner_id = await web._read_session(browser.cookies[web._SESSION_COOKIE])
+    row = await db_session.scalar(select(ReferralAttribution))
+    assert row.referred_partner_id == partner_id and row.referred_telegram_id is None
+    assert row.referrer_partner_id == owner.id

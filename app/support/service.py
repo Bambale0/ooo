@@ -94,6 +94,7 @@ async def append_message(db, ticket: SupportTicket, message, *, telegram_id: str
         recipient,
         f"Новое сообщение в обращении {ticket.id}. Откройте раздел «Поддержка».\n{text_value[:1800]}",
         f"support-message:{row.id}",
+        translation=("notice.support_message", ticket.id, text_value[:1800],),
     )
 
 
