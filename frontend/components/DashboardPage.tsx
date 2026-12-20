@@ -387,6 +387,7 @@ export default function DashboardPage({ onSettled }: { onSettled?: () => void } 
       if (value) params.set(key, value);
     }
     if (isWorkspace) params.set("section", section);
+    if (useEnglish) params.set("lang", "en");
     const fallback = new URLSearchParams(params);
     fallback.set("section", isWorkspace ? section : "integration");
     fallback.set("ui", "classic");

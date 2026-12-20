@@ -124,9 +124,12 @@ def _dt(value: object) -> str:
     return aware.strftime("%d.%m.%Y %H:%M")
 
 
-def _status(value: str) -> str:
+def _status(value: str, language: str = "ru") -> str:
+    from app.dashboard.billing_locale import EN_STATUS
+
+    label = EN_STATUS.get(value) if language == "en" else None
     style = "positive" if value in _SUCCESS else "negative" if value in _ERROR else "neutral"
-    return f'<span class="tag tag-{style}">{_e(_STATUS.get(value, value))}</span>'
+    return f'<span class="tag tag-{style}">{_e(label or _STATUS.get(value, value))}</span>'
 
 
 def _table(columns: tuple[str, ...], rows: list[tuple[str, ...]], message: str) -> str:
@@ -658,41 +661,95 @@ def keys_view(keys: list[ApiKey], csrf: str) -> str:
     )
 
 
-def credits_view(partner: Partner, invoices: list[PaymentInvoice], csrf: str, idempotency: str) -> str:
-    from app.payments.methods import LABELS, available_methods, checkout_label
+_BILLING_EN = {
+    'Способ оплаты': 'Payment method',
+    'БИЛЛИНГ / CREDITS': 'BILLING / CREDITS',
+    'Баланс и пополнение': 'Balance and top-up',
+    'Без скрытых списаний: история всех операций доступна в кабинете.': 'View all transactions in your dashboard.',
+    'Баланс': 'Balance',
+    'Доступные средства': 'Available funds',
+    'Кредитный лимит': 'Credit limit',
+    'Установлен администратором': 'Set by an administrator',
+    'Доступно': 'Available',
+    'Баланс + кредитный лимит': 'Balance + credit limit',
+    'Пополнить баланс': 'Top up balance',
+    'Создайте счёт через подключённого платёжного провайдера. ': (
+        'Create an invoice with an available payment provider. '
+    ),
+    'Зачисление выполняется только после подтверждения оплаты.': 'Funds are credited only after payment is confirmed.',
+    'Сумма, ₽ ': 'Amount, ₽ ',
+    'Email для чека': 'Receipt email',
+    'Создать счёт': 'Create invoice',
+    'Оплатить': 'Pay',
+    'К оплате: ': 'Checkout amount: ',
+    'Недавние счета': 'Recent invoices',
+    'Обновите страницу для актуального статуса.': 'Refresh to view the current status.',
+    'Все счета': 'All invoices',
+    'Создан': 'Created',
+    'Сумма': 'Amount',
+    'Статус': 'Status',
+    'Оплата': 'Payment',
+    'Счетов пока нет.': 'No invoices yet.',
+    'БИЛЛИНГ / INVOICES': 'BILLING / INVOICES',
+    'Счета': 'Invoices',
+    'История выставления счетов и статусы поступления средств.': 'Track invoices and when funds are credited.',
+    'Новый счёт': 'New invoice',
+    'Перейти к оплате': 'Go to payment',
+    'Отменить этот счёт?': 'Cancel this invoice?',
+    'Отменить': 'Cancel',
+    'Все': 'All',
+    'Фильтровать': 'Filter',
+    'Экспорт CSV': 'Export CSV',
+    'Счёт': 'Invoice',
+    'Провайдер': 'Provider',
+    'Действия': 'Actions',
+    'Счета ещё не создавались.': 'No invoices created yet.',
+}
+
+
+def credits_view(
+    partner: Partner, invoices: list[PaymentInvoice], csrf: str, idempotency: str,
+    *, language: str = "ru",
+) -> str:
+    from app.dashboard.billing_locale import payment_method_label
+    from app.payments.methods import available_methods, checkout_label
+
+    def label(value: str) -> str:
+        return _BILLING_EN.get(value, value) if language == "en" else value
 
     choices = available_methods()
     method_select = ""
     if choices:
         default = get_settings().payment_provider
         options = "".join(
-            f'<option value="{_e(method)}" {"selected" if method == default else ""}>{_e(LABELS[method])}</option>'
+            f'<option value="{_e(method)}" {"selected" if method == default else ""}>'
+            f'{_e(payment_method_label(method, language))}</option>'
             for method in choices
         )
-        method_select = f'<label>Способ оплаты<select name="payment_method">{options}</select></label>'
+        method_select = f'<label>{label("Способ оплаты")}<select name="payment_method">{options}</select></label>'
     title = _heading(
-        "БИЛЛИНГ / CREDITS", "Баланс и пополнение",
-        "Без скрытых списаний: история всех операций доступна в кабинете.",
+        label("БИЛЛИНГ / CREDITS"), label("Баланс и пополнение"),
+        label("Без скрытых списаний: история всех операций доступна в кабинете."),
     )
     stats = _stats([
-        ("Баланс", _rub(partner.balance_rub), "Доступные средства"),
-        ("Кредитный лимит", _rub(partner.credit_limit_rub), "Установлен администратором"),
-        ("Доступно", _rub(partner.available_balance_rub), "Баланс + кредитный лимит"),
+        (label("Баланс"), _rub(partner.balance_rub), label("Доступные средства")),
+        (label("Кредитный лимит"), _rub(partner.credit_limit_rub), label("Установлен администратором")),
+        (label("Доступно"), _rub(partner.available_balance_rub), label("Баланс + кредитный лимит")),
     ])
     form = (
-        '<section class="surface action-surface"><div><h2>Пополнить баланс</h2>'
-        '<p>Создайте счёт через подключённого платёжного провайдера. '
-        'Зачисление выполняется только после подтверждения оплаты.</p></div>'
+        f'<section class="surface action-surface"><div><h2>{label("Пополнить баланс")}</h2>'
+        f'<p>{label("Создайте счёт через подключённого платёжного провайдера. ")}'
+        f'{label("Зачисление выполняется только после подтверждения оплаты.")}</p></div>'
         '<form class="topup-form" method="post" action="/cabinet/action">'
         '<input type="hidden" name="action" value="create_invoice">'
         f'<input type="hidden" name="csrf" value="{_e(csrf)}">'
         f'<input type="hidden" name="idempotency_key" value="{_e(idempotency)}">'
-        '<label>Сумма, ₽ <input type="number" name="requested_rub" min="1000" step="1"'
+        f'<label>{label("Сумма, ₽ ")}<input type="number" name="requested_rub" min="1000" step="1"'
         ' value="1000" required></label>'
         + method_select
-        + '<label>Email для чека<input type="email" name="buyer_email"'
+        + f'<label>{label("Email для чека")}<input type="email" name="buyer_email"'
         f' value="{_e(partner.payment_email or "")}" placeholder="email@example.com" autocomplete="email"></label>'
-        '<button type="submit" class="button button-primary">Создать счёт →</button>'
+        f'<button type="submit" class="button button-primary">{label("Создать счёт")} →</button>'
         '</form></section>'
     )
     rows = []
@@ -701,31 +758,38 @@ def credits_view(partner: Partner, invoices: list[PaymentInvoice], csrf: str, id
         if inv.invoice_url and inv.invoice_url.startswith("https://"):
             link = (
                 f'<a class="text-link" href="{_e(inv.invoice_url)}"'
-                ' target="_blank" rel="noopener noreferrer">Оплатить ↗</a>'
+                f' target="_blank" rel="noopener noreferrer">{label("Оплатить")} ↗</a>'
             )
         rows.append((
             _e(_dt(inv.created_at)),
             f'<strong>{_e(_rub(inv.requested_rub))}</strong>'
-            f'<small class="model-id">К оплате: {_e(checkout_label(inv))}</small>',
-            _status(inv.status),
+            f'<small class="model-id">{label("К оплате: ")}{_e(checkout_label(inv))}</small>',
+            _status(inv.status, language),
             link,
         ))
     return (
         title + stats + form + '<section class="surface"><div class="section-top"><div>'
-        '<h2>Недавние счета</h2><p>Обновите страницу для актуального статуса.</p></div>'
-        '<a class="text-link" href="/cabinet?section=invoices">Все счета ↗</a></div>'
-        + _table(("Создан", "Сумма", "Статус", "Оплата"), rows, "Счетов пока нет.")
+        f'<h2>Недавние счета</h2><p>{label("Обновите страницу для актуального статуса.")}</p></div>'
+        f'<a class="text-link" href="/cabinet?section=invoices">{label("Все счета")} ↗</a></div>'
+        + _table(tuple(map(label, ("Создан", "Сумма", "Статус", "Оплата"))), rows, label("Счетов пока нет."))
         + "</section>"
     )
 
 
-def invoices_view(items: list[PaymentInvoice], total: int, current: int, selected_status: str, csrf: str) -> str:
-    from app.payments.methods import LABELS, checkout_label, invoice_method
+def invoices_view(
+    items: list[PaymentInvoice], total: int, current: int, selected_status: str, csrf: str,
+    *, language: str = "ru",
+) -> str:
+    from app.dashboard.billing_locale import EN_STATUS, payment_method_label
+    from app.payments.methods import checkout_label, invoice_method
+
+    def label(value: str) -> str:
+        return _BILLING_EN.get(value, value) if language == "en" else value
 
     title = _heading(
-        "БИЛЛИНГ / INVOICES", "Счета",
-        "История выставления счетов и статусы поступления средств.",
-        '<a class="button button-primary" href="/cabinet?section=credits">+ Новый счёт</a>',
+        label("БИЛЛИНГ / INVOICES"), label("Счета"),
+        label("История выставления счетов и статусы поступления средств."),
+        f'<a class="button button-primary" href="/cabinet?section=credits">+ {label("Новый счёт")}</a>',
     )
     rows = []
     for inv in items:
@@ -733,42 +797,46 @@ def invoices_view(items: list[PaymentInvoice], total: int, current: int, selecte
         if inv.invoice_url and inv.invoice_url.startswith("https://"):
             link = (
                 f'<a class="text-link" target="_blank" rel="noopener noreferrer"'
-                f' href="{_e(inv.invoice_url)}">Перейти к оплате ↗</a>'
+                f' href="{_e(inv.invoice_url)}">{label("Перейти к оплате")} ↗</a>'
             )
         cancel = ""
         if inv.status == "active" and inv.provider == "crypto_pay":
             cancel = (
-                '<form method="post" action="/cabinet/action" data-confirm="Отменить этот счёт?">'
+                f'<form method="post" action="/cabinet/action" data-confirm="{label("Отменить этот счёт?")}">'
                 '<input type="hidden" name="action" value="cancel_invoice">'
                 f'<input type="hidden" name="csrf" value="{_e(csrf)}">'
                 f'<input type="hidden" name="payment_id" value="{_e(inv.id)}">'
-                '<button type="submit" class="button-link-danger">Отменить</button></form>'
+                f'<button type="submit" class="button-link-danger">{label("Отменить")}</button></form>'
             )
         rows.append((
             f'<code>{_e(inv.id[:8])}…</code><small class="model-id">{_e(_dt(inv.created_at))} UTC</small>',
-            _e(LABELS.get(invoice_method(inv), inv.provider)),
+            _e(payment_method_label(invoice_method(inv), language, inv.provider)),
             f'<strong>{_e(_rub(inv.requested_rub))}</strong>'
-            f'<small class="model-id">К оплате: {_e(checkout_label(inv))}</small>',
-            _status(inv.status),
+            f'<small class="model-id">{label("К оплате: ")}{_e(checkout_label(inv))}</small>',
+            _status(inv.status, language),
             link + cancel,
         ))
     filters = (
         '<form action="/cabinet" method="get" class="filterbar">'
         '<input type="hidden" name="section" value="invoices">'
-        '<label>Статус<select name="status">'
+        f'<label>{label("Статус")}<select name="status">'
         + "".join(
-            f'<option value="{_e(v)}" {"selected" if v == selected_status else ""}>{_e(t)}</option>'
+            f'<option value="{_e(v)}" {"selected" if v == selected_status else ""}>'
+            f'{_e(EN_STATUS.get(v, t) if language == "en" else t)}</option>'
             for v, t in (
-                ("", "Все"), ("active", "Ожидает оплаты"), ("paid", "Оплачен"),
+                ("", label("Все")), ("active", "Ожидает оплаты"), ("paid", "Оплачен"),
                 ("credited", "Зачислен"), ("expired", "Истёк"), ("refunded", "Возвращён"),
             )
         )
-        + '</select></label><button class="button button-secondary">Фильтровать</button>'
-        '<a class="text-link" href="/cabinet/export/invoices">↓ Экспорт CSV</a></form>'
+        + f'</select></label><button class="button button-secondary">{label("Фильтровать")}</button>'
+        f'<a class="text-link" href="/cabinet/export/invoices">↓ {label("Экспорт CSV")}</a></form>'
     )
     return (
         title + '<section class="surface">' + filters
-        + _table(("Счёт", "Провайдер", "Сумма", "Статус", "Действия"), rows, "Счета ещё не создавались.")
+        + _table(
+            tuple(map(label, ("Счёт", "Провайдер", "Сумма", "Статус", "Действия"))),
+            rows, label("Счета ещё не создавались."),
+        )
         + _pagination("invoices", total, current, extra=f"&status={quote(selected_status)}")
         + "</section>"
     )
