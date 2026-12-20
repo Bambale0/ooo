@@ -54,3 +54,10 @@ After a timeout or cancel, resume with the existing request ID, not a new POST.
 iterators. Cancel with AbortSignal or break out of the loop. Ambiguous failures
 retain the original persisted key and do not send another paid POST.
 `getBalance` and `listMyPricing` return money as the API's decimal strings.
+
+
+`editImageFiles` accepts form strings plus ordered blobs with file names, and
+sends repeated multipart `image[]` parts using one key. `createMediaUpload`
+only requests a signed ticket with JSON metadata. PUT to the ticket URL
+using a separate HTTP client with no API key and redirects disabled. Avoid
+logging the signed URLs.

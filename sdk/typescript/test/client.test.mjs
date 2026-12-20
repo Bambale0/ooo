@@ -170,3 +170,37 @@ test("balance and personal rates stay decimal strings", async () => {
   assert.deepEqual(await client.getBalance(), { balance_rub: "10.50" });
   assert.deepEqual(await client.listMyPricing(), [{ price_rub: "2.50" }]);
 });
+
+test("multipart edits preserve image order and the ticket never contacts storage", async () => {
+  let calls = 0;
+  const client = new Client({
+    baseUrl: "https://example.invalid", apiKey: "test-key",
+    fetch: async (url, init) => {
+      calls++;
+      assert.equal(init.redirect, "manual");
+      if (url.endsWith("/images/edits")) {
+        assert.equal(init.headers["Idempotency-Key"], "persisted-operation");
+        assert.equal(init.headers["Content-Type"], undefined);
+        assert.equal(init.body.get("model"), "fixture");
+        assert.deepEqual(init.body.getAll("image[]").map((file) => file.name), ["a.png", "b.png"]);
+        return Response.json({ data: [] });
+      }
+      assert.equal(url, "https://example.invalid/v1/media/uploads");
+      assert.equal(init.headers["Idempotency-Key"], undefined);
+      assert.equal(init.method, "POST");
+      return Response.json({
+        upload_url: "https://storage.example.invalid/put", media_url: "https://storage.example.invalid/get",
+        upload_expires_at: "2026-01-01", expires_at: "2026-01-08",
+      }, { status: 201 });
+    },
+  });
+  const image = new Blob(["fixture"], { type: "image/png" });
+  assert.deepEqual(await client.editImageFiles({ model: "fixture" }, [
+    { name: "a.png", body: image }, { name: "b.png", body: image },
+  ], "persisted-operation"), { data: [] });
+  const ticket = await client.createMediaUpload({
+    model: "fixture", type: "image", content_type: "image/png", size_bytes: 7,
+  });
+  assert.equal(ticket.upload_url, "https://storage.example.invalid/put");
+  assert.equal(calls, 2);
+});

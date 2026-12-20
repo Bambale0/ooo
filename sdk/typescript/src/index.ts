@@ -38,6 +38,25 @@ export interface GenerationInput extends JsonObject {
 
 export type GenerationResult<Field extends string> = JsonObject & Record<Field, unknown[]>;
 
+export interface ImageFile {
+  name: string;
+  body: Blob;
+}
+
+export interface MediaUploadInput {
+  model: string;
+  type: "image" | "video" | "audio";
+  content_type: string;
+  size_bytes: number;
+}
+
+export interface MediaUploadTicket extends JsonObject {
+  upload_url: string;
+  media_url: string;
+  upload_expires_at: string;
+  expires_at: string;
+}
+
 export interface VideoInput extends JsonObject {
   model: string;
 }
@@ -130,7 +149,7 @@ export class Client {
   }
 
   async #request(
-    path: string, options: RequestOptions, body?: string, key?: string, raw = false,
+    path: string, options: RequestOptions, body?: string | FormData, key?: string, raw = false,
   ): Promise<unknown> {
     if (options.signal?.aborted) throw new TransportError("API request aborted before it was sent");
     const timeoutSignal = AbortSignal.timeout(this.#timeoutMs);
@@ -138,10 +157,11 @@ export class Client {
     let response: Response;
     try {
       response = await this.#fetch(this.#baseUrl + path, {
-        method: key ? "POST" : "GET",
+        method: body !== undefined ? "POST" : "GET",
         headers: {
           Authorization: `Bearer ${this.#apiKey}`,
-          ...(key ? { "Idempotency-Key": key, "Content-Type": "application/json" } : {}),
+          ...(key ? { "Idempotency-Key": key } : {}),
+          ...(typeof body === "string" ? { "Content-Type": "application/json" } : {}),
         },
         body,
         signal,
@@ -279,6 +299,35 @@ export class Client {
     const value = await this.#request("/api/v1/catalog/pricing/me", options);
     if (!Array.isArray(value) || !value.every(object)) throw new ProtocolError("Unexpected pricing response");
     return value;
+  }
+
+  async editImageFiles(
+    fields: Record<string, string>, images: ImageFile[], key: string, options: RequestOptions = {},
+  ): Promise<GenerationResult<"data">> {
+    if (!fields.model) throw new TypeError("select a model explicitly");
+    if (!idempotency.test(key)) throw new TypeError("invalid idempotency key format");
+    if ("stream" in fields || Object.values(fields).some((value) => typeof value !== "string")) {
+      throw new TypeError("fields must be non-streaming form strings");
+    }
+    if (!images.length || images.some((file) => !file.name || !file.body.size || !file.body.type)) {
+      throw new TypeError("provide nonempty image files");
+    }
+    const form = new FormData();
+    for (const [name, value] of Object.entries(fields)) form.append(name, value);
+    for (const file of images) form.append("image[]", file.body, file.name);
+    const value = await this.#request("/v1/images/edits", options, form, key);
+    if (!object(value) || !Array.isArray(value.data)) throw new SubmissionUnknown(key);
+    return value as GenerationResult<"data">;
+  }
+
+  async createMediaUpload(metadata: MediaUploadInput, options: RequestOptions = {}): Promise<MediaUploadTicket> {
+    const value = await this.#request("/v1/media/uploads", options, JSON.stringify(metadata));
+    if (!object(value) || !["upload_url", "media_url", "upload_expires_at", "expires_at"].every(
+      (name) => typeof value[name] === "string",
+    ) || !String(value.upload_url).startsWith("https://") || !String(value.media_url).startsWith("https://")) {
+      throw new ProtocolError("Unexpected media upload ticket");
+    }
+    return value as MediaUploadTicket;
   }
 
   async createVideo(payload: VideoInput, key: string, options: RequestOptions = {}): Promise<VideoSubmission> {
