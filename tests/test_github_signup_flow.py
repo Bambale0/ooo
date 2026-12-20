@@ -2,6 +2,7 @@
 
 import re
 from decimal import Decimal
+from html import unescape
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -11,9 +12,13 @@ from pydantic import SecretStr
 from sqlalchemy import func, select
 
 from app.accounts.models import ConsentAcceptance, Partner, PartnerApplication, PartnerIdentity
+from app.catalog.models import Model, PartnerPrice
 from app.dashboard import github_login, github_signup, web, yandex
 from app.infrastructure.config import get_settings
 from app.providers.models import ProviderCredential
+from app.referrals import web_context
+from app.referrals.models import ReferralAttribution, ReferralProfile
+from app.referrals.web_switch import set_web_referrals
 
 browser = telegram_tests.browser
 web_partner = telegram_tests.web_partner
@@ -81,15 +86,17 @@ def test_github_enabled_on_browser_not_telegram_studio(monkeypatch):
     assert b'/cabinet/github/start' not in web._login_page("a" * 43, telegram_studio=True).body
 
 
-async def _start(browser, mode="login"):
-    page = await browser.get("/cabinet" + ("?section=settings" if mode == "link" else ""))
+async def _start(browser, mode="login", *, entry=""):
+    page = await browser.get(entry or "/cabinet" + ("?section=settings" if mode == "link" else ""))
     if mode == "link":
         assert "Подключить GitHub" in page.text
         csrf = web._csrf_for_session(browser.cookies[web._SESSION_COOKIE], get_settings().telegram_bot_token or "")
     else:
         csrf = re.search(r'<meta name="tg-login-csrf" content="([^"]+)"', page.text).group(1)
+    model = re.search(r'name="model" value="([^"]*)"', page.text)
     return await browser.post(
-        "/cabinet/github/start", data={"mode": mode, "csrf": csrf}, headers={"origin": ORIGIN},
+        "/cabinet/github/start", data={"mode": mode, "csrf": csrf, "model": model.group(1) if model else ""},
+        headers={"origin": ORIGIN},
     )
 
 
@@ -102,13 +109,54 @@ async def _finish(browser, started, subject="713"):
     )
 
 
-async def test_new_github_user_requires_both_consents_and_logs_into_same_account(browser, github, pool, db_session):
-    response = await _finish(browser, await _start(browser))
+async def test_invite_then_github_signup_and_login_preserve_first_touch(browser, github, pool, db_session, monkeypatch):
+    codes = ("INVITEAAAA", "INVITEBBBB")
+    owners = [Partner(company_name=code, project_name="Referral") for code in codes]
+    db_session.add_all(owners)
+    await db_session.flush()
+    owner_a = owners[0].id
+    db_session.add_all([ReferralProfile(partner_id=p.id, code=c) for p, c in zip(owners, codes, strict=True)])
+    sample = Model(slug="happywan", name="HappyWan", modality="video", status="production")
+    db_session.add(sample)
+    await db_session.flush()
+    db_session.add(PartnerPrice(
+        model_id=sample.id, price_rub=Decimal("3.50"), provider_cost_usdt=Decimal("0.01"),
+        mode="default", resolution="default", billing_unit="generation",
+    ))
+    await set_web_referrals(db_session, enabled=True, actor_id=None)
+    await db_session.commit()
+    entries = {}
+
+    class Store:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return None
+
+        async def get(self, key):
+            return entries.get(key)
+
+        async def set(self, key, value, *, ex, nx):
+            assert ex == web_context.TTL_SECONDS and nx
+            entries[key] = value
+            return True
+
+    monkeypatch.setattr(web_context, "_client", Store)
+    assert (await browser.get(f"/r/{codes[0]}")).status_code == 303
+    code_cookie = browser.cookies[web_context.COOKIE]
+    assert (await browser.get(f"/r/{codes[1]}")).status_code == 303
+    assert browser.cookies[web_context.COOKIE] == code_cookie
+    model = await browser.get("/models/happywan?lang=en")
+    assert model.status_code == 200
+    launch = re.search(r'href="([^"]*/cabinet\?[^"]*model=happywan[^"]*)"', model.text)
+    assert launch
+    response = await _finish(browser, await _start(browser, entry=unescape(launch.group(1))))
     assert response.status_code == 200 and "/cabinet/github/register" in response.text
     assert web._SESSION_COOKIE not in browser.cookies
     page = await browser.get("/cabinet/github/register")
     assert page.status_code == 200
-    assert await db_session.scalar(select(func.count()).select_from(Partner)) == 0
+    assert await db_session.scalar(select(func.count()).select_from(Partner)) == 2
     data = {
         "csrf": re.search(r'name="csrf" value="([^"]+)"', page.text).group(1),
         "company_name": "Independent Company", "project_name": "GitHub Project",
@@ -117,7 +165,10 @@ async def test_new_github_user_requires_both_consents_and_logs_into_same_account
     assert (await browser.post("/cabinet/github/register", data={**data, "accepted_privacy": ""},
                                headers={"origin": ORIGIN})).status_code == 422
     assert await db_session.scalar(select(func.count()).select_from(PartnerApplication)) == 0
-    assert (await browser.post("/cabinet/github/register", data=data, headers={"origin": ORIGIN})).status_code == 200
+    assert await db_session.scalar(select(ReferralAttribution)) is None
+    completed = await browser.post("/cabinet/github/register", data=data, headers={"origin": ORIGIN})
+    assert completed.status_code == 200 and "model=happywan" in completed.text
+    assert web_context.COOKIE not in browser.cookies
     session = browser.cookies[web._SESSION_COOKIE]
     partner_id = await web._read_session(session)
     partner = await db_session.get(Partner, partner_id)
@@ -130,9 +181,13 @@ async def test_new_github_user_requires_both_consents_and_logs_into_same_account
     assert await db_session.scalar(select(func.count()).select_from(ProviderCredential)) == 1
     csrf = web._csrf_for_session(session, get_settings().telegram_bot_token or "")
     assert (await browser.post("/cabinet/logout", data={"csrf": csrf})).status_code == 303
+    assert (await browser.get(f"/r/{codes[1]}")).status_code == 303
     assert (await _finish(browser, await _start(browser))).status_code == 200
     assert await web._read_session(browser.cookies[web._SESSION_COOKIE]) == partner_id
     assert await db_session.scalar(select(func.count()).select_from(PartnerApplication)) == 1
+    assert await db_session.scalar(select(func.count()).select_from(Partner)) == 3
+    row = (await db_session.scalars(select(ReferralAttribution))).one()
+    assert (row.referrer_partner_id, row.referred_partner_id) == (owner_a, partner_id)
 
 
 async def test_expired_session_and_identity_conflict(browser, github, web_partner, db_session):

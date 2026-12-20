@@ -86,16 +86,9 @@ def _form(
     settings = get_settings()
     if not settings.terms_url or not settings.privacy_policy_url:
         return _failure(503, "yandex_login_unavailable")
-    from app.referrals.web_context import has_referral_cookie
+    from app.referrals.web_context import registration_referral_notice
 
-    referral_notice = ""
-    if referrals_enabled and request is not None and has_referral_cookie(request):
-        referral_notice = (
-            '<p>При переходе по партнёрской ссылке браузер сохраняет приглашение на 24 часа '
-            'с помощью файла cookie. Если приглашение ещё действует, при создании аккаунта '
-            'мы закрепим его за вами. Партнёр может получить вознаграждение за подтверждённое '
-            'пополнение API-баланса. Ваша цена от этого не меняется.</p>'
-        )
+    referral_notice = registration_referral_notice(request, enabled=referrals_enabled)
     csrf, version = escape(data["csrf"], quote=True), escape(data["legal_version"])
     response = _document("Регистрация через Яндекс ID", (
         '<section class="login-card"><h1>Регистрация через Яндекс ID</h1>'

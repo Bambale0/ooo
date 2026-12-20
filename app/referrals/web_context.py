@@ -88,3 +88,16 @@ async def invite_landing(code: str, request: Request, db: DbSession):
         return PlainTextResponse("Invitation temporarily unavailable.", status_code=503, headers=_HEADERS)
     response.set_cookie(COOKIE, token, max_age=TTL_SECONDS, secure=True, httponly=True, samesite="lax", path="/")
     return response
+
+
+def registration_referral_notice(request: Request | None, *, enabled: bool) -> str:
+    """Shared pre-consent disclosure for web signup providers."""
+    referral_notice = ""
+    if enabled and request is not None and has_referral_cookie(request):
+        referral_notice = (
+            '<p>При переходе по партнёрской ссылке браузер сохраняет приглашение на 24 часа '
+            'с помощью файла cookie. Если приглашение ещё действует, при создании аккаунта '
+            'мы закрепим его за вами. Партнёр может получить вознаграждение за подтверждённое '
+            'пополнение API-баланса. Ваша цена от этого не меняется.</p>'
+        )
+    return referral_notice
