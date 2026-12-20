@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog.happywan_pricing import MODEL, happywan_rate, happywan_smoke_allowed
+from app.catalog.margin_policy import STANDARD_NEW_COHORT_MARGIN, minimum_partner_price
 from app.catalog.models import Model, PartnerPrice, PartnerPriceSnapshot
 from app.catalog.video_edit_pricing import published_new_partner_rate
 from app.infrastructure.config import get_settings
@@ -20,6 +21,26 @@ class EffectivePartnerPrice:
     provider_cost_usdt: Decimal
     billing_unit: str
     minimum_gross_margin: Decimal = Decimal(0)
+
+
+def cohort_price(template, margin: Decimal, fx: Decimal | None, *, procurement=None) -> Decimal:
+    """Freeze a standard cohort tariff only when a price snapshot is written."""
+    if not margin:
+        return template.price_rub
+    published = published_new_partner_rate(template)
+    if margin != STANDARD_NEW_COHORT_MARGIN or template.new_partner_price_rub is None:
+        return published
+    return minimum_partner_price(
+        published, template.provider_cost_usdt if procurement is None else procurement, fx, margin,
+    )
+
+
+async def cohort_snapshot_fx(db, margins) -> Decimal | None:
+    if STANDARD_NEW_COHORT_MARGIN not in margins:
+        return None
+    from app.billing.fx import current_fx
+
+    return (await current_fx(db))["rate"]
 
 
 async def snapshot_partner_prices(db: AsyncSession, partner_id: str) -> int:
@@ -38,6 +59,9 @@ async def snapshot_partner_prices(db: AsyncSession, partner_id: str) -> int:
         ).scalars()
     )
     templates = list((await db.execute(select(PartnerPrice))).scalars())
+    fx = await cohort_snapshot_fx(db, {partner.minimum_gross_margin}) if any(
+        template.id not in existing and template.new_partner_price_rub is not None for template in templates
+    ) else None
     created = 0
     for template in templates:
         if template.id in existing:
@@ -46,9 +70,7 @@ async def snapshot_partner_prices(db: AsyncSession, partner_id: str) -> int:
             PartnerPriceSnapshot(
                 partner_id=partner_id,
                 partner_price_id=template.id,
-                price_rub=(
-                    published_new_partner_rate(template) if partner.minimum_gross_margin else template.price_rub
-                ),
+                price_rub=cohort_price(template, partner.minimum_gross_margin, fx),
             )
         )
         created += 1
@@ -157,6 +179,7 @@ async def snapshot_price_for_existing_partners(
             )
         ).scalars()
     )
+    fx = await cohort_snapshot_fx(db, {p.minimum_gross_margin for p in partners if p.id not in existing})
     created = 0
     for partner in partners:
         partner_id = partner.id
@@ -166,9 +189,7 @@ async def snapshot_price_for_existing_partners(
             PartnerPriceSnapshot(
                 partner_id=partner_id,
                 partner_price_id=template.id,
-                price_rub=(
-                    published_new_partner_rate(template) if partner.minimum_gross_margin else template.price_rub
-                ),
+                price_rub=cohort_price(template, partner.minimum_gross_margin, fx),
             )
         )
         created += 1
@@ -181,6 +202,9 @@ async def publish_global_partner_price(
     db: AsyncSession,
     template: PartnerPrice,
     price_rub: Decimal,
+    *,
+    fx: Decimal | None = None,
+    procurement: Decimal | None = None,
 ) -> int:
     """Publish the global price only to non-custom partner rates.
 
@@ -204,7 +228,7 @@ async def publish_global_partner_price(
     )
     template.price_rub = Decimal(price_rub)
     for snapshot, margin in snapshots:
-        snapshot.price_rub = published_new_partner_rate(template) if margin else Decimal(price_rub)
+        snapshot.price_rub = cohort_price(template, margin, fx, procurement=procurement)
     await db.flush()
     return len(snapshots)
 
@@ -236,6 +260,10 @@ async def _snapshot_new_variants_for_partner(
             )
         ).scalars()
     )
+    fx = await cohort_snapshot_fx(db, {partner.minimum_gross_margin}) if any(
+        t.id not in existing and t.created_at >= partner.created_at and t.new_partner_price_rub is not None
+        for t in templates
+    ) else None
     created = 0
     for template in templates:
         if template.id in existing:
@@ -249,9 +277,7 @@ async def _snapshot_new_variants_for_partner(
             PartnerPriceSnapshot(
                 partner_id=partner_id,
                 partner_price_id=template.id,
-                price_rub=(
-                    published_new_partner_rate(template) if partner.minimum_gross_margin else template.price_rub
-                ),
+                price_rub=cohort_price(template, partner.minimum_gross_margin, fx),
             )
         )
         created += 1
