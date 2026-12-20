@@ -26,9 +26,10 @@ from app.infrastructure.database import SessionLocal
 from app.payments.crypto_pay import CryptoPayError
 from app.telegram import payment_methods
 from app.telegram.handlers import handle_callback, handle_message
+from app.telegram.i18n import locale_scope, t
 from app.telegram.lifecycle import InFlightUpdatesMiddleware
 from app.telegram.security import CabinetAccessMiddleware
-from app.telegram.service import lock_dialog
+from app.telegram.service import is_admin, lock_dialog
 from app.telegram.ui import highlight_pressed, keyboard, show
 
 logger = logging.getLogger(__name__)
@@ -102,6 +103,14 @@ def _safe_validation_details(exc: Exception) -> dict[str, object]:
     }
 
 
+class CabinetLocaleMiddleware(BaseMiddleware):
+    async def __call__(self, handler, event, data):
+        user = event.from_user
+        language = user.language_code if user and get_settings().telegram_english_enabled else None
+        with locale_scope(language, admin=bool(user and is_admin(str(user.id)))):
+            return await handler(event, data)
+
+
 class CabinetSessionMiddleware(BaseMiddleware):
     async def __call__(self, handler, event, data):
         if not event.from_user:
@@ -138,13 +147,13 @@ class CabinetSessionMiddleware(BaseMiddleware):
                 await db.rollback()
                 detail = str(exc.detail)
                 markup = (
-                    keyboard(("Изменить email", "payment_email"), back="balance")
+                    keyboard((t('button.change_email'), "payment_email"), back="balance")
                     if detail == "buyer_email_rejected_by_provider"
                     else None
                 )
                 await show(
                     event,
-                    ERRORS.get(detail, "Действие недоступно. Проверьте данные или вернитесь в меню."),
+                    ERRORS.get(detail, t('error.unavailable')),
                     markup,
                 )
             except (ValueError, ValidationError, InvalidOperation) as exc:
@@ -168,15 +177,15 @@ class CabinetSessionMiddleware(BaseMiddleware):
                     )
                 else:
                     logger.info("cabinet_input_rejected", extra=details)
-                    await show(event, "Не удалось распознать данные. Проверьте формат и повторите ввод.")
+                    await show(event, t('error.input'))
             except CryptoPayError:
                 await db.rollback()
-                await show(event, "Платёжный сервис временно недоступен. Повторите проверку позже.")
+                await show(event, t('error.payment'))
             except Exception:
                 await db.rollback()
                 logger.exception("cabinet_update_failed")
                 await show(
-                    event, "Не удалось завершить действие. Откройте меню /start и проверьте результат перед повтором."
+                    event, t('error.action')
                 )
         return None
 
@@ -194,6 +203,7 @@ def create_dispatcher() -> Dispatcher:
     for observer in (router.message, router.callback_query):
         observer.outer_middleware(CabinetAccessMiddleware())
         observer.outer_middleware(in_flight)
+        observer.outer_middleware(CabinetLocaleMiddleware())
         observer.outer_middleware(CabinetSessionMiddleware())
 
     @router.callback_query()
@@ -227,12 +237,12 @@ async def open_studio(message: Message) -> None:
         return
     web_app = studio_web_app()
     if web_app is None:
-        await message.answer("API Studio пока недоступна.")
+        await message.answer(t('studio.unavailable'))
         return
     await message.answer(
-        "API Studio открывается внутри Telegram.",
+        t('studio.opens'),
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="Открыть API Studio", web_app=web_app)]
+            [InlineKeyboardButton(text=t('studio.open'), web_app=web_app)]
         ]),
     )
 
@@ -241,7 +251,7 @@ async def set_bot_commands(bot: Bot) -> None:
     web_app = studio_web_app()
     commands = [BotCommand(command="start", description="Кабинет")]
     if web_app is not None:
-        commands.append(BotCommand(command="app", description="Открыть API Studio"))
+        commands.append(BotCommand(command="app", description=t('studio.open')))
     commands.append(BotCommand(command="cancel", description="Отменить ввод"))
     try:
         await bot.set_my_commands(commands, scope=BotCommandScopeDefault(), request_timeout=8)
