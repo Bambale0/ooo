@@ -51,3 +51,14 @@ Both clients expose `chat_completions`, `create_response`, `create_image` and
 methods; image edits use HTTPS image references rather than multipart upload.
 Pick an enabled model that supports the exact endpoint. Do not retry an uncertain
 submission with a new key. Calls to these endpoints can incur charges.
+
+For accepted video requests, `wait_video(request_id, deadline=600, interval=1)`
+uses only GET, with bounded backoff and jitter; 429 honors Retry-After within the
+deadline. The same method is awaitable on the asynchronous client. It returns
+the terminal status (including failed/expired). Download only after `done`.
+A timeout ends polling; continue later using the accepted request ID.
+
+Use `stream_chat_completions` and `stream_response` as iterators (async
+iterators on `AsyncClient`). Close the iterator if you stop early. Missing
+terminal events or transport failures preserve the original operation key
+in `SubmissionUnknown`; the SDK never resends the paid POST.

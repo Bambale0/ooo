@@ -8,6 +8,7 @@ from aiogram.types import BufferedInputFile
 
 from app.api.model_integration import agent_instructions, documented_models, model_document, render_model_pdf
 from app.infrastructure.config import get_settings
+from app.telegram.i18n import t
 from app.telegram.ui import keyboard, show
 
 logger = logging.getLogger(__name__)
@@ -26,27 +27,26 @@ async def model_docs_callback(event, db, data, partner_id):
             page * _PAGE_SIZE:(page + 1) * _PAGE_SIZE
         ]]
         if page:
-            buttons.append(("← Предыдущие", f"docs_models:{page - 1}"))
+            buttons.append((t('button.previous'), f"docs_models:{page - 1}"))
         if page + 1 < total:
-            buttons.append(("Следующие →", f"docs_models:{page + 1}"))
+            buttons.append((t('button.next'), f"docs_models:{page + 1}"))
         await show(
-            event, f"Документация по моделям · {page + 1}/{total}\n\n"
-            "Выберите модель, чтобы получить PDF или инструкцию для ИИ."
-            if rows else "Нет доступных моделей.",
+            event, t('docs.model_list', page + 1, total)
+            if rows else t('docs.model_empty'),
             keyboard(*buttons, back="docs"),
         )
         return
     selected = next((row for row in rows if str(row.id) == value), None)
     if selected is None:
-        await event.message.answer("Модель больше недоступна. Откройте актуальный список.", parse_mode=None)
+        await event.message.answer(t('docs.model_removed'), parse_mode=None)
         return
     if action == "docs_model":
         page = rows.index(selected) // _PAGE_SIZE
         await show(
-            event, f"{selected.name}\nModel ID: {selected.slug}\n\nВыберите способ интеграции.",
+            event, t('docs.model_selected', selected.name, selected.slug),
             keyboard(
-                ("📄 Ручная интеграция · PDF", f"docs_pdf:{selected.id}"),
-                ("🤖 Инструкция для ИИ", f"docs_agent:{selected.id}"),
+                (t('button.pdf'), f"docs_pdf:{selected.id}"),
+                (t('button.agent'), f"docs_agent:{selected.id}"),
                 back=f"docs_models:{page}",
             ),
         )
@@ -57,7 +57,7 @@ async def model_docs_callback(event, db, data, partner_id):
             pdf = await asyncio.to_thread(render_model_pdf, doc)
             await event.message.answer_document(
                 BufferedInputFile(pdf, filename=f"{doc.slug}-api.pdf"),
-                caption=f"{doc.name} — документация API", parse_mode=None,
+                caption=t('docs.pdf_caption', doc.name), parse_mode=None,
             )
         elif action == "docs_agent":
             prompt = agent_instructions(doc)
@@ -66,7 +66,7 @@ async def model_docs_callback(event, db, data, partner_id):
             else:
                 await event.message.answer_document(
                     BufferedInputFile(prompt.encode("utf-8"), filename=f"{doc.slug}-agent.md"),
-                    caption="Готовая инструкция для ИИ. Скопируйте содержимое файла в своего агента.",
+                    caption=t('docs.agent_caption'),
                     parse_mode=None,
                 )
     except (OSError, ValueError, TelegramAPIError) as exc:
@@ -74,5 +74,5 @@ async def model_docs_callback(event, db, data, partner_id):
             "model_slug": selected.slug, "action": action, "error_type": type(exc).__name__,
         })
         await event.message.answer(
-            "Не удалось подготовить или отправить документ. Попробуйте ещё раз.", parse_mode=None,
+            t('docs.delivery_failed'), parse_mode=None,
         )

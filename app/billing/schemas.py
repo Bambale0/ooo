@@ -2,12 +2,21 @@ from decimal import Decimal
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.billing.funding import PREFIX
+
 
 class ManualAdjustmentCreate(BaseModel):
     partner_id: str
     amount_rub: Decimal
     idempotency_key: str = Field(min_length=8, max_length=160)
     description: str | None = None
+
+    @field_validator("description")
+    @classmethod
+    def reject_reserved_marker(cls, value: str | None) -> str | None:
+        if value and value.lstrip().startswith(PREFIX):
+            raise ValueError("reserved_funding_marker")
+        return value
 
     @field_validator("amount_rub")
     @classmethod

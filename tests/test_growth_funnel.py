@@ -209,7 +209,7 @@ async def test_growth_funnel_empty_cohort(client, admin_headers):
 @pytest.mark.integration
 async def test_growth_projection_on_migrated_postgres():
     """Exercise JSON and numeric expressions against actual Postgres, not just SQLite."""
-    from app.reporting.growth import growth_funnel, growth_milestones
+    from app.reporting.growth import growth_economics, growth_funnel, growth_milestones
 
     url = os.getenv("TEST_POSTGRES_DATABASE_URL")
     if not url:
@@ -235,6 +235,13 @@ async def test_growth_projection_on_migrated_postgres():
                 "topup_credited": 2,
             }
             assert report["cash"]["gross_credited_rub"] == "200.00"
+            paid.actual_provider_cost_usdt = Decimal("0.12")
+            paid.rub_per_usdt_snapshot = Decimal("90")
+            await db.flush()
+            economics = await growth_economics(db, START, END, owner.id)
+            assert economics["settled_rub"] == "9.00"
+            assert economics["margin_usdt"] == "-0.020000"
+            assert economics["margin_percent"] == "-20.00"
             detail = (await growth_milestones(db, cohort_start, cohort_start + timedelta(days=1), AS_OF))["items"][0]
             assert detail["partner_id"] == owner.id
             assert detail["first_api_success"]["source_id"] == paid.id
@@ -476,3 +483,103 @@ async def test_funding_refund_is_counted_by_own_date(client, db_session, admin_h
     assert amounts["gross_credits"] == "0.00"
     assert amounts["net_funding"] == "-15.00"
     assert amounts["provider_refund"] == "15.00"
+
+
+async def test_manual_purpose_separates_declared_payments_from_notes(client, db_session, admin_headers):
+    db = db_session
+    a = await partner(db, "mixed", created_at=START - timedelta(days=2))
+    b = await partner(db, "bonus")
+    await invoice(db, a, "before", at=START - timedelta(days=1))
+    await ledger(db, a, "manual_adjustment", "typed-a", "200", note="[funding:v1:card] Оплата картой")
+    await ledger(db, a, "manual_adjustment", "third", "20", note="[funding:v1:cash] Оплата наличными")
+    await ledger(db, b, "manual_adjustment", "typed-b", "50", note="[funding:v1:bonus] Бонус")
+    await ledger(db, b, "manual_adjustment", "legacy", "100", note="карта")
+    await ledger(db, b, "manual_adjustment", "bad", "-5", note="[funding:v1:card] Оплата картой")
+    await ledger(db, b, "manual_adjustment", "unknown", "5", note="[funding:v1:card] другое")
+    await db.commit()
+    params = {"date_from": START.isoformat(), "date_to": END.isoformat()}
+    url = "/api/v1/reporting/growth/funding"
+    data = (await client.get(url, params=params, headers=admin_headers)).json()
+    assert data["amounts_rub"]["manual_declared_payment"] == "220.00"
+    assert data["amounts_rub"]["estimated_payments"] == "320.00"
+    assert data["amounts_rub"]["manual_bonus"] == "50.00"
+    assert data["counts"]["first_including_declared"] == 0
+    assert data["counts"]["repeat_including_declared"] == 1
+    assert data["counts"]["manual_declared_payment"] == 2
+    assert data["counts"]["manual_unknown"] == 1
+
+
+def test_reserved_purpose_is_not_free_text():
+    from pydantic import ValidationError
+
+    from app.billing.schemas import ManualAdjustmentCreate
+
+    with pytest.raises(ValidationError, match="reserved_funding_marker"):
+        ManualAdjustmentCreate(
+            partner_id=str(uuid4()), amount_rub=Decimal("10"), idempotency_key="manual-test",
+            description="[funding:v1:card] Оплата картой",
+        )
+
+
+async def test_two_manual_payments_same_period_count_both_milestones(client, db_session, admin_headers):
+    owner = await partner(db_session, "twice")
+    for i in range(3):
+        await ledger(db_session, owner, "manual_adjustment", f"tx{i}", "10",
+                     note="[funding:v1:crypto] Оплата криптовалютой")
+    await db_session.commit()
+    params = {"date_from": START.isoformat(), "date_to": END.isoformat()}
+    data = (await client.get("/api/v1/reporting/growth/funding", params=params, headers=admin_headers)).json()
+    assert data["counts"]["first_including_declared"] == data["counts"]["repeat_including_declared"] == 1
+    assert data["amounts_rub"]["manual_declared_payment"] == "30.00"
+
+
+async def test_growth_economics_reconciles_usage_and_historical_fx(client, db_session, admin_headers):
+    db = db_session
+    a = await partner(db, "paying")
+    b = await partner(db, "incomplete")
+    staff = await partner(db, "staff", admin=True)
+    for owner, name, fx, cost, amount, at in (
+        (a, "legacy", "100", "0.05", "1", START),
+        (a, "regular", "50", "0.1", "-8", START),
+        (a, "excluded", "100", "1", "-8", END),
+        (a, "playground:excluded", "100", "1", "-8", START),
+        (staff, "internal", "100", "1", "-8", START),
+        (b, "no-cost", "50", None, "-8", START),
+        (b, "no-fx", "0", "0.1", "-8", START),
+        (b, "incorrect", "100", "0.01", "-7", START),
+    ):
+        g = await gen(db, owner, name, finalized=at, charge=Decimal("8"))
+        g.rub_per_usdt_snapshot = Decimal(fx)
+        g.actual_provider_cost_usdt = Decimal(cost) if cost else None
+        op = "generation_usage_charge"
+        if name == "legacy":
+            await ledger(db, a, "generation_reserve", "old", "-9", generation_id=g.id, at=START - timedelta(days=1))
+            op = "generation_usage_adjustment"
+        await ledger(db, owner, op, f"generation-usage:{g.id}", amount, generation_id=g.id, at=at)
+    await invoice(db, a, "not-consumption")
+    await db.commit()
+    url = "/api/v1/reporting/growth/economics"
+    params = {"date_from": START.isoformat(), "date_to": END.isoformat()}
+    for path in (url, url + ".csv"):
+        assert (await client.get(path, params=params)).status_code == 401
+    result = (await client.get(url, params=params, headers=admin_headers)).json()
+    assert result["settled_rub"] == "32.00"
+    assert result["unverified"] == 1
+    assert result["missing_snapshots"] == 2
+    assert result["margin_usdt"] is result["margin_percent"] is None
+    params["partner_id"] = a.id
+    response = await client.get(url, params=params, headers=admin_headers)
+    assert "no-store" in response.headers["cache-control"]
+    data = response.json()
+    assert data["settled"] == 2
+    assert data["settled_rub"] == "16.00"
+    assert data["revenue_usdt"] == "0.240000"
+    assert data["cost_usdt"] == "0.150000"
+    assert data["margin_usdt"] == "0.090000"
+    assert data["margin_percent"] == "37.50"
+    export = await client.get(url + ".csv", params=params, headers=admin_headers)
+    assert "margin_usdt,0.090000" in export.text
+    assert a.id not in export.text
+    params["partner_id"] = str(uuid4())
+    empty = (await client.get(url, params=params, headers=admin_headers)).json()
+    assert empty["settled"] == 0 and empty["margin_percent"] is None

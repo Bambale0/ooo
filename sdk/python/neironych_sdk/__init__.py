@@ -1,8 +1,12 @@
 """Small synchronous and asynchronous client for the public Neironych API."""
 
+import asyncio
+import json
 import math
+import random
 import re
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Iterator, Mapping
+from time import monotonic, sleep
 from typing import Self
 from urllib.parse import urlsplit
 
@@ -104,7 +108,7 @@ def _error(response: httpx.Response) -> APIError:
 def _result(
     response: httpx.Response, *, raw: bool, submit_key: str | None, expected_video_id: str | None,
     response_field: str | None,
-) -> dict | bytes:
+) -> dict | list[dict] | bytes:
     if not response.is_success:
         raise _error(response)
     if raw:
@@ -113,9 +117,11 @@ def _result(
         body = response.json()
     except ValueError:
         body = None
+    if response_field == "personal-pricing" and isinstance(body, list) and all(isinstance(r, dict) for r in body):
+        return body
     if isinstance(body, dict):
-        if submit_key is not None and response_field is not None:
-            if isinstance(body.get(response_field), list):
+        if response_field is not None:
+            if isinstance(body.get(response_field), (str if response_field == "balance_rub" else list)):
                 return body
         elif submit_key is not None:
             request_id = body.get("request_id")
@@ -129,6 +135,54 @@ def _result(
     if submit_key is not None:
         raise SubmissionUnknown(submit_key)
     raise ProtocolError("Unexpected API response shape")
+
+
+def _poll_limits(deadline: float, interval: float) -> None:
+    if not all(math.isfinite(value) and value > 0 for value in (deadline, interval)):
+        raise ValueError("poll deadline and interval must be positive and finite")
+
+
+def _poll_delay(interval: float, attempt: int, retry_after: int | None) -> float:
+    return max(retry_after or 0, min(interval * 2 ** min(attempt, 6), 15) * random.uniform(0.8, 1.2))
+
+
+class _Events:
+    def __init__(self, path: str) -> None:
+        self.buffer = b""
+        self.data: list[bytes] = []
+        self.pending = 0
+        self.done = False
+        self.path = path
+
+    def feed(self, chunk: bytes) -> Iterator[dict]:
+        self.buffer += chunk
+        while b"\n" in self.buffer:
+            line, self.buffer = self.buffer.split(b"\n", 1)
+            line = line.removesuffix(b"\r")
+            self.pending += len(line) + 1
+            if self.pending > 1_048_576:
+                raise ValueError("stream event too large")
+            if line.startswith(b"data:"):
+                self.data.append(line[5:].removeprefix(b" "))
+            elif not line:
+                data = b"\n".join(self.data)
+                self.data = []
+                self.pending = 0
+                if not data:
+                    continue
+                if data == b"[DONE]" and self.path == "/v1/chat/completions":
+                    self.done = True
+                    return
+                value = json.loads(data)
+                if not isinstance(value, dict) or value.get("error") or value.get("type") == "response.failed":
+                    raise ValueError("stream error")
+                if self.path == "/v1/responses" and value.get("type") in {"response.completed", "response.incomplete"}:
+                    self.done = True
+                yield value
+                if self.done:
+                    return
+        if len(self.buffer) + self.pending > 1_048_576:
+            raise ValueError("stream event too large")
 
 
 class Client:
@@ -186,6 +240,38 @@ class Client:
     def edit_image(self, payload: Mapping[str, object], *, idempotency_key: str) -> dict:
         return self._generate_json("/v1/images/edits", "data", payload, idempotency_key)
 
+    def _stream_json(self, path: str, payload: Mapping[str, object], key: str) -> Iterator[dict]:
+        options = _submit_args({**payload, "stream": True}, key)
+        events = _Events(path)
+        try:
+            with self._http.stream("POST", path, **options) as response:
+                if not response.is_success:
+                    response.read()
+                    raise _error(response)
+                if response.headers.get("content-type", "").split(";", 1)[0].strip() != "text/event-stream":
+                    raise SubmissionUnknown(key)
+                for chunk in response.iter_bytes():
+                    yield from events.feed(chunk)
+                    if events.done:
+                        return
+        except (httpx.RequestError, ValueError):
+            raise SubmissionUnknown(key) from None
+        raise SubmissionUnknown(key)
+
+    def stream_chat_completions(
+        self, payload: Mapping[str, object], *, idempotency_key: str,
+    ) -> Iterator[dict]:
+        return self._stream_json("/v1/chat/completions", payload, idempotency_key)
+
+    def stream_response(self, payload: Mapping[str, object], *, idempotency_key: str) -> Iterator[dict]:
+        return self._stream_json("/v1/responses", payload, idempotency_key)
+
+    def get_balance(self) -> dict:
+        return self._request("GET", "/v1/balance", response_field="balance_rub")
+
+    def list_my_pricing(self) -> list[dict]:
+        return self._request("GET", "/api/v1/catalog/pricing/me", response_field="personal-pricing")
+
     def create_video(self, payload: Mapping[str, object], *, idempotency_key: str) -> dict:
         return self._request(
             "POST", "/v1/videos/generations", submit_key=idempotency_key, **_submit_args(payload, idempotency_key),
@@ -193,6 +279,32 @@ class Client:
 
     def get_video(self, request_id: str) -> dict:
         return self._request("GET", _video_path(request_id), expected_video_id=request_id)
+
+    def wait_video(self, request_id: str, *, deadline: float = 600, interval: float = 1) -> dict:
+        """Poll only the accepted ID. Return done/failed/expired with no new submission."""
+        _poll_limits(deadline, interval)
+        path = _video_path(request_id)
+        finish = monotonic() + deadline
+        attempt = 0
+        while (remaining := finish - monotonic()) > 0:
+            retry_after = None
+            try:
+                status = self._request(
+                    "GET", path, expected_video_id=request_id, timeout=min(remaining, self._http.timeout.read),
+                )
+            except APIError as exc:
+                if exc.status != 429:
+                    raise
+                retry_after = exc.retry_after_seconds
+            else:
+                if status["status"] in {"done", "failed", "expired"}:
+                    return status
+            delay = _poll_delay(interval, attempt, retry_after)
+            if delay >= finish - monotonic():
+                break
+            sleep(delay)
+            attempt += 1
+        raise TransportError("Video wait deadline reached; resume with the original request ID")
 
     def download_video(self, request_id: str) -> bytes:
         return self._request("GET", _video_path(request_id, "/content"), raw=True)
@@ -254,6 +366,39 @@ class AsyncClient:
     async def edit_image(self, payload: Mapping[str, object], *, idempotency_key: str) -> dict:
         return await self._generate_json("/v1/images/edits", "data", payload, idempotency_key)
 
+    async def _stream_json(self, path: str, payload: Mapping[str, object], key: str) -> AsyncIterator[dict]:
+        options = _submit_args({**payload, "stream": True}, key)
+        events = _Events(path)
+        try:
+            async with self._http.stream("POST", path, **options) as response:
+                if not response.is_success:
+                    await response.aread()
+                    raise _error(response)
+                if response.headers.get("content-type", "").split(";", 1)[0].strip() != "text/event-stream":
+                    raise SubmissionUnknown(key)
+                async for chunk in response.aiter_bytes():
+                    for event in events.feed(chunk):
+                        yield event
+                    if events.done:
+                        return
+        except (httpx.RequestError, ValueError):
+            raise SubmissionUnknown(key) from None
+        raise SubmissionUnknown(key)
+
+    def stream_chat_completions(
+        self, payload: Mapping[str, object], *, idempotency_key: str,
+    ) -> AsyncIterator[dict]:
+        return self._stream_json("/v1/chat/completions", payload, idempotency_key)
+
+    def stream_response(self, payload: Mapping[str, object], *, idempotency_key: str) -> AsyncIterator[dict]:
+        return self._stream_json("/v1/responses", payload, idempotency_key)
+
+    async def get_balance(self) -> dict:
+        return await self._request("GET", "/v1/balance", response_field="balance_rub")
+
+    async def list_my_pricing(self) -> list[dict]:
+        return await self._request("GET", "/api/v1/catalog/pricing/me", response_field="personal-pricing")
+
     async def create_video(self, payload: Mapping[str, object], *, idempotency_key: str) -> dict:
         return await self._request(
             "POST", "/v1/videos/generations", submit_key=idempotency_key, **_submit_args(payload, idempotency_key),
@@ -261,6 +406,32 @@ class AsyncClient:
 
     async def get_video(self, request_id: str) -> dict:
         return await self._request("GET", _video_path(request_id), expected_video_id=request_id)
+
+    async def wait_video(self, request_id: str, *, deadline: float = 600, interval: float = 1) -> dict:
+        """Poll only the accepted ID. Return done/failed/expired with no new submission."""
+        _poll_limits(deadline, interval)
+        path = _video_path(request_id)
+        finish = monotonic() + deadline
+        attempt = 0
+        while (remaining := finish - monotonic()) > 0:
+            retry_after = None
+            try:
+                status = await self._request(
+                    "GET", path, expected_video_id=request_id, timeout=min(remaining, self._http.timeout.read),
+                )
+            except APIError as exc:
+                if exc.status != 429:
+                    raise
+                retry_after = exc.retry_after_seconds
+            else:
+                if status["status"] in {"done", "failed", "expired"}:
+                    return status
+            delay = _poll_delay(interval, attempt, retry_after)
+            if delay >= finish - monotonic():
+                break
+            await asyncio.sleep(delay)
+            attempt += 1
+        raise TransportError("Video wait deadline reached; resume with the original request ID")
 
     async def download_video(self, request_id: str) -> bytes:
         return await self._request("GET", _video_path(request_id, "/content"), raw=True)
