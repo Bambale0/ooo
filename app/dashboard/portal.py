@@ -446,6 +446,8 @@ async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
 
 async def render_portal(request: Request, db: DbSession, partner: Partner, session_id: str) -> HTMLResponse:
     """Render a real, data-backed page, querying only the selected section."""
+    from app.dashboard.account_locale import COOKIE as locale_cookie
+    from app.dashboard.account_locale import account_locale
     from app.dashboard.portal_ui import (
         activity_view,
         credits_view,
@@ -461,6 +463,15 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
     )
     from app.dashboard.web import _csrf_for_session
 
+    language = account_locale(request)
+
+    def preserve_language(response):
+        if request.query_params.get("lang") in {"en", "ru"}:
+            response.set_cookie(
+                locale_cookie, language, max_age=31536000, secure=True, httponly=True, samesite="lax", path="/",
+            )
+        return response
+
     section = request.query_params.get("section", "overview")
     if section not in _ALLOWED_SECTIONS:
         section = "overview"
@@ -470,11 +481,14 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
         from app.dashboard.web import _HEADERS
 
         params = {"section": section}
+        if language == "en":
+            params["lang"] = language
         params.update({key: request.query_params[key][:80]
                        for key in ("days", "page", "status", "model", "generation", "type", "q",
                                    "notice", "generation_id")
                        if key in request.query_params})
-        return RedirectResponse("/cabinet-ui/?" + urlencode(params), status_code=303, headers=_HEADERS)
+        target = "/cabinet-ui/?" + urlencode(params)
+        return preserve_language(RedirectResponse(target, status_code=303, headers=_HEADERS))
     csrf = _csrf_for_session(session_id, get_settings().telegram_bot_token or "")
     current_page = _int_value(request.query_params.get("page"), default=1, minimum=1, maximum=100000)
     notice = request.query_params.get("notice", "")[:40]
@@ -627,8 +641,12 @@ async def render_portal(request: Request, db: DbSession, partner: Partner, sessi
         )) is not None
         body = settings_view(
             partner, csrf, yandex_linked=linked, github_available=github_ready, github_linked=github_linked,
+            language=language,
         )
-    return page_html(partner, section, body, csrf, notice=notice, unread_count=await unread_count(db, partner.id))
+    return preserve_language(page_html(
+        partner, section, body, csrf, notice=notice, unread_count=await unread_count(db, partner.id),
+        language=language,
+    ))
 
 
 @router.post("/cabinet/action", include_in_schema=False)

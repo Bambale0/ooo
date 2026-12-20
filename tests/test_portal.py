@@ -935,3 +935,32 @@ async def test_react_playground_bootstrap_is_private_and_preserves_deep_link(por
     data = response.json()
     assert data["csrf"] == csrf and data["scope"] == own.id
     assert data["modelId"] == "test" and data["generationId"] == "abc"
+
+
+async def test_classic_account_locale_persists_without_tenant_or_money_change(portal_browser, portal_accounts):
+    own, *_ = portal_accounts
+    await _authenticate(portal_browser, own)
+    page = await portal_browser.get("/cabinet?section=settings&ui=classic&lang=en")
+    assert page.status_code == 200 and '<html lang="en">' in page.text
+    assert "Organization profile" in page.text and "Receipt email" in page.text
+    assert "North Cloud" in page.text and "Foreign Tenant Secret" not in page.text
+    assert "420.75 ₽" in page.text
+    next_page = await portal_browser.get("/cabinet?section=settings&ui=classic")
+    assert '<html lang="en">' in next_page.text
+    russian = await portal_browser.get("/cabinet?section=settings&ui=classic&lang=ru")
+    assert '<html lang="ru">' in russian.text and "Профиль организации" in russian.text
+    assert "420.75 ₽" in russian.text
+
+
+async def test_react_entry_keeps_explicit_language_and_private_session(portal_browser, portal_accounts, monkeypatch):
+    from app.dashboard import react_ui
+
+    own, *_ = portal_accounts
+    monkeypatch.setattr(react_ui, "available", lambda: True)
+    await _authenticate(portal_browser, own)
+    reply = await portal_browser.get("/cabinet?section=settings&lang=en", follow_redirects=False)
+    assert reply.status_code == 303
+    assert reply.headers["location"] == "/cabinet-ui/?section=settings&lang=en"
+    data = await portal_browser.get("/cabinet/workspace-data?section=settings")
+    assert data.status_code == 200 and data.json()["company"] == "North Cloud"
+    assert "Foreign Tenant Secret" not in data.text

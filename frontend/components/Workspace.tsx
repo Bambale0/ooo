@@ -231,25 +231,26 @@ function KeysView({data}:{data:KeysData}) {
     </Panel>
   </div>;
 }
-function SettingsView({data}:{data:SettingsData}) {
+function SettingsView({data,english=false}:{data:SettingsData;english?:boolean}) {
+  const label = (ru: string, en: string) => english ? en : ru;
   return <div className="space-y-5">
-    <Heading title="Настройки" description="Данные организации, платёжная информация и безопасность."/>
+    <Heading title={label("Настройки","Settings")} description={label("Данные организации, платёжная информация и безопасность.","Organization, billing and session security.")}/>
     <Notice value={data.notice}/>
-    <Panel title="Профиль организации">
-      <dl className="grid gap-5 sm:grid-cols-2">{[["Компания",data.company],["Проект",data.project],["Partner ID",data.partnerId],["Telegram ID",data.telegramId||"Не подключён"]].map(([label,value])=>
+    <Panel title={label("Профиль организации","Organization profile")}>
+      <dl className="grid gap-5 sm:grid-cols-2">{[[label("Компания","Company"),data.company],[label("Проект","Project"),data.project],["Partner ID",data.partnerId],["Telegram ID",data.telegramId||label("Не подключён","Not linked")]].map(([label,value])=>
         <div key={label} className="min-w-0"><dt className="text-xs text-cult-muted">{label}</dt><dd className="mt-2 break-all text-sm">{value}</dd></div>)}</dl>
     </Panel>
-    <Panel title="Платёжные данные" subtitle="Адрес для чеков и уведомлений о пополнении.">
+    <Panel title={label("Платёжные данные","Billing details")} subtitle={label("Адрес для чеков и уведомлений о пополнении.","Email address for receipts and top-up notifications.")}>
       <form method="post" action="/cabinet/action" className="flex flex-wrap items-end gap-3"><ActionFields csrf={data.csrf} action="update_email"/>
-        <label className={labelClass+" flex-1 basis-52"}>Email для чеков<input className={field+" mt-2"} type="email" name="buyer_email" defaultValue={data.paymentEmail} maxLength={320} autoComplete="email"/></label>
-        <button className={primaryButton}>Сохранить</button></form>
+        <label className={labelClass+" flex-1 basis-52"}>{label("Email для чеков","Receipt email")}<input className={field+" mt-2"} type="email" name="buyer_email" defaultValue={data.paymentEmail} maxLength={320} autoComplete="email"/></label>
+        <button className={primaryButton}>{label("Сохранить","Save")}</button></form>
     </Panel>
-    <Panel title="Безопасность" subtitle="Сеанс хранится на сервере и может быть закрыт в любой момент.">
-      <div className="space-y-4">{data.yandexLinked?<p className="text-sm text-acid">Яндекс ID подключён.</p>:data.yandexAvailable?<><p className="text-sm text-cult-muted">Перед подключением Яндекс ID войдите заново через Telegram (не более 5 минут назад).</p>
-        <form method="post" action="/cabinet/yandex/start"><input type="hidden" name="csrf" value={data.csrf}/><input type="hidden" name="mode" value="link"/><button className={button}>Подключить Яндекс ID</button></form></>:null}
-        {data.githubLinked?<p className="text-sm text-acid">GitHub подключён.</p>:data.githubAvailable?<><p className="text-sm text-cult-muted">Перед подключением GitHub заново войдите в этот аккаунт (не более 5 минут назад).</p>
-        <form method="post" action="/cabinet/github/start"><input type="hidden" name="csrf" value={data.csrf}/><input type="hidden" name="mode" value="link"/><button className={button}>Подключить GitHub</button></form></>:null}
-        <form method="post" action="/cabinet/logout"><input type="hidden" name="csrf" value={data.csrf}/><button className={button}>Выйти из аккаунта</button></form></div>
+    <Panel title={label("Безопасность","Security")} subtitle={label("Сеанс хранится на сервере и может быть закрыт в любой момент.","Your session is stored server-side and can be ended at any time.")}>
+      <div className="space-y-4">{data.yandexLinked?<p className="text-sm text-acid">{label("Яндекс ID подключён.","Yandex ID is linked.")}</p>:data.yandexAvailable?<><p className="text-sm text-cult-muted">{label("Перед подключением Яндекс ID войдите заново через Telegram (не более 5 минут назад).","Before linking Yandex ID, sign in again with Telegram (within five minutes).")}</p>
+        <form method="post" action="/cabinet/yandex/start"><input type="hidden" name="csrf" value={data.csrf}/><input type="hidden" name="mode" value="link"/><button className={button}>{label("Подключить Яндекс ID","Link Yandex ID")}</button></form></>:null}
+        {data.githubLinked?<p className="text-sm text-acid">{label("GitHub подключён.","GitHub is linked.")}</p>:data.githubAvailable?<><p className="text-sm text-cult-muted">{label("Перед подключением GitHub заново войдите в этот аккаунт (не более 5 минут назад).","Before linking GitHub, sign in again to this account (within five minutes).")}</p>
+        <form method="post" action="/cabinet/github/start"><input type="hidden" name="csrf" value={data.csrf}/><input type="hidden" name="mode" value="link"/><button className={button}>{label("Подключить GitHub","Link GitHub")}</button></form></>:null}
+        <form method="post" action="/cabinet/logout"><input type="hidden" name="csrf" value={data.csrf}/><button className={button}>{label("Выйти из аккаунта","Sign out")}</button></form></div>
     </Panel>
   </div>;
 }
@@ -326,12 +327,12 @@ function NotificationsView({data}:{data:NotificationsData}) {
     <Pagination data={data} section="notifications" params={{}}/>
   </div>;
 }
-export default function Workspace({ data }: { data: WorkspaceData }) {
+export default function Workspace({ data, english = false }: { data: WorkspaceData; english?: boolean }) {
   if (data.section === "playground") return <PlaygroundView csrf={data.csrf} selectedModel={data.modelId} initialGeneration={data.generationId} scope={data.scope}/>;
   if (data.section === "referrals") return <ReferralsView data={data}/>;
   if (data.section === "notifications") return <NotificationsView data={data}/>;
   if (data.section === "keys") return <KeysView data={data}/>;
-  if (data.section === "settings") return <SettingsView data={data}/>;
+  if (data.section === "settings") return <SettingsView data={data} english={english}/>;
   if (data.section === "credits") return <CreditsView data={data}/>;
   if (data.section === "invoices") return <InvoicesView data={data}/>;
   if (data.section === "overview") return <div className="space-y-5">

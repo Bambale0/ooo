@@ -36,6 +36,57 @@ _SECTIONS = (
     ("notifications", "Уведомления", "◉", "Аккаунт"),
     ("settings", "Настройки", "⚙", "Аккаунт"),
 )
+_PORTAL_EN = {
+    'Обзор': 'Overview',
+    'Песочница API': 'API Playground',
+    'Аналитика': 'Analytics',
+    'Запросы': 'Requests',
+    'Модели и тарифы': 'Models and pricing',
+    'Интеграция моделей': 'Model integration',
+    'API-ключи': 'API keys',
+    'Баланс и пополнение': 'Balance and top-up',
+    'Счета': 'Invoices',
+    'История операций': 'Transaction history',
+    'Партнёрская программа': 'Referral program',
+    'Уведомления': 'Notifications',
+    'Настройки': 'Settings',
+    'Рабочее пространство': 'Workspace',
+    'Использование': 'Usage',
+    'Управление': 'Management',
+    'Биллинг': 'Billing',
+    'Партнёрство': 'Referrals',
+    'Аккаунт': 'Account',
+    'Разработчикам': 'Developers',
+    'Документация': 'Documentation',
+    'Каталог моделей': 'Model catalog',
+    'К содержимому': 'Skip to content',
+    'Разделы кабинета': 'Dashboard sections',
+    'Telegram-поддержка': 'Telegram support',
+    'Открыть меню': 'Open menu',
+    'Партнёрский кабинет': 'Partner dashboard',
+    'Баланс': 'Balance',
+    'Пополнить': 'Top up',
+    'Тарифы': 'Pricing',
+    'Все суммы в ₽': 'All amounts in ₽',
+    'Профиль организации': 'Organization profile',
+    'Партнёрский аккаунт': 'Partner account',
+    'Активен': 'Active',
+    'Компания': 'Company',
+    'Проект': 'Project',
+    'Не подключён': 'Not linked',
+    'Платёжные данные': 'Billing details',
+    'Адрес для чеков и уведомлений о пополнении.': 'Email address for receipts and top-up notifications.',
+    'Email для чеков': 'Receipt email',
+    'Сохранить': 'Save',
+    'Безопасность': 'Security',
+    'Выйти из аккаунта': 'Sign out',
+}
+
+
+def _portal_label(value: str, language: str) -> str:
+    return _PORTAL_EN.get(value, value) if language == "en" else value
+
+
 _TITLES = {id_: label for id_, label, _, _ in _SECTIONS}
 _STATUS = {
     "active": "Ожидает оплаты",
@@ -110,26 +161,26 @@ def _pagination(section: str, total: int, current: int, *, extra: str = "") -> s
     )
 
 
-def _nav(active: str) -> str:
+def _nav(active: str, language: str = "ru") -> str:
     previous_group = ""
     items = []
     for name, label, symbol, group in _SECTIONS:
         if group != previous_group:
-            items.append(f'<div class="nav-caption">{_e(group)}</div>')
+            items.append(f'<div class="nav-caption">{_e(_portal_label(group, language))}</div>')
             previous_group = group
         items.append(
             f'<a href="/cabinet?section={name}" class="nav-item {"active" if name == active else ""}"'
             f' {"aria-current=page" if name == active else ""}>'
-            f'<span class="nav-symbol" aria-hidden="true">{symbol}</span>{_e(label)}</a>'
+            f'<span class="nav-symbol" aria-hidden="true">{symbol}</span>{_e(_portal_label(label, language))}</a>'
         )
-    items.append('<div class="nav-caption">Разработчикам</div>')
+    items.append(f'<div class="nav-caption">{_portal_label("Разработчикам", language)}</div>')
     items.append(
-        f'<a href="{_e(docs_href("?lang=ru", legacy_path="/guide"))}" class="nav-item">'
-        '<span class="nav-symbol" aria-hidden="true">⌗</span>Документация ↗</a>'
+        f'<a href="{_e(docs_href("?lang=" + language, legacy_path="/guide"))}" class="nav-item">'
+        f'<span class="nav-symbol" aria-hidden="true">⌗</span>{_portal_label("Документация", language)} ↗</a>'
     )
     items.append(
-        '<a href="/prices" class="nav-item">'
-        '<span class="nav-symbol" aria-hidden="true">▦</span>Каталог моделей ↗</a>'
+        f'<a href="/prices?lang={language}" class="nav-item">'
+        f'<span class="nav-symbol" aria-hidden="true">▦</span>{_portal_label("Каталог моделей", language)} ↗</a>'
     )
     return "".join(items)
 
@@ -142,8 +193,14 @@ def page_html(
     *,
     notice: str = "",
     unread_count: int = 0,
+    language: str = "ru",
 ) -> HTMLResponse:
     title = {"broadcasts": "Рассылки", "web-referrals": "Веб-рефералы"}.get(active, _TITLES.get(active, "Обзор"))
+    title = _portal_label(title, language)
+
+    def label(value: str) -> str:
+        return _portal_label(value, language)
+
     settings = get_settings()
     bot = settings.telegram_bot_username or "apineurobrobot"
     info = (
@@ -167,9 +224,12 @@ def page_html(
         '<a href="/cabinet/admin/web-referrals" class="nav-item">Веб-рефералы · админ</a>'
         if settings.admin_telegram_id and partner.telegram_id == settings.admin_telegram_id else ""
     )
-    notification_label = f"Уведомления ({unread_count})" if unread_count else "Уведомления"
+    notification_label = label("Уведомления") + (f" ({unread_count})" if unread_count else "")
+    other_locale = "ru" if language == "en" else "en"
+    other_label = "Русский" if language == "en" else "English"
+    docs_url = _e(docs_href("?lang=" + language, legacy_path="/guide"))
     html = (
-        '<!doctype html><html lang="ru"><head><meta charset="utf-8">'
+        f'<!doctype html><html lang="{language}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<meta name="color-scheme" content="dark">'
         f'<title>{_e(title)} — Нейроныч API</title>'
@@ -179,39 +239,42 @@ def page_html(
         '<link rel="stylesheet" href="/ui/cult.css?v=1">'
         '<script src="/ui/portal.js?v=2" defer></script></head>'
         '<body class="portal-body">'
-        '<a class="skip-link" href="#content">К содержимому</a>'
+        f'<a class="skip-link" href="#content">{label("К содержимому")}</a>'
         '<div class="portal-shell">'
         '<aside class="portal-sidebar" id="portal-sidebar">'
         '<a class="portal-brand" href="/cabinet"><span class="brand-symbol">'
         '<img src="/ui/logo-mark.svg" width="34" height="34" alt=""></span>'
         '<span>нейроныч<small>API CONTROL PLANE</small></span></a>'
         '<div class="workspace-chip"><span class="workspace-icon">N</span><span>'
-        f'<strong>{_e(partner.project_name)}</strong><small>Рабочее пространство</small></span>'
+        f'<strong>{_e(partner.project_name)}</strong><small>{label("Рабочее пространство")}</small></span>'
         '<span class="workspace-chevron">⌄</span></div>'
-        f'<nav class="sidebar-nav" aria-label="Разделы кабинета">{_nav(active)}{admin_link}</nav>'
+        f'<nav class="sidebar-nav" aria-label="{label("Разделы кабинета")}">{_nav(active, language)}{admin_link}</nav>'
         '<div class="sidebar-bottom"><span class="online-dot"></span> API PLATFORM · ONLINE'
         f'<a href="https://t.me/{_e(bot)}" target="_blank" rel="noopener noreferrer">'
-        'Telegram-поддержка ↗</a></div></aside>'
+        f'{label("Telegram-поддержка")} ↗</a></div></aside>'
         '<div class="portal-main">'
         '<header class="portal-topbar">'
         '<div class="topbar-leading"><button id="menu-toggle" class="icon-button mobile-menu"'
-        ' type="button" aria-controls="portal-sidebar" aria-expanded="false" aria-label="Открыть меню">☰</button>'
-        '<span class="breadcrumb-root">Партнёрский кабинет</span>'
+        ' type="button" aria-controls="portal-sidebar" aria-expanded="false"'
+        f' aria-label="{label("Открыть меню")}">☰</button>'
+        f'<span class="breadcrumb-root">{label("Партнёрский кабинет")}</span>'
         f'<span class="breadcrumb-divider">/</span><span class="breadcrumb-active">{_e(title)}</span></div>'
         '<div class="topbar-actions">'
+        f'<a href="/cabinet?section={_e(active)}&amp;ui=classic&amp;lang={other_locale}"'
+        f' lang="{other_locale}">{other_label}</a>'
         '<a class="button button-secondary" href="/cabinet?section=notifications" '
         f'aria-label="{_e(notification_label)}">'
         f'🔔{f" {unread_count}" if unread_count else ""}</a>'
-        f'<a class="button button-secondary topbar-docs" href="{_e(docs_href("?lang=ru", legacy_path="/guide"))}">'
-        'Документация ↗</a>'
-        '<span class="topbar-balance"><span>Баланс</span>'
+        f'<a class="button button-secondary topbar-docs" href="{docs_url}">'
+        f'{label("Документация")} ↗</a>'
+        f'<span class="topbar-balance"><span>{label("Баланс")}</span>'
         f'<strong>{_e(_rub(partner.balance_rub))}</strong></span>'
-        '<a class="button button-primary topup-button" href="/cabinet?section=credits">+ Пополнить</a>'
+        f'<a class="button button-primary topup-button" href="/cabinet?section=credits">+ {label("Пополнить")}</a>'
         f'<span class="avatar" aria-label="{_e(partner.company_name)}">N</span></div></header>'
         f'<main id="content" class="portal-content">{info}{body}</main>'
         '<footer class="portal-footer"><span>© Нейроныч · API Platform</span>'
-        f'<a href="{_e(docs_href())}">Документация</a><a href="/prices">Тарифы</a>'
-        '<span>Все суммы в ₽</span></footer></div></div>'
+        f'<a href="{_e(docs_href())}">{label("Документация")}</a><a href="/prices">{label("Тарифы")}</a>'
+        f'<span>{label("Все суммы в ₽")}</span></footer></div></div>'
         '<div id="menu-backdrop" class="menu-backdrop" hidden></div>'
         '</body></html>'
     )
@@ -829,31 +892,36 @@ def referrals_view(
 def settings_view(
     partner: Partner, csrf: str, *, yandex_linked: bool = False,
     github_available: bool = False, github_linked: bool = False,
+    language: str = "ru",
 ) -> str:
+    def label(value: str) -> str:
+        return _portal_label(value, language)
+
     title = _heading(
-        "АККАУНТ / SETTINGS", "Настройки",
-        "Данные партнёра, контактная информация и безопасность сессии.",
+        "ACCOUNT / SETTINGS" if language == "en" else "АККАУНТ / SETTINGS", label("Настройки"),
+        "Partner profile, contact details, and session security." if language == "en"
+        else "Данные партнёра, контактная информация и безопасность сессии.",
     )
     profile = (
         '<section class="surface settings-card"><div class="section-top"><div>'
-        '<h2>Профиль организации</h2><p>Партнёрский аккаунт</p></div>'
-        '<span class="tag tag-positive">Активен</span></div>'
+        f'<h2>{label("Профиль организации")}</h2><p>{label("Партнёрский аккаунт")}</p></div>'
+        f'<span class="tag tag-positive">{label("Активен")}</span></div>'
         '<div class="detail-grid">'
-        f'<div><span>Компания</span><strong>{_e(partner.company_name)}</strong></div>'
-        f'<div><span>Проект</span><strong>{_e(partner.project_name)}</strong></div>'
+        f'<div><span>{label("Компания")}</span><strong>{_e(partner.company_name)}</strong></div>'
+        f'<div><span>{label("Проект")}</span><strong>{_e(partner.project_name)}</strong></div>'
         f'<div><span>Partner ID</span><code>{_e(partner.id)}</code></div>'
-        f'<div><span>Telegram ID</span><code>{_e(partner.telegram_id or "Не подключён")}</code></div>'
+        f'<div><span>Telegram ID</span><code>{_e(partner.telegram_id or label("Не подключён"))}</code></div>'
         '</div></section>'
     )
     email = (
-        '<section class="surface settings-card"><h2>Платёжные данные</h2>'
-        '<p>Адрес для чеков и уведомлений о пополнении.</p>'
+        f'<section class="surface settings-card"><h2>{label("Платёжные данные")}</h2>'
+        f'<p>{label("Адрес для чеков и уведомлений о пополнении.")}</p>'
         '<form class="settings-form" method="post" action="/cabinet/action">'
         '<input type="hidden" name="action" value="update_email">'
         f'<input type="hidden" name="csrf" value="{_e(csrf)}">'
-        '<label>Email для чеков<input name="buyer_email" type="email" maxlength="320"'
+        f'<label>{label("Email для чеков")}<input name="buyer_email" type="email" maxlength="320"'
         f' value="{_e(partner.payment_email or "")}" placeholder="billing@example.com"></label>'
-        '<button type="submit" class="button button-primary">Сохранить</button></form></section>'
+        f'<button type="submit" class="button button-primary">{label("Сохранить")}</button></form></section>'
     )
     from app.dashboard.yandex import configuration_errors, configured
 
@@ -881,13 +949,13 @@ def settings_view(
             '<button type="submit" class="button button-secondary">Подключить GitHub</button></form>'
         )
     security = (
-        '<section class="surface settings-card"><h2>Безопасность</h2>'
+        f'<section class="surface settings-card"><h2>{label("Безопасность")}</h2>'
         '<p>Вход — через один из подтверждённых способов. '
         'Сеанс хранится на сервере и может быть закрыт в любой момент.</p>'
         f'{yandex}{github}'
         '<form method="post" action="/cabinet/logout">'
         f'<input type="hidden" name="csrf" value="{_e(csrf)}">'
-        '<button type="submit" class="button button-secondary">Выйти из аккаунта</button></form></section>'
+        f'<button type="submit" class="button button-secondary">{label("Выйти из аккаунта")}</button></form></section>'
     )
     return title + profile + email + security
 
