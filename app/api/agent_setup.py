@@ -101,7 +101,7 @@ def claude_desktop_profile(base: str) -> str:
         "inferenceCredentialKind": "static",
         "inferenceGatewayBaseUrl": base,
         "inferenceGatewayAuthScheme": "bearer",
-        "inferenceModels": [{"id": "__MODEL__"}],
+        "inferenceModels": ["__MODEL__"],
         "toolSearchEnabled": False,
     }, indent=2)
 
@@ -132,7 +132,7 @@ config = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or home / ".claude")
 settings = config / "settings.json"
 vault = home / ".local" / "share" / "neuronych"
 keyfile = vault / "claude-code.key"
-helper = 'test "$ANTHROPIC_BASE_URL" = ' + shlex.quote(base) + ' && cat -- ' + shlex.quote(str(keyfile))
+helper = 'test "$ANTHROPIC_BASE_URL" = ' + shlex.quote(base) + ' && cat ' + shlex.quote(str(keyfile))
 cfg = json.loads(settings.read_text()) if settings.exists() else {}
 if not isinstance(cfg, dict):
     raise SystemExit("Existing settings.json is not a JSON object.")
