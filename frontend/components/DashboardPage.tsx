@@ -32,6 +32,7 @@ type IntegrationData = {
   canManageBroadcasts?: boolean;
   models: ModelSummary[];
   model: Model | null;
+  agentGuidesHtml?: string | null;
 };
 type Load = { status: "loading" } | { status: "error"; message: string; login?: boolean }
   | { status: "ready"; data: IntegrationData | WorkspaceData };
@@ -269,13 +270,13 @@ function CodePanel({ text }: { text: string }) {
   </motion.div>;
 }
 
-function ModelDirectory({ models }: { models: ModelSummary[] }) {
+function ModelDirectory({ models, showHeading = true }: { models: ModelSummary[]; showHeading?: boolean }) {
   const [query, setQuery] = useState("");
   const reduced = useReducedMotion();
   const search = query.trim().toLocaleLowerCase("ru");
   const filtered = models.filter(m => (m.name + " " + m.id).toLocaleLowerCase("ru").includes(search));
   return <section className="mt-12">
-    <RevealText className="font-serif text-5xl leading-[1.1] tracking-editorial sm:text-6xl md:text-7xl">Интеграция моделей.</RevealText>
+    {showHeading && <RevealText className="font-serif text-5xl leading-[1.1] tracking-editorial sm:text-6xl md:text-7xl">Интеграция моделей.</RevealText>}
     <p className="mt-5 max-w-xl text-cult-muted">Выберите модель, чтобы получить контракт API, PDF и инструкцию для агента.</p>
     <label className="mt-8 block max-w-lg text-sm text-cult-muted">Поиск модели
       <input value={query} onChange={e => setQuery(e.target.value)} type="search" placeholder="Название или Model ID"
@@ -299,11 +300,103 @@ function ModelDirectory({ models }: { models: ModelSummary[] }) {
   </section>;
 }
 
+// The session-scoped fragment comes only from our escaped server guide renderer.
+// Keep model substitution and downloads local; API keys never enter this component.
+function AgentGuides({ html, english }: { html: string; english: boolean }) {
+  const root = useRef<HTMLDivElement>(null);
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    const panel = root.current;
+    if (!panel) return;
+    function change(event: Event) {
+      const select = event.target;
+      if (!(select instanceof HTMLSelectElement) || !select.dataset.agentModel) return;
+      panel!.querySelectorAll<HTMLElement>("[data-agent-template]").forEach(code => {
+        if (code.dataset.agentProtocol === select.dataset.agentModel && code.dataset.agentTemplate) {
+          code.textContent = code.dataset.agentTemplate.replaceAll("__MODEL__", select.value);
+        }
+      });
+    }
+    async function click(event: MouseEvent) {
+      if (!(event.target instanceof Element)) return;
+      const button = event.target.closest<HTMLButtonElement>("button[data-copy-target],button[data-agent-download-target]");
+      if (!button || !panel!.contains(button)) return;
+      const source = document.getElementById(button.dataset.copyTarget || button.dataset.agentDownloadTarget || "");
+      if (!source || !panel!.contains(source)) return;
+      const value = source.textContent || "";
+      const filename = button.dataset.agentFilename;
+      if (filename) {
+        const prefix = button.dataset.agentDownloadPrefix;
+        if (filename.endsWith(".cmd") && !prefix) {
+          setNotice(english ? "Setup unavailable. Reload the page." : "Установщик недоступен. Обновите страницу.");
+          return;
+        }
+        const content = filename.endsWith(".cmd")
+          ? (prefix + value + "\n").replace(/\r?\n/g, "\r\n") : value + "\n";
+        const url = URL.createObjectURL(new Blob([content], { type: "text/plain;charset=utf-8" }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setNotice(english ? "Installer downloaded. Open the file." : "Файл скачан. Откройте его.");
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(value);
+        setNotice(english ? "Copied" : "Скопировано");
+      } catch {
+        const range = document.createRange();
+        range.selectNodeContents(source);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        setNotice(english ? "Text selected. Copy it manually." : "Текст выделен. Скопируйте его вручную.");
+      }
+    }
+    panel.addEventListener("change", change);
+    panel.addEventListener("click", click);
+    return () => {
+      panel.removeEventListener("change", change);
+      panel.removeEventListener("click", click);
+    };
+  }, [html, english]);
+  return <>
+    <div ref={root} className="cabinet-agent-guides" data-native-cursor dangerouslySetInnerHTML={{ __html: html }} />
+    <div role="status" aria-live="polite" className={notice
+      ? "pointer-events-none fixed bottom-6 left-5 right-5 z-50 border border-acid bg-cult-panel px-5 py-3 text-sm text-acid shadow-lg sm:left-auto sm:right-8"
+      : "sr-only"}>{notice}{notice && <button type="button" onClick={() => setNotice("")}
+      className="pointer-events-auto ml-4 align-middle" aria-label={english ? "Dismiss" : "Закрыть"}><X size={16} /></button>}</div>
+  </>;
+}
+
+function IntegrationDirectory({ data, english }: { data: IntegrationData; english: boolean }) {
+  const [view, setView] = useState<"agents" | "models">(() =>
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "models" ? "models" : "agents");
+  if (!data.agentGuidesHtml) return <ModelDirectory models={data.models} />;
+  return <section className="mt-12 min-w-0">
+    <RevealText className="font-serif text-5xl leading-[1.1] tracking-editorial sm:text-6xl md:text-7xl">
+      {english ? "Model integration." : "Интеграция моделей."}
+    </RevealText>
+    <div className="mt-8 flex flex-wrap gap-2 border-b border-cult-border pb-3" aria-label={english ? "Integration type" : "Тип интеграции"}>
+      {(["agents", "models"] as const).map(item => <button key={item} type="button" aria-pressed={view === item}
+        onClick={() => setView(item)} className={"min-h-11 border px-5 py-2 text-sm font-medium " +
+          (view === item ? "border-acid bg-acid text-cult-black" : "border-cult-border text-cult-muted hover:text-cult-text")}>
+        {item === "agents" ? (english ? "AI agents" : "AI-агенты") : (english ? "Model API" : "API моделей")}
+      </button>)}
+    </div>
+    {view === "agents" ? <AgentGuides html={data.agentGuidesHtml} english={english} />
+      : <ModelDirectory models={data.models} showHeading={false} />}
+  </section>;
+}
+
 function ModelProfile({ model, base }: { model: Model; base: string }) {
   const reduced = useReducedMotion();
   return <>
     <div className="mt-10 flex flex-wrap items-center justify-between gap-4 lg:mt-16">
-      <motion.a href={integration()} whileHover={reduced ? undefined : { x: -4, color: "#CCFF00" }}
+      <motion.a href={integration() + "?view=models"} whileHover={reduced ? undefined : { x: -4, color: "#CCFF00" }}
         transition={SPRING} className="inline-flex items-center gap-2 text-sm text-cult-muted">
         <ArrowLeft size={16} aria-hidden="true" />Все модели
       </motion.a>
@@ -462,7 +555,7 @@ export default function DashboardPage({ onSettled }: { onSettled?: () => void } 
       <div className="mx-auto max-w-[1440px]">
         <Header english={english} data={data} section={section} studio={Boolean(onSettled)} />
         {onSettled && section === "overview" && <StudioQuickActions />}
-        {"section" in data ? <Workspace data={data} english={english} /> : data.model ? <ModelProfile model={data.model} base={data.apiBaseUrl} /> : <ModelDirectory models={data.models} />}
+        {"section" in data ? <Workspace data={data} english={english} /> : data.model ? <ModelProfile model={data.model} base={data.apiBaseUrl} /> : <IntegrationDirectory data={data} english={english} />}
         <footer className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-cult-border py-8 font-mono text-[11px] text-cult-muted">
           <span>НЕЙРОНЫЧ / API PLATFORM</span><a href={classic} className="underline underline-offset-4">Обычная версия</a>
           <a href={data.docsUrl} className="inline-flex items-center gap-2">DOCUMENTATION <ArrowUpRight size={13} aria-hidden="true" /></a>
