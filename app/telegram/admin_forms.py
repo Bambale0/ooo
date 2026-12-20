@@ -1,10 +1,12 @@
 """Guided admin forms with durable, actor-bound confirmations."""
 
-from uuid import UUID
+from decimal import Decimal
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import select
 
+from app.billing.funding import NOTES, PURPOSES
 from app.telegram.service import is_admin, new_action
 from app.telegram.ui import format_msk, keyboard, show
 
@@ -156,7 +158,18 @@ async def start(event, db, dialog, name):
     await show(event, FORMS[name][1][0][1])
 
 
-async def input_value(event, db, dialog, value):
+async def choose_purpose(event, db, dialog, data):
+    _, purpose, token = data.split(":", 2)
+    if (
+        dialog.state != "admin_form_input" or dialog.data.get("form") != "adjustment"
+        or dialog.data.get("index") != 2 or dialog.data.get("purpose_token") != token
+        or purpose not in PURPOSES
+    ):
+        return
+    await input_value(event, db, dialog, PURPOSES[purpose], purpose=purpose)
+
+
+async def input_value(event, db, dialog, value, *, purpose=None):
     name, fields = dialog.data["form"], FORMS[dialog.data["form"]][1]
     index = dialog.data["index"]
     if not 1 <= len(value) <= 2000:
@@ -165,8 +178,28 @@ async def input_value(event, db, dialog, value):
     index += 1
     if index < len(fields):
         dialog.data = {"form": name, "values": values, "index": index}
+        if name == "adjustment" and fields[index][0] == "description":
+            try:
+                amount = Decimal(values["amount_rub"] or "0")
+            except ArithmeticError as exc:
+                raise ValueError("invalid_amount") from exc
+            if not amount.is_finite() or not amount:
+                raise ValueError("invalid_amount")
+            if amount > 0:
+                token = uuid4().hex
+                dialog.data = {**dialog.data, "purpose_token": token}
+                await show(
+                    event,
+                    "Выберите назначение начисления или напишите причину вручную. "
+                    "Для оплат выбирайте только полученные деньги вне счетов Lava и Crypto Pay.",
+                    keyboard(*[(label, f"admin_purpose:{key}:{token}") for key, label in PURPOSES.items()],
+                             back="admin_menu"),
+                )
+                return
         await show(event, fields[index][1])
         return
+    if purpose is not None:
+        values["purpose"] = purpose
     # Validate before displaying a concrete confirmation; financial rules are rechecked at execution.
     validate(name, values, "telegram-preview")
     if name == "credential":
@@ -233,7 +266,13 @@ def validate(name, values, idem):
     if name == "adjustment":
         if not values.get("description"):
             raise ValueError("reason_required")
-        return ManualAdjustmentCreate(**values, idempotency_key=idem)
+        payload = ManualAdjustmentCreate(**values, idempotency_key=idem)
+        purpose = values.get("purpose")
+        if purpose is not None:
+            if purpose not in PURPOSES or payload.amount_rub <= 0 or payload.description != PURPOSES[purpose]:
+                raise ValueError("invalid_credit_purpose")
+            payload.description = NOTES[purpose]
+        return payload
     if name == "price":
         return PartnerPriceUpsert(**values)
     if name == "threshold":

@@ -7,6 +7,7 @@ from sqlalchemy import select, text
 
 from app.accounts.models import Partner
 from app.infrastructure.config import get_settings
+from app.telegram.i18n import locale_scope, t
 from app.telegram.models import BotAction, BotDialog, BotNotification
 
 
@@ -50,10 +51,19 @@ async def pending_action(db, action_id: str, telegram_id: str) -> BotAction:
     return action
 
 
-async def notify(db, telegram_id: str | None, text_value: str, key: str) -> None:
+async def notify(
+    db, telegram_id: str | None, text_value: str, key: str, *, translation: tuple | None = None,
+) -> None:
     if telegram_id and telegram_id.isdigit():
         existing = (
             await db.execute(select(BotNotification.id).where(BotNotification.dedupe_key == key))
         ).scalar_one_or_none()
         if not existing:
+            if translation and get_settings().telegram_english_enabled and not is_admin(telegram_id):
+                language = await db.scalar(
+                    select(BotDialog.telegram_locale).where(BotDialog.telegram_id == telegram_id)
+                )
+                if language == "en":
+                    with locale_scope(language):
+                        text_value = t(*translation)
             db.add(BotNotification(telegram_id=telegram_id, text=text_value, dedupe_key=key))

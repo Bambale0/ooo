@@ -143,7 +143,7 @@ def page_html(
     notice: str = "",
     unread_count: int = 0,
 ) -> HTMLResponse:
-    title = "Рассылки" if active == "broadcasts" else _TITLES.get(active, "Обзор")
+    title = {"broadcasts": "Рассылки", "web-referrals": "Веб-рефералы"}.get(active, _TITLES.get(active, "Обзор"))
     settings = get_settings()
     bot = settings.telegram_bot_username or "apineurobrobot"
     info = (
@@ -164,6 +164,7 @@ def page_html(
         info = f'<div class="toast-error" role="alert">{_e(payment_notices[notice])}</div>'
     admin_link = (
         '<a href="/cabinet/broadcasts" class="nav-item">Рассылки · админ</a>'
+        '<a href="/cabinet/admin/web-referrals" class="nav-item">Веб-рефералы · админ</a>'
         if settings.admin_telegram_id and partner.telegram_id == settings.admin_telegram_id else ""
     )
     notification_label = f"Уведомления ({unread_count})" if unread_count else "Уведомления"
@@ -753,10 +754,14 @@ def ledger_view(items: list[LedgerEntry], total: int, current: int, selected_typ
     )
 
 
-def referrals_view(code: str, stats: dict, commissions: list, total: int, current: int) -> str:
+def referrals_view(
+    code: str, stats: dict, commissions: list, total: int, current: int, *, web_enabled: bool = False,
+) -> str:
     from app.api.public_ui import telegram_bot_url
     from app.referrals.service import API_TOPUP_RATE, DEVELOPMENT_ORDER_RATE, rate_percent
+    from app.referrals.web_context import share_link
 
+    web_link = share_link(code, enabled=web_enabled)
     bot_url = telegram_bot_url()
     link = f"{bot_url}?start=ref_{quote(code, safe='')}" if bot_url else ""
     title = _heading(
@@ -770,20 +775,29 @@ def referrals_view(code: str, stats: dict, commissions: list, total: int, curren
         ("Пополнения API", rate_percent(API_TOPUP_RATE), "Пожизненно"),
         ("Заказы на разработку", rate_percent(DEVELOPMENT_ORDER_RATE), "После полной оплаты"),
     ])
-    if link:
+    if web_link or link:
+        primary_link = web_link or link
         link_field = (
             '<div class="secret-field"><code id="referral-link">'
-            f'{_e(link)}</code><button class="button button-secondary" type="button" '
+            f'{_e(primary_link)}</code><button class="button button-secondary" type="button" '
             'data-copy-target="referral-link">Копировать ссылку</button></div>'
         )
+        if web_link and link:
+            link_field += (
+                '<div class="secret-field"><code id="referral-telegram-link">'
+                f'{_e(link)}</code><button class="button button-secondary" type="button" '
+                'data-copy-target="referral-telegram-link">Копировать ссылку для Telegram</button></div>'
+            )
     else:
         link_field = (
             f'<p>Ваш код: <code>{_e(code)}</code></p>'
             '<p>Ссылка временно недоступна. Обратитесь в поддержку.</p>'
         )
+    note = ('По веб-ссылке можно зарегистрироваться без Telegram.' if web_link
+            else 'Привязка действует при первом посещении Telegram-бота.')
     sharing = (
         '<section class="surface action-surface"><div><h2>Ваша партнёрская ссылка</h2>'
-        '<p>Привязка действует при первом посещении Telegram-бота.</p></div>'
+        f'<p>{_e(note)}</p></div>'
         f'<div>{link_field}</div></section>'
     )
     rows = []
@@ -812,7 +826,10 @@ def referrals_view(code: str, stats: dict, commissions: list, total: int, curren
     )
 
 
-def settings_view(partner: Partner, csrf: str, *, yandex_linked: bool = False) -> str:
+def settings_view(
+    partner: Partner, csrf: str, *, yandex_linked: bool = False,
+    github_available: bool = False, github_linked: bool = False,
+) -> str:
     title = _heading(
         "АККАУНТ / SETTINGS", "Настройки",
         "Данные партнёра, контактная информация и безопасность сессии.",
@@ -852,11 +869,22 @@ def settings_view(partner: Partner, csrf: str, *, yandex_linked: bool = False) -
             f'<input type="hidden" name="csrf" value="{_e(csrf)}">'
             '<button type="submit" class="button button-secondary">Подключить Яндекс ID</button></form>'
         )
+    github = ""
+    if github_linked:
+        github = '<p>GitHub подключён. Вы можете войти в этот же аккаунт.</p>'
+    elif github_available:
+        github = (
+            '<p>Чтобы подключить GitHub, заново войдите в ваш текущий аккаунт (не более 5 минут назад).</p>'
+            '<form method="post" action="/cabinet/github/start">'
+            '<input type="hidden" name="mode" value="link">'
+            f'<input type="hidden" name="csrf" value="{_e(csrf)}">'
+            '<button type="submit" class="button button-secondary">Подключить GitHub</button></form>'
+        )
     security = (
         '<section class="surface settings-card"><h2>Безопасность</h2>'
-        '<p>Вход — через подтверждённый Яндекс ID или Telegram-аккаунт. '
+        '<p>Вход — через один из подтверждённых способов. '
         'Сеанс хранится на сервере и может быть закрыт в любой момент.</p>'
-        f'{yandex}'
+        f'{yandex}{github}'
         '<form method="post" action="/cabinet/logout">'
         f'<input type="hidden" name="csrf" value="{_e(csrf)}">'
         '<button type="submit" class="button button-secondary">Выйти из аккаунта</button></form></section>'

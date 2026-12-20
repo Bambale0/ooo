@@ -26,6 +26,7 @@ from app.payments.service import get_partner_payment, refresh_configured_invoice
 from app.support.models import SupportAttachment, SupportTicket
 from app.support.service import append_message, attachment_for, get_ticket, ticket_messages
 from app.telegram.actions import confirm_action
+from app.telegram.i18n import current_locale, t
 from app.telegram.models import BotNotification
 from app.telegram.service import is_admin, new_action, notify, partner_for
 from app.telegram.ui import format_msk, home_keyboard, keyboard, show, status_label, transaction_label
@@ -42,40 +43,30 @@ def reset(dialog) -> None:
 async def ask_confirmation(event, db, kind: str, payload: dict, label: str) -> None:
     action = await new_action(db, actor(event), kind, payload)
     await db.commit()
-    await show(event, label, keyboard(("Подтвердить", f"confirm:{action.id}")))
+    await show(event, label, keyboard((t('button.confirm'), f"confirm:{action.id}")))
 
 
 async def registration_documents(event, dialog) -> None:
     settings = get_settings()
     reset(dialog)
-    buttons = [("🤖 Заказать разработку бота", "dev:start")]
+    buttons = [(t('button.development_icon'), "dev:start")]
     if is_admin(actor(event)):
         buttons.append(("Администратор", "admin_menu"))
     if not settings.terms_url or not settings.privacy_policy_url:
         await show(
             event,
-            "Добро пожаловать в Нейроныч!\n\n"
-            "Мы готовим документы для подключения партнёров. Приём заявок откроется, "
-            "когда здесь появятся условия и политика конфиденциальности. "
-            "Пожалуйста, загляните позже — команда /start обновит этот экран.",
+            t('onboarding.wait'),
             keyboard(*buttons, back=None),
         )
         return
     dialog.state, dialog.data = "consent", {"legal_version": settings.legal_document_version}
     await show(
         event,
-        "Добро пожаловать в Нейроныч! 👋\n\n"
-        "Здесь можно подключить API нейросетей к вашему проекту, управлять ключами, "
-        "пополнять баланс и обращаться в поддержку.\n\n"
-        "Перед подачей заявки, пожалуйста, откройте и прочитайте оба документа: "
-        "условия использования и политику конфиденциальности. "
-        f"Версия документов: {settings.legal_document_version}.\n\n"
-        "Нажимая «Принимаю оба документа», вы подтверждаете согласие с этой версией. "
-        "Затем можно заполнить короткую анкету или пропустить её.",
+        t('onboarding.docs' , settings.legal_document_version),
         keyboard(
-            ("Условия использования", settings.terms_url),
-            ("Политика конфиденциальности", settings.privacy_policy_url),
-            ("Принимаю оба документа", "accept_legal"),
+            (t('button.terms'), settings.terms_url),
+            (t('button.privacy'), settings.privacy_policy_url),
+            (t('button.consent'), "accept_legal"),
             *buttons, back=None,
         ),
     )
@@ -196,8 +187,7 @@ async def finish_registration(event, db, dialog, *, company: str, project: str) 
         await db.commit()
         await show(
             event,
-            "Существующий аккаунт не изменён и новый ключ ему не выдавался. "
-            "Администратор уведомлён и проверит доступ вручную.",
+            t('onboarding.existing'),
             keyboard(back=None),
         )
         return
@@ -205,8 +195,7 @@ async def finish_registration(event, db, dialog, *, company: str, project: str) 
         await db.commit()
         await show(
             event,
-            "Заявка сохранена: безопасный лимит автоматических регистраций временно исчерпан. "
-            "Администратор уведомлён. Откройте /start позже — повторная заявка не нужна.",
+            t('onboarding.limit'),
             keyboard(back=None),
         )
         return
@@ -214,8 +203,7 @@ async def finish_registration(event, db, dialog, *, company: str, project: str) 
         await db.commit()
         await show(
             event,
-            "Заявка сохранена. Подключение временно недоступно, администратор уже уведомлён. "
-            "Откройте /start позже — повторная заявка не нужна.",
+            t('onboarding.waiting'),
             keyboard(back=None),
         )
         return
@@ -223,11 +211,8 @@ async def finish_registration(event, db, dialog, *, company: str, project: str) 
     await db.commit()
     await show(
         event,
-        "Готово — кабинет активирован автоматически.\n\n"
-        "Сохраните API-ключ сейчас: повторно он не показывается.\n\n"
-        f"{api_key.api_key}\n\n"
-        "Не передавайте ключ третьим лицам. Все функции уже доступны в кабинете.",
-        keyboard(("Открыть кабинет", "main_menu"), back=None),
+        t('onboarding.ready' , api_key.api_key),
+        keyboard((t('button.cabinet'), "main_menu"), back=None),
     )
 
 
@@ -241,13 +226,7 @@ async def home(event, db, dialog) -> None:
     if partner:
         await show(
             event,
-            'Рады видеть вас в Нейроныче! <tg-emoji emoji-id="5472055112702629499">👋</tg-emoji>\n'
-            f"Баланс: {partner.balance_rub:.2f} ₽\n\n"
-            "Что хотите сделать?\n"
-            '<tg-emoji emoji-id="5375464961822695044">🎬</tg-emoji> Попробовать генерацию видео бесплатно.\n'
-            '<tg-emoji emoji-id="5372981976804366741">🤖</tg-emoji> '
-            "Заказать бота для автоматизации или работы с AI.\n\n"
-            "Все остальные разделы — на кнопках ниже. /start — главное меню.",
+            t('home.welcome' , partner.balance_rub),
             home_keyboard(admin=is_admin(actor(event))),
             parse_mode="HTML",
         )
@@ -271,8 +250,7 @@ async def home(event, db, dialog) -> None:
             await db.commit()
             await show(
                 event,
-                "Существующий аккаунт не изменён и новый ключ ему не выдавался. "
-                "Администратор уведомлён и проверит доступ вручную.",
+                t('onboarding.existing'),
                 keyboard(back=None),
             )
             return
@@ -280,8 +258,7 @@ async def home(event, db, dialog) -> None:
             await db.commit()
             await show(
                 event,
-                "Заявка сохранена: безопасный лимит автоматических регистраций временно исчерпан. "
-                "Администратор уведомлён. Откройте /start позже — повторная заявка не нужна.",
+                t('onboarding.limit'),
                 keyboard(back=None),
             )
             return
@@ -289,8 +266,7 @@ async def home(event, db, dialog) -> None:
             await db.commit()
             await show(
                 event,
-                "Заявка сохранена. Подключение временно недоступно, администратор уже уведомлён. "
-                "Откройте /start позже — повторная заявка не нужна.",
+                t('onboarding.waiting'),
                 keyboard(back=None),
             )
             return
@@ -298,11 +274,8 @@ async def home(event, db, dialog) -> None:
         await db.commit()
         await show(
             event,
-            "Готово — ранее поданная заявка активирована автоматически.\n\n"
-            "Сохраните API-ключ сейчас: повторно он не показывается.\n\n"
-            f"{api_key.api_key}\n\n"
-            "Не передавайте ключ третьим лицам.",
-            keyboard(("Открыть кабинет", "main_menu"), back=None),
+            t('onboarding.recovered' , api_key.api_key),
+            keyboard((t('button.cabinet'), "main_menu"), back=None),
         )
 
 
@@ -346,11 +319,8 @@ async def handle_callback(event, db, dialog) -> None:
         dialog.state = "register_company"
         await show(
             event,
-            "Спасибо! Анкета необязательна.\n\n"
-            "Шаг 1 из 2 — название компании.\n"
-            "Отправьте его одним сообщением, от 2 до 255 символов. Например: «Студия Север».\n\n"
-            "Чтобы подключиться без анкеты, нажмите «Пропустить анкету».",
-            keyboard(("Пропустить анкету", "registration_skip")),
+            t('onboarding.company'),
+            keyboard((t('button.skip'), "registration_skip")),
         )
         return
     if data.startswith("admin_"):
@@ -362,12 +332,12 @@ async def handle_callback(event, db, dialog) -> None:
     if data == "more_menu":
         await show(
             event,
-            "⚙️ Дополнительные разделы\n\nДокументы, ваши заявки и настройки аккаунта.",
+            t('menu.more'),
             keyboard(
-                ("🤖 Мои заявки на разработку", "dev:my"),
-                ("📄 Юридические документы", "legal_documents"),
-                ("👤 Настройки аккаунта", "settings"),
-                ("📚 Документация API", "docs"),
+                (t('button.my_requests'), "dev:my"),
+                (t('button.legal'), "legal_documents"),
+                (t('button.settings'), "settings"),
+                (t('button.docs_icon'), "docs"),
             ),
         )
         return
@@ -387,20 +357,16 @@ async def handle_callback(event, db, dialog) -> None:
                 raise HTTPException(409, "consent_required")
             await accept_current(db, partner)
             reset(dialog)
-            await show(event, "Согласие с текущей версией документов сохранено.")
+            await show(event, t('legal.saved'))
         else:
             dialog.state, dialog.data = "legal_review", {"version": settings.legal_document_version}
             await show(
                 event,
-                "Документы вашего подключения\n\n"
-                "Здесь можно перечитать условия использования и политику конфиденциальности. "
-                f"Текущая версия: {settings.legal_document_version}.\n\n"
-                "Откройте оба документа по кнопкам ниже. Если вы согласны с текущей версией, "
-                "нажмите «Принимаю оба документа» — мы сохраним ваше подтверждение.",
+                t('legal.review' , settings.legal_document_version),
                 keyboard(
-                    ("Условия", settings.terms_url),
-                    ("Политика конфиденциальности", settings.privacy_policy_url),
-                    ("Принимаю оба документа", "legal_accept_current"),
+                    (t('button.terms_short'), settings.terms_url),
+                    (t('button.privacy'), settings.privacy_policy_url),
+                    (t('button.consent'), "legal_accept_current"),
                 ),
             )
     elif data == "trials":
@@ -417,11 +383,7 @@ async def handle_callback(event, db, dialog) -> None:
         buttons = [(m.name, f"trial_model:{m.id}") for m in models] if remaining else []
         await show(
             event,
-            f"Попробуйте генерацию видео 🎬\nОсталось бесплатных запусков: {remaining} из 2.\n\n"
-            "Выберите модель ниже, опишите видео и подтвердите запуск. Стоимость для вас — 0 ₽. "
-            "Поддерживаются все параметры включённых видеомоделей, в том числе референсы через JSON.\n\n"
-            "Принятый запуск расходует попытку, даже если генерация завершилась ошибкой. "
-            "Повторная регистрация не восстанавливает тесты. Результат придёт в этот чат.",
+            t('trial.choose' , remaining),
             keyboard(*buttons),
         )
     elif data.startswith("trial_model:"):
@@ -433,50 +395,43 @@ async def handle_callback(event, db, dialog) -> None:
         dialog.state, dialog.data = "trial_prompt", {"model": model.slug}
         await show(
             event,
-            f"Вы выбрали {model.name}.\n\n"
-            "Отправьте описание будущего видео: что происходит в кадре, какой нужен стиль, свет и движение камеры. "
-            "Перед запуском попросим подтвердить запрос.\n\n"
-            "Если нужны дополнительные настройки или референсы, отправьте полный JSON запроса "
-            "videos/generations текстом или файлом .json до 1 МБ. Параметры модели сохраняются; model уже выбран. "
-            "Чтобы выбрать другую модель, вернитесь в меню.",
+            t('trial.prompt' , model.name),
         )
     elif data == "balance":
         reset(dialog)
         lava_top_enabled = get_settings().payment_provider == "lava_top"
-        payment_method = "СБП через Lava.top" if lava_top_enabled else "Crypto Pay с оплатой в USDT или TON"
-        balance_buttons = [("Пополнить", "topup"), ("Мои счета", "payments:0")]
+        payment_method = t('balance.sbp') if lava_top_enabled else t('balance.crypto')
+        balance_buttons = [(t('button.topup'), "topup"), (t('button.invoices'), "payments:0")]
         if lava_top_enabled:
-            balance_buttons.append(("Изменить email", "payment_email"))
+            balance_buttons.append((t('button.change_email'), "payment_email"))
         lava_fee_text = ""
         if lava_top_enabled and get_settings().lava_top_surcharge_rate > 0:
             lava_fee_text = (
-                "Для вас надбавка Lava.top отключена. "
+                t('balance.surcharge_exempt')
                 if partner.lava_top_surcharge_exempt
                 else (
-                    f"Для Lava.top сумма к оплате включает {get_settings().lava_top_surcharge_rate * 100:g}%, "
-                    "на баланс зачисляется введённая сумма. "
+                    t('balance.surcharge', get_settings().lava_top_surcharge_rate * 100)
                 )
             )
         await show(
             event,
-            f"Баланс: {partner.balance_rub:.2f} ₽\n"
+            t('balance.cash', partner.balance_rub)
             + (
-                f"Кредитный лимит: {partner.credit_limit_rub:.2f} ₽\n"
-                f"Порог для новых запросов: −{partner.credit_limit_rub:.2f} ₽\n"
+                t('balance.credit_and_floor', partner.credit_limit_rub)
                 if partner.credit_limit_rub else ""
             )
-            + f"Доступный баланс: {partner.available_balance_rub:.2f} ₽\n\n"
+            + t('balance.available', partner.available_balance_rub)
             + (
-                f"Email для чеков: {partner.payment_email}\n\n"
+                t('balance.email', partner.payment_email)
                 if lava_top_enabled and partner.payment_email
                 else ""
             )
-            + "Для пополнения нажмите «Пополнить» и укажите сумму от 1 000 ₽. "
-            + f"После подтверждения создадим счёт: {payment_method}. "
+            + t('balance.minimum')
+            + t('balance.invoice', payment_method)
             + lava_fee_text
-            + "Рубли зачислятся автоматически после подтверждения платежа.\n\n"
-            + "В разделе «Мои счета» доступны ссылки на оплату и текущие статусы. "
-            + "Если вы уже оплатили счёт, откройте его и нажмите «Обновить».",
+            + t('balance.auto')
+            + t('balance.history')
+            + t('balance.refresh'),
             keyboard(*balance_buttons),
         )
     elif data == "topup":
@@ -485,31 +440,25 @@ async def handle_callback(event, db, dialog) -> None:
                 dialog.state, dialog.data = "topup", {"buyer_email": partner.payment_email}
                 await show(
                     event,
-                    f"На какую сумму пополнить баланс?\n\nEmail для чека: {partner.payment_email}.\n"
-                    "Введите целую сумму в рублях, от 1 000 ₽, без пробелов и знака валюты. Например: 3000.",
-                    keyboard(("Изменить email", "payment_email")),
+                    t('topup.saved_email' , partner.payment_email),
+                    keyboard((t('button.change_email'), "payment_email")),
                 )
             else:
                 dialog.state, dialog.data = "topup_email", {}
                 await show(
                     event,
-                    "Укажите email для чека и оплаты через СБП. Мы сохраним его для следующих пополнений.\n\n"
-                    "На следующем шаге попросим сумму. Отменить ввод можно командой /cancel.",
+                    t('topup.ask_email'),
                 )
         else:
             dialog.state, dialog.data = "topup", {}
             await show(
-                event, "На какую сумму пополнить баланс?\n\n"
-                "Введите целую сумму в рублях, от 1 000 ₽, без пробелов и знака валюты. Например: 3000. "
-                "На следующем шаге покажем сумму для подтверждения перед созданием счёта. "
-                "Отменить ввод можно командой /cancel.",
+                event, t('topup.amount'),
             )
     elif data == "payment_email":
         dialog.state, dialog.data = "payment_email", {}
         await show(
             event,
-            "Отправьте новый email для чеков и оплаты через Lava.top. Он будет сохранён для следующих пополнений.\n\n"
-            "Отменить изменение можно командой /cancel.",
+            t('topup.change_email'),
         )
     elif data.startswith("payments:"):
         page = page_number(data)
@@ -530,10 +479,8 @@ async def handle_callback(event, db, dialog) -> None:
         navigation(buttons, "payments", page, len(rows) > 4)
         await show(
             event,
-            "Ваши счета\n\nВыберите счёт, чтобы открыть ссылку на оплату, проверить статус или отменить его. "
-            "Новые счета находятся в начале списка."
-            if rows else "Счетов пока нет.\n\nКогда будете готовы, вернитесь в раздел баланса и нажмите «Пополнить». "
-            "Перед созданием счёта вы сможете проверить сумму.",
+            t('payment.list')
+            if rows else t('payment.empty'),
             keyboard(*buttons),
         )
     elif data.startswith("payment:"):
@@ -544,23 +491,22 @@ async def handle_callback(event, db, dialog) -> None:
             partner=partner,
             crypto_client=get_crypto_pay_client() if payment.provider == "crypto_pay" else None,
         )
-        buttons = [("Обновить", f"payment:{payment.id}")]
+        buttons = [(t('button.refresh'), f"payment:{payment.id}")]
         if payment.status == "active":
             if payment.invoice_url:
-                buttons.append(("Оплатить", payment.invoice_url))
+                buttons.append((t('button.pay'), payment.invoice_url))
             if payment.provider == "crypto_pay":
-                buttons.append(("Отменить счёт", f"payment_cancel:{payment.id}"))
-        from app.payments.methods import LABELS, checkout_label, invoice_method
+                buttons.append((t('button.cancel_invoice'), f"payment_cancel:{payment.id}"))
+        from app.payments.methods import checkout_label, invoice_method
+        from app.telegram.payment_methods import method_label
 
-        destination = LABELS.get(invoice_method(payment), payment.provider)
+        destination = method_label(invoice_method(payment))
         await show(
             event,
-            f"Счёт {payment.id}\nСумма пополнения: {payment.requested_rub:.2f} ₽\n"
-            f"К оплате: {checkout_label(payment)}\n"
-            f"Статус: {status_label(payment.status)}\n\n"
-            "Кнопка «Обновить» проверяет текущее состояние счёта. "
-            f"Если оплата ещё доступна, ниже появится кнопка перехода в {destination}. "
-            "При обращении в поддержку можно указать номер этого счёта.",
+            t(
+                "payment.details", payment.id, payment.requested_rub, checkout_label(payment),
+                status_label(payment.status), destination,
+            ),
             keyboard(*buttons),
         )
     elif data.startswith("payment_cancel:"):
@@ -570,7 +516,7 @@ async def handle_callback(event, db, dialog) -> None:
             db,
             "invoice_cancel",
             {"partner_id": partner.id, "payment_id": payment.id},
-            f"Отменить счёт на {payment.requested_rub:.2f} ₽?",
+            t('payment.cancel_confirm' , payment.requested_rub),
         )
     elif data.startswith("history:"):
         page = page_number(data)
@@ -579,27 +525,22 @@ async def handle_callback(event, db, dialog) -> None:
         for row in rows[:8]:
             model = f" · {row.model_slug}" if row.model_slug else ""
             identifier = (
-                f"Generation UUID: {row.generation_id}" if row.generation_id else f"Операция UUID: {row.id}"
+                f"Generation UUID: {row.generation_id}" if row.generation_id else t('history.transaction_id', row.id)
             )
             lines.append(
                 f"{format_msk(row.created_at, '%d.%m %H:%M')} · {transaction_label(row.operation_type)}{model} · "
                 f"{row.amount_rub:+.2f} ₽\n{identifier}"
             )
-        buttons = [("Поиск по UUID", "search_prompt")]
+        buttons = [(t('button.uuid'), "search_prompt")]
         navigation(buttons, "history", page, len(rows) > 8)
         await show(
-            event, "История операций\n\n"
-            "Здесь показаны пополнения, фактические списания и возвраты платежей. "
-            "Для проверки генерации или счёта выберите «Поиск по UUID».\n\n"
-            + ("\n".join(lines) or "Операций пока нет. После первого пополнения или запуска они появятся здесь."),
+            event, t('history.view')
+            + ("\n".join(lines) or t('history.empty')),
             keyboard(*buttons),
         )
     elif data == "search_prompt":
         dialog.state, dialog.data = "search", {}
-        await show(event, "Давайте найдём нужную операцию.\n\n"
-                   "Отправьте UUID генерации или платежа одним сообщением. "
-                   "Его можно скопировать из ответа API или карточки счёта. "
-                   "Покажем статус и сумму операции вашего аккаунта.")
+        await show(event, t('history.search'))
     elif data.startswith("api_keys:"):
         reset(dialog)
         page = page_number(data)
@@ -617,21 +558,17 @@ async def handle_callback(event, db, dialog) -> None:
             .all()
         )
         buttons = [(f"{r.name[:40]} · {r.key_prefix}…", f"key:{r.id}") for r in rows[:4]]
-        buttons.append(("Создать ключ", "key_create"))
+        buttons.append((t('button.create_key'), "key_create"))
         navigation(buttons, "api_keys", page, len(rows) > 4)
         await show(
             event,
-            ("Ваши действующие API-ключи" if rows else "Действующих ключей пока нет.")
-            + "\n\nСоздайте отдельный ключ для каждого приложения, чтобы удобно управлять доступом. "
-            "В карточке ключа можно настроить уведомления о генерациях или отозвать доступ. "
-            "Полный новый ключ показывается при создании — сохраните его в защищённом хранилище.",
+            (t('key.active') if rows else t('key.empty'))
+            + t('key.help'),
             keyboard(*buttons),
         )
     elif data == "key_create":
         dialog.state, dialog.data = "key_name", {}
-        await show(event, "Как назовём новый API-ключ?\n\n"
-                   "Введите понятное вам название от 2 до 120 символов, например «Сайт — продакшен». "
-                   "Это поможет отличать приложения в списке. Затем попросим подтвердить создание.")
+        await show(event, t('key.name'))
     elif data.startswith(("key:", "key_revoke:", "key_webhook:")):
         key = await db.get(ApiKey, str(UUID(data.split(":")[1])))
         if not key or key.partner_id != partner.id or not key.is_active:
@@ -642,38 +579,32 @@ async def handle_callback(event, db, dialog) -> None:
                 db,
                 "key_revoke",
                 {"partner_id": partner.id, "key_id": key.id},
-                f"Отозвать ключ «{key.name}»? Приложения с этим ключом потеряют доступ.",
+                t('key.revoke' , key.name),
             )
         elif data.startswith("key_webhook:"):
             dialog.state, dialog.data = "webhook", {"key_id": key.id}
             await show(
                 event,
-                "Настроим уведомления для вашего приложения.\n\n"
-                "Отправьте публичный HTTPS-адрес, принимающий POST-запросы о состоянии генераций. "
-                "Секрет для проверки подписи создадим автоматически и покажем после сохранения. "
-                "Формат уведомлений описан в документации API.\n\n"
-                "Чтобы отключить отправку, напишите «выключить». Для отмены ввода — /cancel.",
+                t('key.webhook'),
             )
         else:
             await show(
                 event,
                 f"{key.name}\n{key.key_prefix}…\nWebhook: {key.webhook_url or 'не задан'}",
-                keyboard(("Webhook", f"key_webhook:{key.id}"), ("Отозвать", f"key_revoke:{key.id}"), back="api_keys:0"),
+                keyboard(
+                    ("Webhook", f"key_webhook:{key.id}"),
+                    (t("button.revoke"), f"key_revoke:{key.id}"), back="api_keys:0",
+                ),
             )
     elif data == "settings":
-        await show(event, "Документация и аккаунт\n\n"
-                   "В руководстве API описаны подключение, доступные запросы и получение результатов. "
-                   "Если нужна помощь с интеграцией, вернитесь в меню и откройте поддержку.\n\n"
-                   "Удаление аккаунта — отдельное действие с подтверждением. "
-                   "Перед ним покажем последствия для ключей, баланса и выполняющихся задач.",
-                   keyboard(("Документация", "docs"), ("Удалить аккаунт", "delete")))
+        await show(event, t('settings.home'),
+                   keyboard((t('button.docs'), "docs"), (t('button.delete'), "delete")))
     elif data == "docs":
-        await show(event, "Руководство по API Нейроныча\n\n"
-                   "Начните с авторизации и примеров запросов, затем выберите нужную модель. "
-                   "Для доступа понадобится API-ключ из соответствующего раздела кабинета.\n\n"
-                   + docs_url(legacy_path="/guide"),
-                   keyboard(("Выбрать модель", "docs_models:0"),
-                            ("Открыть веб-документацию", docs_url(legacy_path="/guide"))))
+        url = docs_url("?lang=en" if current_locale() == "en" else "", legacy_path="/guide")
+        await show(event, t('docs.home')
+                   + url,
+                   keyboard((t("button.select_model"), "docs_models:0"),
+                            (t("button.open_web_docs"), url)))
     elif data.startswith(("docs_models:", "docs_model:", "docs_pdf:", "docs_agent:")):
         from app.telegram.model_docs import model_docs_callback
 
@@ -684,8 +615,7 @@ async def handle_callback(event, db, dialog) -> None:
             db,
             "delete",
             {"partner_id": partner.id},
-            f"Удалить аккаунт? Ключи будут отключены, остаток {partner.balance_rub:.2f} ₽ невозвратный. "
-            "Выполняющиеся задачи будут завершены и оплачены. История обязательных операций сохраняется.",
+            t('settings.delete_confirm' , partner.balance_rub),
         )
     elif data.startswith(("support", "ticket:", "attachment:")):
         await support_callback(event, db, dialog, data, partner)
@@ -702,9 +632,9 @@ def page_number(data: str) -> int:
 
 def navigation(buttons: list, prefix: str, page: int, more: bool) -> None:
     if page:
-        buttons.append(("← Предыдущие", f"{prefix}:{page - 1}"))
+        buttons.append((t('button.previous'), f"{prefix}:{page - 1}"))
     if more:
-        buttons.append(("Следующие →", f"{prefix}:{page + 1}"))
+        buttons.append((t('button.next'), f"{prefix}:{page + 1}"))
 
 
 async def support_callback(event, db, dialog, data: str, partner=None) -> None:
@@ -724,51 +654,51 @@ async def support_callback(event, db, dialog, data: str, partner=None) -> None:
             for t in rows[:4]
         ]
         if not admin:
-            buttons.append(("Новое обращение", "support_new"))
+            buttons.append((t('button.new_ticket'), "support_new"))
         navigation(buttons, "admin_support_page" if admin else "support_page", page, len(rows) > 4)
         reset(dialog)
-        await show(event, ("Обращения в поддержку" if rows else "Обращений пока нет.")
-                   + "\n\nПоможем разобраться с подключением, генерациями и оплатой. "
-                   "Откройте существующее обращение или создайте новое. "
-                   "Для быстрого разбора укажите номер генерации или счёта и что вы ожидали получить. "
-                   "Пожалуйста, не отправляйте API-ключи и другие секреты.", keyboard(*buttons))
+        await show(event, (t('support.list') if rows else t('support.empty'))
+                   + t('support.list_help'), keyboard(*buttons))
     elif data == "support_new":
         dialog.state, dialog.data = "support_subject", {}
         await show(
             event,
-            "Кратко опишите тему обращения (2–200 символов). Далее можно отправить сообщения и файлы до 20 МБ каждый.",
+            t('support.subject'),
         )
     elif data.startswith(("ticket:", "admin_ticket:")):
         _, ticket_id, page_value = data.split(":")
         ticket = await get_ticket(db, str(UUID(ticket_id)), actor(event))
         page = page_number("page:" + page_value)
         rows = await ticket_messages(db, ticket.id, page * 4)
-        lines = [f"Обращение {ticket.id}\n{ticket.subject}\n{status_label(ticket.status)}"]
+        lines = [t('support.ticket', ticket.id, ticket.subject, status_label(ticket.status))]
         buttons = []
         for row in reversed(rows[:4]):
-            lines.append(f"{'Поддержка' if row.sender_type == 'admin' else 'Вы'}: {row.text[:650]}")
+            lines.append(f"{t('button.support') if row.sender_type == 'admin' else t("support.you")}: {row.text[:650]}")
             attachments = (
                 (await db.execute(select(SupportAttachment).where(SupportAttachment.message_id == row.id)))
                 .scalars()
                 .all()
             )
             buttons.extend(
-                (f"Файл: {item.file_name[:35]}", f"{'admin_' if is_admin(actor(event)) else ''}attachment:{item.id}")
+                (
+                    t("support.file", item.file_name[:35]),
+                    f"{'admin_' if is_admin(actor(event)) else ''}attachment:{item.id}",
+                )
                 for item in attachments
             )
         prefix = "admin_ticket" if is_admin(actor(event)) else "ticket"
         if page:
-            buttons.append(("Новые сообщения", f"{prefix}:{ticket.id}:{page - 1}"))
+            buttons.append((t('support.newer'), f"{prefix}:{ticket.id}:{page - 1}"))
         if len(rows) > 4:
-            buttons.append(("Ранее", f"{prefix}:{ticket.id}:{page + 1}"))
+            buttons.append((t('support.older'), f"{prefix}:{ticket.id}:{page + 1}"))
         if ticket.status != "closed":
             dialog.state, dialog.data = (
                 "admin_support_reply" if is_admin(actor(event)) else "support_reply",
                 {"ticket_id": ticket.id},
             )
-            lines.append("Отправьте сообщение или файл, чтобы ответить.")
+            lines.append(t('support.add_reply'))
             if is_admin(actor(event)):
-                buttons.append(("Закрыть обращение", f"admin_ticket_close:{ticket.id}"))
+                buttons.append((t('button.close_ticket'), f"admin_ticket_close:{ticket.id}"))
         else:
             reset(dialog)
         await show(
@@ -784,7 +714,7 @@ async def support_callback(event, db, dialog, data: str, partner=None) -> None:
             db,
             "admin_ticket_close",
             {"ticket_id": ticket.id},
-            "Закрыть обращение? Для следующего вопроса потребуется новое.",
+            t('support.close'),
         )
 
 
@@ -798,6 +728,10 @@ async def admin_callback(event, db, dialog, data: str) -> None:
 
         reset(dialog)
         await menu(event)
+    elif data.startswith("admin_purpose:"):
+        from app.telegram.admin_forms import choose_purpose
+
+        await choose_purpose(event, db, dialog, data)
     elif data.startswith("admin_form:"):
         from app.telegram.admin_forms import start
 
@@ -845,7 +779,7 @@ async def admin_callback(event, db, dialog, data: str) -> None:
                 ("Казначейство", "admin_stw"),
                 ("Цены, возвраты и сверки", "admin_ops"),
                 ("InfAI: модели и цены", "admin_infai"),
-                ("Поддержка", "admin_support"),
+                (t('button.support'), "admin_support"),
                 ("Партнёры", "admin_partners:0"),
                 ("Рассылки", get_settings().public_api_base_url.rstrip("/") + "/cabinet/broadcasts"),
                 ("Ключи ArgoLink для регистраций", "admin_argolink_pool"),
@@ -1095,11 +1029,7 @@ async def handle_message(event, db, dialog) -> None:
         dialog.state = "register_project"
         await show(
             event,
-            "Отлично, название компании записано.\n\n"
-            "Шаг 2 из 2 — ваш проект.\n"
-            "Одним сообщением укажите название и кратко расскажите, для чего хотите использовать API "
-            "(от 2 до 255 символов). Например: «Север Видео — создание роликов для интернет-магазинов».\n\n"
-            "Описание можно пропустить. Если хотите исправить первый шаг, отправьте /cancel.",
+            t('onboarding.project'),
             keyboard(("Пропустить описание", "registration_skip")),
         )
         return
@@ -1158,8 +1088,7 @@ async def handle_message(event, db, dialog) -> None:
             db,
             "trial",
             {"partner_id": partner.id, "body": body},
-            f"Запустить бесплатный тест {body['model']}? Стоимость 0 ₽. "
-            "Будет использован один из двух пробных запусков.",
+            t('trial.confirm' , body['model']),
         )
     elif state == "search":
         identifier = str(UUID(value))
@@ -1171,8 +1100,8 @@ async def handle_message(event, db, dialog) -> None:
 
             charge = await final_generation_charge(db, row)
             charge_text = (
-                f"Списано: {charge:.2f} ₽" if charge is not None
-                else "Фактического списания пока нет."
+                t('history.charge', charge) if charge is not None
+                else t('history.charge_pending')
             )
             result = (
                 "\n" + download_link(row)
@@ -1181,7 +1110,7 @@ async def handle_message(event, db, dialog) -> None:
             )
             await show(
                 event,
-                f"Генерация {row.id}\n{status_label(row.status)}\n{charge_text}{result}",
+                t('history.generation', row.id, status_label(row.status), charge_text, result),
             )
         else:
             payment = (
@@ -1193,9 +1122,9 @@ async def handle_message(event, db, dialog) -> None:
             ).scalar_one_or_none()
             await show(
                 event,
-                f"Платёж {payment.id}\n{status_label(payment.status)}\n{payment.requested_rub:.2f} ₽"
+                t('history.payment', payment.id, status_label(payment.status), payment.requested_rub)
                 if payment
-                else "В вашем аккаунте такой операции нет.",
+                else t('history.not_found'),
             )
     elif state in {"topup_email", "payment_email"}:
         payment_email = normalize_buyer_email(value)
@@ -1204,15 +1133,14 @@ async def handle_message(event, db, dialog) -> None:
             dialog.state, dialog.data = "topup", {"buyer_email": payment_email}
             await show(
                 event,
-                "Email сохранён. На какую сумму пополнить баланс?\n\n"
-                "Введите целую сумму в рублях, от 1 000 ₽, без пробелов и знака валюты. Например: 3000.",
+                t('topup.email_saved'),
             )
         else:
             reset(dialog)
             await show(
                 event,
-                f"Email для чеков изменён: {payment_email}",
-                keyboard(("Пополнить", "topup"), back="balance"),
+                t('topup.email_changed' , payment_email),
+                keyboard((t('button.topup'), "topup"), back="balance"),
             )
     elif state == "topup":
         if not value.isascii() or not value.isdigit() or not 1000 <= int(value) <= 9999999999999999:
@@ -1227,36 +1155,36 @@ async def handle_message(event, db, dialog) -> None:
             explanation = ""
             if get_settings().lava_top_surcharge_rate > 0:
                 explanation = (
-                    "без дополнительной надбавки Lava.top."
+                    t('topup.surcharge_exempt')
                     if partner.lava_top_surcharge_exempt
-                    else f"{get_settings().lava_top_surcharge_rate * 100:g}% включены в сумму оплаты."
+                    else t('topup.surcharge', get_settings().lava_top_surcharge_rate * 100)
                 )
             confirmation = (
-                f"Создать счёт на {due:,.0f} ₽?\n"
-                f"На баланс зачислится {amount:,} ₽"
+                t('topup.confirm_retained', due, amount)
                 + (f"; {explanation}" if explanation else ".")
             )
         else:
-            confirmation = f"Создать счёт на {amount:,} ₽?"
+            confirmation = t('topup.confirm_legacy', amount)
         await ask_confirmation(
             event,
             db,
             "invoice_create",
             {"partner_id": partner.id, "amount": value, "buyer_email": buyer_email},
             confirmation
-            + (f"\nEmail для чека: {buyer_email}" if buyer_email else ""),
+            + (t('payment.method.receipt_tail', buyer_email) if buyer_email else ""),
         )
     elif state == "key_name":
         if not 2 <= len(value) <= 120:
             raise ValueError("name")
         reset(dialog)
         await ask_confirmation(
-            event, db, "key_create", {"partner_id": partner.id, "name": value}, f"Создать API-ключ «{value}»?"
+            event, db, "key_create", {"partner_id": partner.id, "name": value}, t('key.confirm_create' , value)
         )
     elif state == "webhook":
         import secrets
 
-        secret = None if value.lower() == "выключить" else secrets.token_urlsafe(32)
+        disable_webhook = value.lower() == "выключить" or (current_locale() == "en" and value.lower() == "off")
+        secret = None if disable_webhook else secrets.token_urlsafe(32)
         await update_partner_api_key_webhook(
             partner.id,
             dialog.data["key_id"],
@@ -1265,7 +1193,7 @@ async def handle_message(event, db, dialog) -> None:
         )
         reset(dialog)
         await db.commit()
-        await show(event, f"Webhook настроен. Сохраните секрет подписи:\n{secret}" if secret else "Webhook отключён.")
+        await show(event, t('key.webhook_ready', secret) if secret else t('key.webhook_off'))
     elif state == "support_subject":
         if not 2 <= len(value) <= 200:
             raise ValueError("subject")
@@ -1279,7 +1207,7 @@ async def handle_message(event, db, dialog) -> None:
         await db.commit()
         await show(
             event,
-            f"Обращение {ticket.id} создано. Отправьте сообщение, скриншот или файл (до 20 МБ каждый).",
+            t('support.created', ticket.id),
             keyboard(back="support"),
         )
     elif state in {"support_reply", "admin_support_reply"}:
@@ -1288,7 +1216,7 @@ async def handle_message(event, db, dialog) -> None:
         await db.commit()
         await show(
             event,
-            "Сообщение добавлено. Можно отправить ещё одно сообщение или файл.",
+            t('support.reply_saved'),
             keyboard(back="admin_support" if is_admin(user) else "support"),
         )
     elif state in {"admin_fx", "admin_fx_manual"}:

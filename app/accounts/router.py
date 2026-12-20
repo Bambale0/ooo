@@ -214,12 +214,14 @@ async def _activate_application(
         )
     elif require_dedicated_argolink_credential:
         partner.requires_dedicated_argolink_credential = True
-    if application.yandex_subject is not None:
+    for provider, subject in (("yandex", application.yandex_subject), ("github", application.github_subject)):
+        if subject is None:
+            continue
         identity = await db.scalar(select(PartnerIdentity).where(
-            PartnerIdentity.provider == "yandex", PartnerIdentity.subject == application.yandex_subject,
+            PartnerIdentity.provider == provider, PartnerIdentity.subject == subject,
         ))
         if identity is None:
-            db.add(PartnerIdentity(partner_id=partner.id, provider="yandex", subject=application.yandex_subject))
+            db.add(PartnerIdentity(partner_id=partner.id, provider=provider, subject=subject))
         elif identity.partner_id != partner.id:
             raise HTTPException(409, "identity_already_linked")
     from app.referrals.service import claim_partner_attribution

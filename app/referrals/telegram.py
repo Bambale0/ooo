@@ -6,6 +6,7 @@ from app.referrals.service import (
     rate_percent,
     referral_stats,
 )
+from app.telegram.i18n import t
 from app.telegram.ui import keyboard, show
 
 
@@ -14,18 +15,14 @@ async def show_program(event, db, partner) -> None:
     stats = await referral_stats(db, partner.id)
     username = (get_settings().telegram_bot_username or "").lstrip("@")
     link = f"https://t.me/{username}?start=ref_{profile.code}" if username else None
-    text = (
-        "🤝 Партнёрская программа Нейроныча\n\n"
-        f"• {rate_percent(DEVELOPMENT_ORDER_RATE)} от полностью оплаченного заказа на разработку.\n"
-        f"• {rate_percent(API_TOPUP_RATE)} от каждого пополнения API приглашённого пользователя — пожизненно.\n\n"
-        f"Приглашено: {stats['invited']}\n"
-        f"Начислено: {stats['balance_rub']:.2f} ₽\n\n"
-        "Реферал закрепляется за вами при первом переходе и не меняется."
+    text = t(
+        "referral.home", rate_percent(DEVELOPMENT_ORDER_RATE), rate_percent(API_TOPUP_RATE),
+        stats["invited"], stats["balance_rub"],
     )
     buttons = []
     if link:
-        text += f"\n\nВаша ссылка:\n{link}"
-        buttons.append(("Открыть партнёрскую ссылку", link))
+        text += t('referral.link', link)
+        buttons.append((t('button.open_referral'), link))
     else:
-        text += f"\n\nВаш код: {profile.code}\nДобавьте TELEGRAM_BOT_USERNAME, чтобы показывать готовую ссылку."
+        text += t('referral.code', profile.code)
     await show(event, text, keyboard(*buttons) if buttons else keyboard())
