@@ -56,19 +56,21 @@ def demo(kind, model):
     if kind == "text":
         path = "/v1/chat/completions"
         body = {
-            "model": model or "gpt-6.1-sol",
+            "model": model or "gpt-6-astra",
             "messages": [{"role": "user", "content": "Say hello."}],
             "stream": False,
         }
         response = {"choices": [{"message": {"role": "assistant", "content": "Hello!"}}]}
-    elif kind == "image":
-        path = "/v1/images/generations"
+    elif kind in ("image", "edit"):
+        path = "/v1/images/edits" if kind == "edit" else "/v1/images/generations"
         body = {
             "model": model or "gpt-image-2",
             "prompt": "A pearl-white mug on a wooden table.",
             "n": 1,
             "response_format": "b64_json",
         }
+        if kind == "edit":
+            body["images"] = [{"image_url": "https://example.invalid/reference.png"}]
         response = {"data": [{"b64_json": "<base64-encoded-image>"}]}
     else:
         path = "/v1/videos/generations"
@@ -116,7 +118,7 @@ def demo(kind, model):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("models", "text", "image", "video"))
+    parser.add_argument("command", choices=("models", "text", "image", "edit", "video"))
     parser.add_argument("--model", help="Model ID override in an offline example.")
     args = parser.parse_args()
     if args.model is not None and (args.command == "models" or not MODEL_ID.fullmatch(args.model)):

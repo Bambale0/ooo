@@ -26,6 +26,7 @@ class QuickstartTest(unittest.TestCase):
         for command, path in (
             ("text", "/v1/chat/completions"),
             ("image", "/v1/images/generations"),
+            ("edit", "/v1/images/edits"),
             ("video", "/v1/videos/generations"),
         ):
             with self.subTest(command=command):

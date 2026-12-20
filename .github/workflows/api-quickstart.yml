@@ -31,3 +31,9 @@ jobs:
       - run: python -m unittest -v
       - run: node --test test_live_request.ts
       - run: bash test_live_request.sh
+      - name: Test the independent public export
+        run: |
+          python export_public.py "$RUNNER_TEMP/public-api-examples"
+          cd "$RUNNER_TEMP/public-api-examples"
+          test ! -e .git && test ! -e live_request.py && test -f .env.example
+          python -m unittest -v
