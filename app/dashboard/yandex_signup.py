@@ -76,7 +76,7 @@ async def begin_signup(subject: str, *, model: str = "") -> HTMLResponse:
     return response
 
 
-def _form(data: dict, request: Request, *, message: str = "", status: int = 200) -> HTMLResponse:
+def _form(data: dict, request: Request | None = None, *, message: str = "", status: int = 200) -> HTMLResponse:
     from app.dashboard.web import _document
     from app.dashboard.yandex import _failure
 
@@ -87,7 +87,7 @@ def _form(data: dict, request: Request, *, message: str = "", status: int = 200)
 
     referral_notice = ""
     if (settings.web_referral_context_enabled and settings.web_referral_activation_enabled
-            and has_referral_cookie(request)):
+            and request is not None and has_referral_cookie(request)):
         referral_notice = (
             '<p>При переходе по партнёрской ссылке браузер сохраняет приглашение на 24 часа '
             'с помощью файла cookie. Если приглашение ещё действует, при создании аккаунта '
