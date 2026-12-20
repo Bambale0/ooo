@@ -78,6 +78,7 @@ _PORTAL_EN = {
     'Адрес для чеков и уведомлений о пополнении.': 'Email address for receipts and top-up notifications.',
     'Email для чеков': 'Receipt email',
     'Сохранить': 'Save',
+    'Изменения сохранены': 'Changes saved',
     'Безопасность': 'Security',
     'Выйти из аккаунта': 'Sign out',
 }
@@ -132,10 +133,11 @@ def _status(value: str, language: str = "ru") -> str:
     return f'<span class="tag tag-{style}">{_e(label or _STATUS.get(value, value))}</span>'
 
 
-def _table(columns: tuple[str, ...], rows: list[tuple[str, ...]], message: str) -> str:
+def _table(columns: tuple[str, ...], rows: list[tuple[str, ...]], message: str,
+           *, empty_heading: str = "Пока пусто") -> str:
     if not rows:
         return (
-            '<div class="empty"><span class="empty-mark">◇</span><strong>Пока пусто</strong>'
+            f'<div class="empty"><span class="empty-mark">◇</span><strong>{_e(empty_heading)}</strong>'
             f'<p>{_e(message)}</p></div>'
         )
     heads = "".join(f'<th scope="col">{_e(c)}</th>' for c in columns)
@@ -208,7 +210,7 @@ def page_html(
     bot = settings.telegram_bot_username or "apineurobrobot"
     info = (
         '<div class="toast-success" role="status">'
-        '<span aria-hidden="true">✓</span> Изменения сохранены</div>'
+        f'<span aria-hidden="true">✓</span> {label("Изменения сохранены")}</div>'
         if notice == "updated"
         else ""
     )
@@ -602,9 +604,68 @@ async def models_view(
     )
 
 
-def _key_actions(key: ApiKey, csrf: str) -> str:
+_KEYS_EN = {
+    'Отключён': 'Disabled',
+    'Секрет подписи (новый, необязательно)': 'Signing secret (new, optional)',
+    'Не менее 16 символов': 'At least 16 characters',
+    'Сохранить': 'Save',
+    'Отозвать этот API-ключ? Это действие необратимо.': 'Revoke this API key? This cannot be undone.',
+    'Отозвать': 'Revoke',
+    'УПРАВЛЕНИЕ / API KEYS': 'MANAGEMENT / API KEYS',
+    'API-ключи': 'API keys',
+    'Создавайте отдельные ключи для разных интеграций и отзывайте скомпрометированные.': (
+        'Create separate keys for integrations and revoke compromised keys.'
+    ),
+    'Создать новый ключ': 'Create a new key',
+    'Полное значение показывается только один раз. Сохраните его в менеджере секретов.': (
+        'The full key is shown once. Save it in your secrets manager.'
+    ),
+    'Название ключа': 'Key name',
+    '+ Создать ключ': '+ Create key',
+    'Не настроен': 'Not configured',
+    'Ваши ключи': 'Your keys',
+    'Секреты не хранятся в интерфейсе.': 'Secrets are not stored in the interface.',
+    'Название': 'Name',
+    'Префикс': 'Prefix',
+    'Активность': 'Activity',
+    'Действия': 'Actions',
+    'Создайте первый API-ключ.': 'Create your first API key.',
+    'API-ключ создан': 'API key created',
+    'Скопируйте и сохраните ключ сейчас. Повторно его посмотреть нельзя.': (
+        'Copy and save the key now. You will not be able to view it again.'
+    ),
+    'Копировать': 'Copy',
+    "Не отправляйте ключ в чаты, не вставляйте в браузерные приложения и не добавляйте в Git.": (
+        "Do not share the key in chats, embed it in browser apps, or commit it to Git."
+    ),
+    'Вернуться к API-ключам →': 'Back to API keys →',
+    'Пока пусто': 'No keys yet',
+}
+
+
+def _keys_label(value: str, language: str) -> str:
+    return _KEYS_EN.get(value, value) if language == "en" else value
+
+
+def _key_status(active: bool, language: str) -> str:
+    if language != "en":
+        return _status("completed" if active else "cancelled")
+    if active:
+        return '<span class="tag tag-positive">Active</span>'
+    return '<span class="tag tag-negative">Disabled</span>'
+
+
+def _key_count(count: int, language: str) -> str:
+    return f"{count} active" if language == "en" else f"{count} активных"
+
+
+def _key_actions(key: ApiKey, csrf: str, *, language: str = "ru") -> str:
+    def label(value: str) -> str:
+        return _keys_label(value, language)
+
+    revoke_confirm = _e(label("Отозвать этот API-ключ? Это действие необратимо."))
     if not key.is_active:
-        return '<span class="small-muted">Отключён</span>'
+        return f'<span class="small-muted">{label("Отключён")}</span>'
     return (
         '<div class="key-actions"><details><summary class="text-link">Webhook</summary>'
         '<form method="post" action="/cabinet/action" class="inline-form">'
@@ -614,49 +675,53 @@ def _key_actions(key: ApiKey, csrf: str) -> str:
         '<label>HTTPS webhook URL'
         f'<input type="url" name="webhook_url" value="{_e(key.webhook_url or "")}"'
         ' placeholder="https://example.com/webhook" maxlength="2048"></label>'
-        '<label>Секрет подписи (новый, необязательно)'
+        f'<label>{label("Секрет подписи (новый, необязательно)")}'
         '<input type="password" name="webhook_secret" minlength="16" maxlength="4096"'
-        ' autocomplete="new-password" placeholder="Не менее 16 символов"></label>'
-        '<button class="button button-secondary" type="submit">Сохранить</button></form></details>'
-        '<form method="post" action="/cabinet/action" data-confirm="Отозвать этот API-ключ? Это действие необратимо.">'
+        f' autocomplete="new-password" placeholder="{label("Не менее 16 символов")}"></label>'
+        f'<button class="button button-secondary" type="submit">{label("Сохранить")}</button></form></details>'
+        f'<form method="post" action="/cabinet/action" data-confirm="{revoke_confirm}">'
         '<input type="hidden" name="action" value="revoke_key">'
         f'<input type="hidden" name="csrf" value="{_e(csrf)}">'
         f'<input type="hidden" name="key_id" value="{_e(key.id)}">'
-        '<button class="button-link-danger" type="submit">Отозвать</button></form></div>'
+        f'<button class="button-link-danger" type="submit">{label("Отозвать")}</button></form></div>'
     )
 
 
-def keys_view(keys: list[ApiKey], csrf: str) -> str:
+def keys_view(keys: list[ApiKey], csrf: str, *, language: str = "ru") -> str:
+    def label(value: str) -> str:
+        return _keys_label(value, language)
+
     title = _heading(
-        "УПРАВЛЕНИЕ / API KEYS",
-        "API-ключи",
-        "Создавайте отдельные ключи для разных интеграций и отзывайте скомпрометированные.",
+        label("УПРАВЛЕНИЕ / API KEYS"),
+        label("API-ключи"),
+        label("Создавайте отдельные ключи для разных интеграций и отзывайте скомпрометированные."),
     )
     form = (
-        '<section class="surface action-surface"><div><h2>Создать новый ключ</h2>'
-        '<p>Полное значение показывается только один раз. Сохраните его в менеджере секретов.</p></div>'
+        f'<section class="surface action-surface"><div><h2>{label("Создать новый ключ")}</h2>'
+        f'<p>{label("Полное значение показывается только один раз. Сохраните его в менеджере секретов.")}</p></div>'
         '<form method="post" action="/cabinet/action" class="create-key-form">'
         '<input type="hidden" name="action" value="create_key">'
         f'<input type="hidden" name="csrf" value="{_e(csrf)}">'
-        '<label>Название ключа<input type="text" name="name" minlength="2" maxlength="120"'
+        f'<label>{label("Название ключа")}<input type="text" name="name" minlength="2" maxlength="120"'
         ' required placeholder="Production backend"></label>'
-        '<button class="button button-primary" type="submit">+ Создать ключ</button></form></section>'
+        f'<button class="button button-primary" type="submit">{label("+ Создать ключ")}</button></form></section>'
     )
     rows = [
         (
             f'<strong>{_e(key.name)}</strong><small class="model-id">{_e(_dt(key.created_at))} UTC</small>',
             f'<code>{_e(key.key_prefix)}••••••</code>',
-            _status("completed") if key.is_active else _status("cancelled"),
-            _e(key.webhook_url or "Не настроен"),
-            _key_actions(key, csrf),
+            _key_status(key.is_active, language),
+            _e(key.webhook_url or label("Не настроен")),
+            _key_actions(key, csrf, language=language),
         )
         for key in keys
     ]
     return (
         title + form + '<section class="surface"><div class="section-top"><div>'
-        '<h2>Ваши ключи</h2><p>Секреты не хранятся в интерфейсе.</p></div>'
-        f'<span class="counter">{sum(bool(key.is_active) for key in keys)} активных</span></div>'
-        + _table(("Название", "Префикс", "Активность", "Webhook", "Действия"), rows, "Создайте первый API-ключ.")
+        f'<h2>{label("Ваши ключи")}</h2><p>{label("Секреты не хранятся в интерфейсе.")}</p></div>'
+        f'<span class="counter">{_key_count(sum(bool(key.is_active) for key in keys), language)}</span></div>'
+        + _table(tuple(map(label, ("Название", "Префикс", "Активность", "Webhook", "Действия"))),
+                 rows, label("Создайте первый API-ключ."), empty_heading=label("Пока пусто"))
         + "</section>"
     )
 
@@ -1028,18 +1093,21 @@ def settings_view(
     return title + profile + email + security
 
 
-def secret_page(partner: Partner, csrf: str, token: str) -> HTMLResponse:
+def secret_page(partner: Partner, csrf: str, token: str, *, language: str = "ru") -> HTMLResponse:
     """A no-store one-time key response; never persisted to localStorage."""
+    def label(value: str) -> str:
+        return _keys_label(value, language)
+
+    warning = label("Не отправляйте ключ в чаты, не вставляйте в браузерные приложения и не добавляйте в Git.")
     body = (
-        '<div class="secret-container"><span class="eyebrow">УПРАВЛЕНИЕ / API KEYS</span>'
-        '<div class="secret-icon">✓</div><h1>API-ключ создан</h1>'
-        '<p>Скопируйте и сохраните ключ сейчас. Повторно его посмотреть нельзя.</p>'
+        f'<div class="secret-container"><span class="eyebrow">{label("УПРАВЛЕНИЕ / API KEYS")}</span>'
+        f'<div class="secret-icon">✓</div><h1>{label("API-ключ создан")}</h1>'
+        f'<p>{label("Скопируйте и сохраните ключ сейчас. Повторно его посмотреть нельзя.")}</p>'
         '<div class="secret-field"><code id="new-api-key">' + _e(token) + '</code>'
         '<button type="button" class="button button-primary" data-copy-target="new-api-key">'
-        'Копировать</button></div>'
-        '<p class="warning-note">Не отправляйте ключ в чаты, не вставляйте в браузерные приложения '
-        'и не добавляйте в Git.</p>'
-        '<a href="/cabinet?section=keys" class="button button-secondary">Вернуться к API-ключам →</a>'
+        f'{label("Копировать")}</button></div>'
+        f'<p class="warning-note">{warning}</p>'
+        f'<a href="/cabinet?section=keys" class="button button-secondary">{label("Вернуться к API-ключам →")}</a>'
         '</div>'
     )
-    return page_html(partner, "keys", body, csrf)
+    return page_html(partner, "keys", body, csrf, language=language)

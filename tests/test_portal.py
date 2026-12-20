@@ -995,3 +995,37 @@ async def test_invoice_locale_preserves_payment_contract(
     row = next(item for item in workspace.json()["rows"] if item["id"] == invoice.id)
     assert row["amount"] == "1200.00" and row["checkout"] == "$14.29 USD" and row["status"] == "active"
     assert row["url"] == "https://app.lava.top/pay/locale-check" and method_label in row["method"]
+
+
+async def test_classic_keys_locale_preserves_tenant_actions_and_once_only_secret(
+    portal_browser, portal_accounts, monkeypatch,
+):
+    from app.dashboard import react_ui
+
+    monkeypatch.setattr(react_ui, "available", lambda: False)
+    own, other, own_key, foreign_key, raw_secret = portal_accounts
+    csrf = await _authenticate(portal_browser, own)
+    route = "/cabinet?section=keys&ui=classic"
+    for language, buttons in (
+        ("ru", ("Название ключа", "Отозвать", "Не настроен")),
+        ("en", ("Key name", "Revoke", "Not configured")),
+    ):
+        result = await portal_browser.get(route + "&lang=" + language)
+        assert result.status_code == 200 and f'<html lang="{language}">' in result.text
+        assert all(button in result.text for button in buttons)
+        assert "no-store" in result.headers["cache-control"]
+        assert 'method="post" action="/cabinet/action"' in result.text
+        for action in ("create_key", "revoke_key", "set_webhook"):
+            assert f'name="action" value="{action}"' in result.text
+        assert own_key.id in result.text and csrf in result.text
+        assert foreign_key.id not in result.text and raw_secret not in result.text
+    result = await _post(portal_browser, csrf, "create_key", name="Classic English key")
+    assert result.status_code == 200
+    assert "API key created" in result.text and "no-store" in result.headers["cache-control"]
+    minted = re.search(r'<code id="new-api-key">([^<]+)</code>', result.text).group(1)
+    result = await portal_browser.get(route + "&notice=updated")
+    assert "Changes saved" in result.text and minted not in result.text
+    portal_browser.cookies.clear()
+    await _authenticate(portal_browser, other)
+    result = await portal_browser.get(route + "&lang=en")
+    assert own_key.id not in result.text and foreign_key.id in result.text

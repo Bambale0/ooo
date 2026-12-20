@@ -330,3 +330,43 @@ test("overview popup plays inline on a phone, dismisses once and keeps inbox his
   await expect(page.getByText("Прочитано",{exact:true})).toBeVisible();
   expect(reads).toBe(1);
 });
+
+test("English API keys preserve secure actions, one-time disclosure and errors", async ({page}) => {
+  const keys = [{id:"test-key-id",name:"Backend",prefix:"nrn_demo",active:true,createdAt:"2026-12-01T10:00:00Z",webhookUrl:""}];
+  await page.route("**/cabinet/workspace-data*", route => route.fulfill({json:{
+    section:"keys",language:"en",docsUrl:"/docs",balanceDisplay:"420.75 ₽",csrf:"key-test-csrf",notice:"updated",keys,
+  }}));
+  let attempts = 0;
+  await page.route("**/cabinet/action", route => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers().accept).toBe("application/json");
+    expect(new URLSearchParams(route.request().postData()||"").toString()).toBe(
+      "csrf=key-test-csrf&action=create_key&name=Synthetic",
+    );
+    attempts++;
+    return attempts===1 ? route.fulfill({status:503,json:{detail:"synthetic_backend_error"}})
+      : route.fulfill({json:{apiKey:"nrn_synthetic_once"}});
+  });
+  await page.goto("/cabinet-ui/?section=keys&lang=en");
+  await expect(page.getByRole("heading",{name:"API keys",exact:true})).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText("Changes saved");
+  await expect(page.getByText("Webhook: Not configured")).toBeVisible();
+  await page.getByText("Configure webhook").click();
+  const webhook = page.getByRole("button",{name:"Save webhook"}).locator("..");
+  await expect(webhook).toHaveAttribute("action","/cabinet/action");
+  await expect(webhook.locator('input[name="action"]')).toHaveValue("set_webhook");
+  page.once("dialog", async dialog=>{
+    expect(dialog.message()).toBe("Revoke this API key? This cannot be undone.");
+    await dialog.dismiss();
+  });
+  await page.getByRole("button",{name:"Revoke",exact:true}).click();
+  await page.getByLabel("Key name").fill("Synthetic");
+  await page.getByRole("button",{name:"Create key",exact:true}).click();
+  await expect(page.getByRole("alert")).toHaveText("Could not retrieve the new key. Check your key list before retrying.");
+  await page.getByRole("button",{name:"Create key",exact:true}).click();
+  await expect(page.getByTestId("new-api-key")).toHaveText("nrn_synthetic_once");
+  await page.getByRole("button",{name:"Done",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"API keys",exact:true})).toBeVisible();
+  await expect(page.getByTestId("new-api-key")).toHaveCount(0);
+  expect(attempts).toBe(2);
+});
