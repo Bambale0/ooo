@@ -31,6 +31,14 @@ from app.infrastructure.urls import docs_href
 
 router = APIRouter()
 
+_INTEGRATIONS_REPOSITORY = "https://github.com/neuronych/api-integrations"
+
+
+def _integration_examples_link(lang: str) -> str:
+    label = "Примеры интеграции и SDK на GitHub" if lang == "ru" else "Integration examples and SDKs on GitHub"
+    return f'<p><a href="{_INTEGRATIONS_REPOSITORY}" rel="external">{label}</a></p>'
+
+
 
 _ASSETS = {
     "brand.css": "text/css",
@@ -136,7 +144,7 @@ async def _public_connection_guide(db: DbSession, lang: str, model: str = "", ou
     )
     body = body.replace(anchor, reference + anchor, 1)
     model_anchor = '<h2 id="models">'
-    body = body.replace(model_anchor, integration + model_anchor, 1)
+    body = body.replace(model_anchor, _integration_examples_link(lang) + integration + model_anchor, 1)
     response = page(title, body, lang)
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -388,7 +396,8 @@ async def model_detail(
             '<section id="playground" class="model-playground"><p class="eyebrow">02 / LIVE PLAYGROUND</p>'
             + sandbox + '</section>'
             '<section id="examples" class="model-profile"><p class="eyebrow">03 / API EXAMPLES</p>'
-            f'<h2>{t("Примеры запросов", "Request examples")}</h2>' + example_html + '</section>'
+            f'<h2>{t("Примеры запросов", "Request examples")}</h2>'
+            + _integration_examples_link(lang) + example_html + '</section>'
         )
         root = docs_href(f"?lang={lang}&integration=1")
         content += render_model_selection([model], base_url, root, slug, lang=lang)
