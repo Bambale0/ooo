@@ -112,6 +112,7 @@ async def _finish(browser, started, subject="713"):
 async def test_invite_then_github_signup_and_login_preserve_first_touch(browser, github, pool, db_session, monkeypatch):
     codes = ("INVITEAAAA", "INVITEBBBB")
     owners = [Partner(company_name=code, project_name="Referral") for code in codes]
+    owners[1].telegram_id = "523456799"
     db_session.add_all(owners)
     await db_session.flush()
     owner_a = owners[0].id
@@ -188,6 +189,14 @@ async def test_invite_then_github_signup_and_login_preserve_first_touch(browser,
     assert await db_session.scalar(select(func.count()).select_from(Partner)) == 3
     row = (await db_session.scalars(select(ReferralAttribution))).one()
     assert (row.referrer_partner_id, row.referred_partner_id) == (owner_a, partner_id)
+    session = browser.cookies[web._SESSION_COOKIE]
+    csrf = web._csrf_for_session(session, get_settings().telegram_bot_token or "")
+    assert (await browser.post("/cabinet/logout", data={"csrf": csrf})).status_code == 303
+    assert (await telegram_tests._login(browser, 523456799)).status_code == 200
+    assert browser.cookies.get(web_context.COOKIE)
+    assert (await _finish(browser, await _start(browser, "link"), subject="714")).status_code == 200
+    saved = (await db_session.scalars(select(ReferralAttribution))).one()
+    assert (saved.referrer_partner_id, saved.referred_partner_id) == (owner_a, partner_id)
 
 
 async def test_expired_session_and_identity_conflict(browser, github, web_partner, db_session):
