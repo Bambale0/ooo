@@ -1064,3 +1064,24 @@ async def test_request_history_locale_preserves_tenant_amount_and_result_route(
     )
     assert result.status_code == 200 and "<h2>Result</h2>" in result.text
     assert "JSON response" in result.text
+
+
+async def test_classic_playground_composer_labels_change_not_form_contract(
+    portal_browser, portal_accounts, monkeypatch,
+):
+    from app.dashboard import react_ui
+
+    own, *_ = portal_accounts
+    monkeypatch.setattr(react_ui, "available", lambda: False)
+    csrf = await _authenticate(portal_browser, own)
+    route = "/cabinet?section=playground&ui=classic&lang="
+    for lang, labels in (
+        ("ru", ("Рассчитать стоимость", "Отправить платный запрос", "Опишите задачу")),
+        ("en", ("Calculate estimate", "Send paid request", "Describe what to generate")),
+    ):
+        result = await portal_browser.get(route + lang)
+        assert result.status_code == 200 and "no-store" in result.headers["cache-control"]
+        assert all(label in result.text for label in labels)
+        assert f'<meta name="playground-csrf" content="{csrf}">' in result.text
+        assert '<textarea id="pg-prompt" rows="4" required' in result.text
+        assert '<button type="submit" id="pg-run" class="button button-primary" disabled>' in result.text
