@@ -19,8 +19,11 @@ from app.infrastructure.urls import docs_href
 
 def _category_links(suffix: str) -> str:
     if suffix:
-        # Dedicated category pages are currently Russian. English filtering is available below.
-        return ""
+        return (
+            '<nav aria-label="Model categories"><a href="/models?lang=en">All models</a> · '
+            '<a href="/models/video?lang=en">Video</a> · <a href="/models/image?lang=en">Images</a> · '
+            '<a href="/models/text?lang=en">Text and LLMs</a></nav>'
+        )
     return (
         '<nav aria-label="Категории моделей"><a href="/models">Все модели</a> · '
         '<a href="/models/video">Видео</a> · <a href="/models/image">Изображения</a> · '
@@ -58,7 +61,9 @@ def _rate(slug: str, price: PartnerPrice, fx: Decimal | None) -> Decimal | None:
     return None if slug == HAPPYWAN_MODEL else published_new_partner_rate(price)
 
 
-def _model_directory(rows: list[tuple[Model, PartnerPrice]], fx: Decimal | None, words: dict[str, str]) -> str:
+def _model_directory(
+    rows: list[tuple[Model, PartnerPrice]], fx: Decimal | None, words: dict[str, str], suffix: str,
+) -> str:
     """One entry per model; exact tariff configurations remain in the table."""
     grouped: dict[str, list[tuple[Model, PartnerPrice]]] = {}
     for model, price in rows:
@@ -80,9 +85,9 @@ def _model_directory(rows: list[tuple[Model, PartnerPrice]], fx: Decimal | None,
         ) or _price_unavailable(words)
         name = f'<h3>{_escape(model.name)}</h3><code>{_escape(slug)}</code>'
         if slug in MODELS:
-            url = _escape(model_path(slug))
-            name = f'<a class="model-directory-name" href="{url}" hreflang="ru">{name}</a>'
-            action = f'<a class="button" href="{url}#playground" hreflang="ru">{words["try"]} ↗</a>'
+            url = _escape(model_path(slug) + suffix)
+            name = f'<a class="model-directory-name" href="{url}">{name}</a>'
+            action = f'<a class="button" href="{url}#playground">{words["try"]} ↗</a>'
         else:
             action = ""
         entries.append(
@@ -181,7 +186,7 @@ def render_catalog(
             f'<code class="catalog-model-id">{_escape(model.slug)}</code>'
         )
         if contract:
-            model_html = f'<a href="{_escape(model_path(model.slug))}" hreflang="ru">{model_html}</a>'
+            model_html = f'<a href="{_escape(model_path(model.slug) + suffix)}">{model_html}</a>'
         variant_html = f'<strong>{_escape(mode)}</strong><span>{_escape(price.resolution)}</span>'
         if rate is None:
             price_attribute = ""
@@ -199,8 +204,8 @@ def render_catalog(
             link_html += (
                 f'<a class="catalog-docs-link" href="{integration_root}model={_escape(model.slug)}#integrations">'
                 f'{words["integration"]} ↗</a>'
-                f'<a class="catalog-docs-link" href="{_escape(model_path(model.slug))}#playground" '
-                f'hreflang="ru">{words["try"]} ↗</a>'
+                f'<a class="catalog-docs-link" href="{_escape(model_path(model.slug) + suffix)}#playground">'
+                f'{words["try"]} ↗</a>'
             )
         entries.append(
             f'<tr data-kind="{kind}" data-name="{_escape(model.name.casefold() + " " + model.slug.casefold())}" '
@@ -233,5 +238,5 @@ def render_catalog(
         '<button type="button" data-catalog-view="table" aria-pressed="false" '
         f'aria-controls="price-table">{words["all_rates"]}</button></div>'
     ) if directory else ""
-    directory_html = _model_directory(rows, fx, words) if directory else ""
+    directory_html = _model_directory(rows, fx, words, suffix) if directory else ""
     return title + special_rule + controls + view_switch + directory_html + table
