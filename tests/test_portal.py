@@ -1029,3 +1029,38 @@ async def test_classic_keys_locale_preserves_tenant_actions_and_once_only_secret
     await _authenticate(portal_browser, other)
     result = await portal_browser.get(route + "&lang=en")
     assert own_key.id not in result.text and foreign_key.id in result.text
+
+
+async def test_request_history_locale_preserves_tenant_amount_and_result_route(
+    portal_browser, portal_accounts, db_session, monkeypatch,
+):
+    from app.dashboard import react_ui
+
+    own, other, *_ = portal_accounts
+    monkeypatch.setattr(react_ui, "available", lambda: False)
+    await _authenticate(portal_browser, own)
+    own_generation = await db_session.scalar(select(Generation).where(Generation.partner_id == own.id))
+    other_generation = await db_session.scalar(select(Generation).where(Generation.partner_id == other.id))
+    own_generation.prompt = '<script>synthetic()</script>'
+    await db_session.commit()
+    base = "/cabinet?section=logs&ui=classic"
+    ru = await portal_browser.get(f"{base}&lang=ru&generation={own_generation.id}")
+    assert "Журнал запросов" in ru.text and "Завершено" in ru.text
+    en = await portal_browser.get(f"{base}&lang=en&generation={own_generation.id}&status=completed")
+    assert en.status_code == 200 and '<html lang="en">' in en.text
+    assert "Request history" in en.text and ">Completed<" in en.text and "18.50 ₽" in en.text
+    assert 'value="completed" selected' in en.text and other_generation.id not in en.text
+    assert "&lt;script&gt;synthetic()&lt;/script&gt;" in en.text and own_generation.prompt not in en.text
+    assert f"/cabinet?section=playground&amp;generation_id={own_generation.id}&amp;lang=en" in en.text
+    foreign = await portal_browser.get(f"{base}&lang=en&generation={other_generation.id}&status=failed")
+    assert "No requests match these filters." in foreign.text and other_generation.id not in foreign.text
+    projection = await portal_browser.get(
+        f"/cabinet/workspace-data?section=logs&lang=en&generation={own_generation.id}",
+    )
+    detail = projection.json()["detail"]
+    assert detail["id"] == own_generation.id and detail["status"] == "completed" and detail["amount"] == "18.50"
+    result = await portal_browser.get(
+        f"/cabinet?section=playground&ui=classic&lang=en&generation_id={own_generation.id}",
+    )
+    assert result.status_code == 200 and "<h2>Result</h2>" in result.text
+    assert "JSON response" in result.text

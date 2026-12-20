@@ -104,8 +104,8 @@ function Metrics({ items }: { items: { label: string; value: string; note: strin
 function Empty({ children }: { children: ReactNode }) {
   return <p className="border-t border-cult-border py-8 text-sm text-cult-muted">{children}</p>;
 }
-function Table({ headers, children }: { headers: string[]; children: ReactNode }) {
-  return <div data-native-cursor data-lenis-prevent role="region" aria-label="Таблица данных" tabIndex={0} className="overflow-x-auto overscroll-contain">
+function Table({ headers, children, ariaLabel = "Таблица данных" }: { headers: string[]; children: ReactNode; ariaLabel?: string }) {
+  return <div data-native-cursor data-lenis-prevent role="region" aria-label={ariaLabel} tabIndex={0} className="overflow-x-auto overscroll-contain">
     <table className="w-full min-w-[560px] border-collapse text-left text-sm">
       <thead><tr className="border-y border-cult-border text-xs text-cult-muted">{headers.map(h => <th className="px-3 py-3 font-medium" scope="col" key={h}>{h}</th>)}</tr></thead>
       <tbody className="divide-y divide-cult-border">{children}</tbody>
@@ -116,12 +116,38 @@ function Status({ value, display }: { value: string; display?: string }) {
   return <span className={"inline-flex items-center gap-2 whitespace-nowrap text-xs " + (["completed","paid","credited"].includes(value) ? "text-acid" : ["failed", "cancelled", "expired", "refunded"].includes(value) ? "text-red-300" : "text-cult-muted")}>
     <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />{display ?? statuses[value] ?? value}</span>;
 }
-function Requests({ rows }: { rows: Generation[] }) {
-  if (!rows.length) return <Empty>Запросов пока нет.</Empty>;
-  return <Table headers={["ID запроса", "Модель", "Статус", "Списано", "Дата UTC"]}>
+const requestStatusEn: Record<string, string> = {
+  queued: "Queued", submitting: "Submitting", processing: "Processing",
+  completed: "Completed", failed: "Failed", cancelled: "Cancelled", timeout: "Timed out",
+};
+function requestStatus(value: string, english: boolean) {
+  return english ? requestStatusEn[value] : undefined;
+}
+function requestLocale(english: boolean): Record<string, string> {
+  return english ? { lang: "en" } : {};
+}
+function requestCopy(english: boolean) {
+  return english ? {
+    title: "Request history", description: "Generation history, statuses and actual charges.", exportCsv: "Export CSV",
+    history: "History", id: "Request ID", model: "Model", status: "Status", charged: "Charged", date: "Date UTC",
+    empty: "No requests yet.", any: "Any status", apply: "Apply", clear: "Clear", request: "Request",
+    close: "Close", resolution: "Resolution", duration: "Duration", seconds: "s",
+    created: "Created", finished: "Finished", result: "Open result in Playground",
+  } : {
+    title: "Журнал запросов", description: "История генераций, статусы задач и фактические списания.", exportCsv: "Экспорт CSV",
+    history: "История", id: "ID запроса", model: "Модель", status: "Статус", charged: "Списано", date: "Дата UTC",
+    empty: "Запросов пока нет.", any: "Любой статус", apply: "Применить", clear: "Сбросить", request: "Запрос",
+    close: "Закрыть", resolution: "Разрешение", duration: "Длительность", seconds: "с",
+    created: "Создан", finished: "Завершён", result: "Открыть в песочнице",
+  };
+}
+function Requests({ rows, english = false }: { rows: Generation[]; english?: boolean }) {
+  const copy = requestCopy(english);
+  if (!rows.length) return <Empty>{copy.empty}</Empty>;
+  return <Table headers={[copy.id, copy.model, copy.status, copy.charged, copy.date]} ariaLabel={english ? copy.title : undefined}>
     {rows.map(row => <tr key={row.id} className="hover:bg-white/5">
-      <td className={cell}><a className="font-mono text-xs text-acid underline-offset-4 hover:underline" href={workspaceHref("logs", { generation: row.id })} title={row.id}>{row.id.slice(0,8)}…</a></td>
-      <td className={cell}>{row.model}</td><td className={cell}><Status value={row.status} /></td>
+      <td className={cell}><a className="font-mono text-xs text-acid underline-offset-4 hover:underline" href={workspaceHref("logs", { generation: row.id, ...requestLocale(english) })} title={row.id}>{row.id.slice(0,8)}…</a></td>
+      <td className={cell}>{row.model}</td><td className={cell}><Status value={row.status} display={requestStatus(row.status, english)} /></td>
       <td className={cell+" whitespace-nowrap tabular-nums"}>{rub(row.amount)}</td><td className={cell+" whitespace-nowrap text-xs text-cult-muted"}>{date(row.createdAt)}</td>
     </tr>)}</Table>;
 }
@@ -148,12 +174,12 @@ function UsageChart({ usage, metric }: { usage: Usage; metric: "requests" | "spe
     </details>
   </div>;
 }
-function Pagination({ data, section, params }: { data: Paged; section: "logs" | "ledger" | "invoices" | "referrals" | "notifications"; params: Record<string,string> }) {
+function Pagination({ data, section, params, english = false }: { data: Paged; section: "logs" | "ledger" | "invoices" | "referrals" | "notifications"; params: Record<string,string>; english?: boolean }) {
   const last = Math.max(1, Math.ceil(data.total/data.pageSize));
-  return <nav aria-label="Страницы" className="mt-5 flex flex-wrap items-center justify-between gap-3 text-xs text-cult-muted">
-    <span>Всего: {number(data.total)} · Страница {data.page} из {last}</span><div className="flex gap-2">
-      {data.page > 1 && <Link href={workspaceHref(section,{...params,page:String(data.page-1)})}><ChevronLeft size={16}/>Назад</Link>}
-      {data.page < last && <Link href={workspaceHref(section,{...params,page:String(data.page+1)})}>Далее<ChevronRight size={16}/></Link>}
+  return <nav aria-label={english?"Pages":"Страницы"} className="mt-5 flex flex-wrap items-center justify-between gap-3 text-xs text-cult-muted">
+    <span>{english ? `Total: \${number(data.total)} · Page \${data.page} of \${last}` : `Всего: \${number(data.total)} · Страница \${data.page} из \${last}`}</span><div className="flex gap-2">
+      {data.page > 1 && <Link href={workspaceHref(section,{...params,page:String(data.page-1)})}><ChevronLeft size={16}/>{english?"Previous":"Назад"}</Link>}
+      {data.page < last && <Link href={workspaceHref(section,{...params,page:String(data.page+1)})}>{english?"Next":"Далее"}<ChevronRight size={16}/></Link>}
     </div></nav>;
 }
 
@@ -395,7 +421,7 @@ function NotificationsView({data}:{data:NotificationsData}) {
   </div>;
 }
 export default function Workspace({ data, english = false }: { data: WorkspaceData; english?: boolean }) {
-  if (data.section === "playground") return <PlaygroundView csrf={data.csrf} selectedModel={data.modelId} initialGeneration={data.generationId} scope={data.scope}/>;
+  if (data.section === "playground") return <PlaygroundView csrf={data.csrf} selectedModel={data.modelId} initialGeneration={data.generationId} scope={data.scope} english={english}/>;
   if (data.section === "referrals") return <ReferralsView data={data}/>;
   if (data.section === "notifications") return <NotificationsView data={data}/>;
   if (data.section === "keys") return <KeysView data={data} english={english}/>;
@@ -442,19 +468,23 @@ export default function Workspace({ data, english = false }: { data: WorkspaceDa
             </li>)}</ul>
         </article>)}</div> : <Empty>Доступных моделей по запросу не найдено.</Empty>}
     </Panel></div>;
-  if (data.section === "logs") return <div className="space-y-5">
-    <Heading title="Журнал запросов" description="История генераций, статусы задач и фактические списания."><Link href="/cabinet/export/logs"><ArrowDownToLine size={15}/>Экспорт CSV</Link></Heading>
-    {data.detail && <Panel title={"Запрос "+data.detail.id.slice(0,8)+"…"} subtitle={data.detail.model+" · "+data.detail.mode} action={<Link href={workspaceHref("logs")}>Закрыть</Link>}>
-      <div className="flex flex-wrap gap-5"><Status value={data.detail.status}/><span>Разрешение: {data.detail.resolution??"—"}</span><span>Длительность: {data.detail.duration??"—"} с</span><span>Списано: {rub(data.detail.amount)}</span></div>
+  if (data.section === "logs") {
+    const copy = requestCopy(english);
+    const locale = requestLocale(english);
+    return <div className="space-y-5">
+    <Heading title={copy.title} description={copy.description}><Link href="/cabinet/export/logs"><ArrowDownToLine size={15}/>{copy.exportCsv}</Link></Heading>
+    {data.detail && <Panel title={copy.request+" "+data.detail.id.slice(0,8)+"…"} subtitle={data.detail.model+" · "+data.detail.mode} action={<Link href={workspaceHref("logs", locale)}>{copy.close}</Link>}>
+      <div className="flex flex-wrap gap-5"><Status value={data.detail.status} display={requestStatus(data.detail.status, english)}/><span>{copy.resolution}: {data.detail.resolution??"—"}</span><span>{copy.duration}: {data.detail.duration??"—"} {copy.seconds}</span><span>{copy.charged}: {rub(data.detail.amount)}</span></div>
       <pre data-native-cursor data-lenis-prevent className="my-5 max-h-80 overflow-auto whitespace-pre-wrap break-words border border-cult-border p-4 text-xs">{data.detail.prompt}</pre>
-      <p className="mb-4 text-xs text-cult-muted">Создан: {date(data.detail.createdAt)} · Завершён: {date(data.detail.finalizedAt)} UTC</p>
-      <Link href={"/cabinet?"+new URLSearchParams({section:"playground",generation_id:data.detail.id})}>Открыть в песочнице <ArrowUpRight size={14}/></Link></Panel>}
-    <Panel title="История">
-      <form method="get" action="/cabinet-ui/" className="mb-5 flex flex-wrap items-end gap-3"><input type="hidden" name="section" value="logs"/>
+      <p className="mb-4 text-xs text-cult-muted">{copy.created}: {date(data.detail.createdAt)} · {copy.finished}: {date(data.detail.finalizedAt)} UTC</p>
+      <Link href={"/cabinet?"+new URLSearchParams({section:"playground",generation_id:data.detail.id,...locale})}>{copy.result} <ArrowUpRight size={14}/></Link></Panel>}
+    <Panel title={copy.history}>
+      <form method="get" action="/cabinet-ui/" className="mb-5 flex flex-wrap items-end gap-3"><input type="hidden" name="section" value="logs"/>{english && <input type="hidden" name="lang" value="en"/>}
         <label className="min-w-0 flex-1 basis-44 text-xs text-cult-muted">Model ID<input className={field+" mt-2"} name="model" type="search" defaultValue={data.model} maxLength={80}/></label>
-        <label className="min-w-0 flex-1 basis-36 text-xs text-cult-muted">Статус<select className={field+" mt-2"} name="status" defaultValue={data.status}><option value="">Любой статус</option>{["queued","submitting","processing","completed","failed","cancelled"].map(v=><option key={v} value={v}>{statuses[v]}</option>)}</select></label>
-        <button className={button} type="submit">Применить</button><Link href={workspaceHref("logs")}>Сбросить</Link></form>
-      <Requests rows={data.rows}/><Pagination data={data} section="logs" params={{status:data.status,model:data.model}}/></Panel></div>;
+        <label className="min-w-0 flex-1 basis-36 text-xs text-cult-muted">{copy.status}<select className={field+" mt-2"} name="status" defaultValue={data.status}><option value="">{copy.any}</option>{["queued","submitting","processing","completed","failed","cancelled"].map(v=><option key={v} value={v}>{requestStatus(v, english) ?? statuses[v]}</option>)}</select></label>
+        <button className={button} type="submit">{copy.apply}</button><Link href={workspaceHref("logs", locale)}>{copy.clear}</Link></form>
+      <Requests rows={data.rows} english={english}/><Pagination data={data} section="logs" params={{status:data.status,model:data.model,...locale}} english={english}/></Panel></div>;
+  }
   return <div className="space-y-5"><Heading title="Операции по балансу" description="История списаний, пополнений, возвратов и корректировок."><Link href="/cabinet/export/ledger"><ArrowDownToLine size={15}/>Экспорт CSV</Link></Heading>
     <Panel title="История операций"><form action="/cabinet-ui/" method="get" className="mb-5 flex flex-wrap items-end gap-3"><input type="hidden" name="section" value="ledger"/>
       <label className="min-w-0 max-w-xs flex-1 basis-48 text-xs text-cult-muted">Тип операции<select className={field+" mt-2"} name="type" defaultValue={data.operation}><option value="">Все операции</option>{Object.entries(operations).map(([v,l])=><option value={v} key={v}>{l}</option>)}</select></label><button className={button}>Применить</button></form>

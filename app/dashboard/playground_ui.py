@@ -12,15 +12,22 @@ def playground_return(model: str) -> str:
     return "/cabinet?section=settings"
 
 
-def playground_view(csrf: str, *, model: str = "", embedded: bool = False) -> str:
+def playground_view(csrf: str, *, model: str = "", embedded: bool = False, language: str = "ru") -> str:
+    english = language == "en"
     heading = "h2" if embedded else "h1"
+    history_tail = "&amp;lang=en" if english else ""
+    history_label = "Request history →" if english else "История и расходы →"
+    curl_hint = (
+        "Set NEIRONYCH_API_KEY on your machine." if english
+        else "Укажите свой ключ в переменной NEIRONYCH_API_KEY на своей машине."
+    )
     return f'''
 <meta name="playground-csrf" content="{escape(csrf, quote=True)}">
 <link rel="stylesheet" href="/ui/playground.css?v=3">
-<script src="/ui/playground.js?v=4" defer></script>
+<script src="/ui/playground.js?v=5" defer></script>
 <div class="page-heading"><div><p class="eyebrow">РАЗРАБОТЧИКАМ</p><{heading}>Песочница API</{heading}>
 <p class="page-description">Реальные запросы с текущего баланса. Стоимость списывается по фактическому usage API.</p>
-</div><a class="button button-secondary" href="/cabinet?section=logs">История и расходы →</a></div>
+</div><a class="button button-secondary" href="/cabinet?section=logs{history_tail}">{history_label}</a></div>
 <p id="pg-status" role="status" aria-live="polite">Загружаем доступные модели…</p>
 <div class="pg-grid" id="pg-app" data-model="{escape(model, quote=True)}" hidden>
 <section class="panel pg-panel"><h2>Запрос</h2>
@@ -40,10 +47,12 @@ def playground_view(csrf: str, *, model: str = "", embedded: bool = False) -> st
 <p class="hint">Повтор отправки использует тот же idempotency key. Для новой генерации нажмите «Новый запрос».
 После закрытия страницы статус и расходы доступны в «Запросах».</p>
 </form></section>
-<section class="panel pg-panel"><h2>Результат</h2><p id="pg-result-status" role="status">Запрос ещё не отправлен.</p>
+<section class="panel pg-panel"><h2>{"Result" if english else "Результат"}</h2><p id="pg-result-status" role="status">
+{"No request submitted yet." if english else "Запрос ещё не отправлен."}</p>
 <div id="pg-preview"></div>
-<h3>JSON-запрос</h3><pre id="pg-request" tabindex="0"></pre>
-<h3>JSON-ответ</h3><pre id="pg-response" tabindex="0"></pre>
-<h3>curl</h3><p class="hint">Укажите свой ключ в переменной NEIRONYCH_API_KEY на своей машине.</p>
+<h3>{"JSON request" if english else "JSON-запрос"}</h3><pre id="pg-request" tabindex="0"></pre>
+<h3>{"JSON response" if english else "JSON-ответ"}</h3><pre id="pg-response" tabindex="0"></pre>
+<h3>curl</h3><p class="hint">
+{curl_hint}</p>
 <pre id="pg-curl" tabindex="0"></pre></section></div>
 '''

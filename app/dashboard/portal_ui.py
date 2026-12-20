@@ -125,16 +125,16 @@ def _dt(value: object) -> str:
     return aware.strftime("%d.%m.%Y %H:%M")
 
 
-def _status(value: str, language: str = "ru") -> str:
+def _status(value: str, language: str = "ru", *, display: str | None = None) -> str:
     from app.dashboard.billing_locale import EN_STATUS
 
-    label = EN_STATUS.get(value) if language == "en" else None
+    label = display or (EN_STATUS.get(value) if language == "en" else None)
     style = "positive" if value in _SUCCESS else "negative" if value in _ERROR else "neutral"
     return f'<span class="tag tag-{style}">{_e(label or _STATUS.get(value, value))}</span>'
 
 
 def _table(columns: tuple[str, ...], rows: list[tuple[str, ...]], message: str,
-           *, empty_heading: str = "Пока пусто") -> str:
+           *, empty_heading: str = "Пока пусто", table_label: str = "Таблица данных") -> str:
     if not rows:
         return (
             f'<div class="empty"><span class="empty-mark">◇</span><strong>{_e(empty_heading)}</strong>'
@@ -143,25 +143,30 @@ def _table(columns: tuple[str, ...], rows: list[tuple[str, ...]], message: str,
     heads = "".join(f'<th scope="col">{_e(c)}</th>' for c in columns)
     cells = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in row) + "</tr>" for row in rows)
     return (
-        '<div class="responsive-table" role="region" aria-label="Таблица данных" tabindex="0">'
+        f'<div class="responsive-table" role="region" aria-label="{_e(table_label)}" tabindex="0">'
         f'<table><thead><tr>{heads}</tr></thead><tbody>{cells}</tbody></table></div>'
     )
 
 
-def _pagination(section: str, total: int, current: int, *, extra: str = "") -> str:
+def _pagination(section: str, total: int, current: int, *, extra: str = "", language: str = "ru") -> str:
+    english = language == "en"
     total_pages = max(1, (total + 24) // 25)
     if total_pages <= 1:
-        return f'<p class="pagination-hint">Всего записей: {total}</p>'
+        summary = f"Total: {total}" if english else f"Всего записей: {total}"
+        return f'<p class="pagination-hint">{summary}</p>'
     previous = max(1, current - 1)
     following = min(total_pages, current + 1)
     base = f"/cabinet?section={section}" + extra
+    next_label = "Next →" if english else "Вперёд →"
+    summary = (f"Page {current} of {total_pages} · Total: {total}" if english
+               else f"Страница {current} из {total_pages} · {total} записей")
     return (
         '<div class="pagination">'
-        f'<span>Страница {current} из {total_pages} · {total} записей</span>'
+        f'<span>{summary}</span>'
         f'<a class="button button-secondary" href="{base}&page={previous}"'
-        f' {"aria-disabled=true tabindex=-1" if current <= 1 else ""}>← Назад</a>'
+        f' {"aria-disabled=true tabindex=-1" if current <= 1 else ""}>{"← Previous" if english else "← Назад"}</a>'
         f'<a class="button button-secondary" href="{base}&page={following}"'
-        f' {"aria-disabled=true tabindex=-1" if current >= total_pages else ""}>Вперёд →</a>'
+        f' {"aria-disabled=true tabindex=-1" if current >= total_pages else ""}>{next_label}</a>'
         '</div>'
     )
 
@@ -335,11 +340,22 @@ def _bars(daily: list[tuple[str, int, Decimal]], *, metric: str) -> str:
     )
 
 
-def _generation_rows(gens: list[Generation], *, details: bool = True) -> list[tuple[str, ...]]:
+_REQUEST_STATUS_EN = {
+    "queued": "Queued", "submitting": "Submitting", "processing": "Processing",
+    "completed": "Completed", "failed": "Failed", "cancelled": "Cancelled", "timeout": "Timed out",
+}
+
+
+def _request_status_label(value: str, language: str) -> str | None:
+    return _REQUEST_STATUS_EN.get(value) if language == "en" else None
+
+
+def _generation_rows(gens: list[Generation], *, details: bool = True, language: str = "ru") -> list[tuple[str, ...]]:
     result = []
+    locale_suffix = "&amp;lang=en" if language == "en" else ""
     for gen in gens:
         identifier = (
-            f'<a href="/cabinet?section=logs&generation={quote(gen.id)}" class="mono-link">'
+            f'<a href="/cabinet?section=logs&generation={quote(gen.id)}{locale_suffix}" class="mono-link">'
             f'{_e(gen.id[:8])}…</a>'
             if details
             else f'<code>{_e(gen.id[:8])}</code>'
@@ -347,7 +363,7 @@ def _generation_rows(gens: list[Generation], *, details: bool = True) -> list[tu
         result.append((
             identifier,
             f'<span class="model-name">{_e(gen.model_slug)}</span>',
-            _status(gen.status),
+            _status(gen.status, display=_request_status_label(gen.status, language)),
             _e(_rub(gen.actual_charge_rub)) if gen.actual_charge_rub is not None else "—",
             _e(_dt(gen.created_at)),
         ))
@@ -442,6 +458,32 @@ def activity_view(usage: dict) -> str:
     )
 
 
+_LOGS_EN = {
+    'УСЛУГИ / LOGS': 'USAGE / LOGS',
+    'Журнал запросов': 'Request history',
+    'История генераций с фильтрами и фактической стоимостью.': 'Filter generation history and see actual charges.',
+    '↓ Экспорт CSV': '↓ Export CSV',
+    'Любой статус': 'Any status',
+    'Модель': 'Model',
+    'Например, kling...': 'For example, kling...',
+    'Статус': 'Status',
+    'Применить': 'Apply',
+    'Сбросить': 'Clear',
+    'Запрос': 'Request',
+    'Закрыть ✕': 'Close ✕',
+    'Разрешение': 'Resolution',
+    'Длительность': 'Duration',
+    'с': 's',
+    'Списано': 'Charged',
+    'Открыть результат в песочнице →': 'Open result in Playground →',
+    'Создан': 'Created',
+    'Завершён': 'Finished',
+    'ID запроса': 'Request ID',
+    'Дата UTC': 'Date UTC',
+    'Запросов с такими фильтрами нет.': 'No requests match these filters.',
+}
+
+
 def logs_view(
     gens: list[Generation],
     total: int,
@@ -449,56 +491,71 @@ def logs_view(
     selected_status: str,
     selected_model: str,
     detail: Generation | None,
+    *, language: str = "ru",
 ) -> str:
+    english = language == "en"
+    locale_suffix = "&amp;lang=en" if english else ""
+
+    def label(value: str) -> str:
+        return _LOGS_EN.get(value, value) if english else value
+
     title = _heading(
-        "УСЛУГИ / LOGS", "Журнал запросов",
-        "История генераций с фильтрами и фактической стоимостью.",
-        '<a class="button button-secondary" href="/cabinet/export/logs">↓ Экспорт CSV</a>',
+        label("УСЛУГИ / LOGS"), label("Журнал запросов"),
+        label("История генераций с фильтрами и фактической стоимостью."),
+        f'<a class="button button-secondary" href="/cabinet/export/logs">{label("↓ Экспорт CSV")}</a>',
     )
     options = [("", "Любой статус"), ("queued", "В очереди"), ("processing", "В работе"),
                ("completed", "Завершено"), ("failed", "Ошибка"), ("cancelled", "Отменено")]
     select_status = "".join(
-        f'<option value="{_e(v)}" {"selected" if v == selected_status else ""}>{_e(label)}</option>'
-        for v, label in options
+        f'<option value="{_e(v)}" {"selected" if v == selected_status else ""}>'
+        f'{_e(_request_status_label(v, language) or label(ru))}</option>'
+        for v, ru in options
     )
+    locale_field = '<input type="hidden" name="lang" value="en">' if english else ""
     filters = (
         '<form class="filterbar" method="get" action="/cabinet">'
-        '<input type="hidden" name="section" value="logs">'
-        '<label>Модель<input type="search" name="model" maxlength="80"'
-        f' placeholder="Например, kling..." value="{_e(selected_model)}"></label>'
-        f'<label>Статус<select name="status">{select_status}</select></label>'
-        '<button class="button button-secondary" type="submit">Применить</button>'
-        '<a class="text-link" href="/cabinet?section=logs">Сбросить</a></form>'
+        f'<input type="hidden" name="section" value="logs">{locale_field}'
+        f'<label>{label("Модель")}<input type="search" name="model" maxlength="80"'
+        f' placeholder="{label("Например, kling...")}" value="{_e(selected_model)}"></label>'
+        f'<label>{label("Статус")}<select name="status">{select_status}</select></label>'
+        f'<button class="button button-secondary" type="submit">{label("Применить")}</button>'
+        f'<a class="text-link" href="/cabinet?section=logs{locale_suffix}">{label("Сбросить")}</a></form>'
     )
     detail_html = ""
     if detail is not None:
         prompt = detail.prompt[:1800] if detail.prompt else ""
+        detail_status = _status(detail.status, display=_request_status_label(detail.status, language))
+        detail_url = f"/cabinet?section=playground&amp;generation_id={_e(detail.id)}{locale_suffix}"
         detail_html = (
             '<section class="surface detail-surface"><div class="section-top"><div>'
-            f'<h2>Запрос {_e(detail.id)}</h2><p>{_e(detail.model_slug)} · {_e(detail.mode)}</p></div>'
-            '<a class="text-link" href="/cabinet?section=logs">Закрыть ✕</a></div>'
+            f'<h2>{label("Запрос")} {_e(detail.id)}</h2><p>{_e(detail.model_slug)} · {_e(detail.mode)}</p></div>'
+            f'<a class="text-link" href="/cabinet?section=logs{locale_suffix}">{label("Закрыть ✕")}</a></div>'
             '<div class="detail-grid">'
-            f'<div><span>Статус</span>{_status(detail.status)}</div>'
-            f'<div><span>Разрешение</span><strong>{_e(detail.resolution)}</strong></div>'
-            f'<div><span>Длительность</span><strong>{_e(detail.duration_seconds)} с</strong></div>'
-            f'<div><span>Списано</span><strong>{_e(_rub(detail.actual_charge_rub))}</strong></div></div>'
-            f'<a class="button button-secondary" href="/cabinet?section=playground&amp;generation_id={_e(detail.id)}">'
-            'Открыть результат в песочнице →</a>'
-            '<h3>Запрос</h3>'
+            f'<div><span>{label("Статус")}</span>{detail_status}</div>'
+            f'<div><span>{label("Разрешение")}</span><strong>{_e(detail.resolution)}</strong></div>'
+            f'<div><span>{label("Длительность")}</span>'
+            f'<strong>{_e(detail.duration_seconds)} {label("с")}</strong></div>'
+            f'<div><span>{label("Списано")}</span><strong>{_e(_rub(detail.actual_charge_rub))}</strong></div></div>'
+            f'<a class="button button-secondary" href="{detail_url}">'
+            f'{label("Открыть результат в песочнице →")}</a>'
+            f'<h3>{label("Запрос")}</h3>'
             f'<pre class="prompt-preview">{_e(prompt)}</pre>'
-            f'<p class="small-muted">Создан: {_e(_dt(detail.created_at))} UTC'
-            f' · Завершён: {_e(_dt(detail.client_finalized_at))} UTC</p></section>'
+            f'<p class="small-muted">{label("Создан")}: {_e(_dt(detail.created_at))} UTC'
+            f' · {label("Завершён")}: {_e(_dt(detail.client_finalized_at))} UTC</p></section>'
         )
     return (
         title + detail_html + '<section class="surface">' + filters
         + _table(
-            ("ID запроса", "Модель", "Статус", "Списано", "Дата UTC"),
-            _generation_rows(gens),
-            "Запросов с такими фильтрами нет.",
+            tuple(map(label, ("ID запроса", "Модель", "Статус", "Списано", "Дата UTC"))),
+            _generation_rows(gens, language=language),
+            label("Запросов с такими фильтрами нет."),
+            empty_heading="No results" if english else "Пока пусто",
+            table_label="Request history" if english else "Таблица данных",
         )
         + _pagination(
             "logs", total, current,
-            extra=f"&status={quote(selected_status)}&model={quote(selected_model)}",
+            extra=f"&status={quote(selected_status)}&model={quote(selected_model)}" + locale_suffix,
+            language=language,
         )
         + "</section>"
     )

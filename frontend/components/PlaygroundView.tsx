@@ -19,7 +19,7 @@ type References = Record<string,Reference[]>;
 type Payload = {protocol:string;api_key_id:string;body:Record<string,unknown>;idempotency_key:string};
 type Quote = {estimate_rub:string|number;quote_token:string;expires_at:number;notice:string};
 type ApiResult = {data:Record<string,unknown>;requestId:string|null};
-type Props = {csrf:string;selectedModel:string;initialGeneration:string;scope:string};
+type Props = {csrf:string;selectedModel:string;initialGeneration:string;scope:string;english?:boolean};
 const fieldStyle="mt-2 min-h-11 w-full min-w-0 border border-cult-border bg-cult-black px-3 py-2 text-sm text-cult-text";
 const labelStyle="block min-w-0 text-xs text-cult-muted";
 const btn="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-cult-border px-4 py-2 text-sm hover:border-acid hover:text-acid disabled:opacity-40";
@@ -130,7 +130,13 @@ function ReferenceGroup({name,limit,items,addDisabled,locked,add,upload,remove}:
 function Output({label,value}:{label:string;value:string}){
   return <section><h3 className="mb-2 text-sm font-medium">{label}</h3><pre tabIndex={0} data-native-cursor data-lenis-prevent className="min-h-16 max-h-80 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-cult-border bg-cult-black p-3 text-xs text-cult-muted">{value||"—"}</pre></section>;
 }
-export default function PlaygroundView({csrf,selectedModel,initialGeneration,scope}:Props){
+const resultStates = new Map([
+  ["queued","Queued"],["submitting","Submitting"],["processing","Processing"],
+  ["completed","Completed"],["failed","Failed"],["cancelled","Cancelled"],["timeout","Timed out"],
+]);
+
+export default function PlaygroundView({csrf,selectedModel,initialGeneration,scope,english=false}:Props){
+  const noResult = english ? "No request submitted yet." : "Запрос ещё не отправлен.";
   const [catalog,setCatalog]=useState<Catalog|null>(null);
   const [modelId,setModelId]=useState("");
   const [keyId,setKeyId]=useState("");
@@ -144,7 +150,7 @@ export default function PlaygroundView({csrf,selectedModel,initialGeneration,sco
   const [busy,setBusy]=useState("");
   const [restored,setRestored]=useState(false);
   const [resultId,setResultId]=useState("");
-  const [resultStatus,setResultStatus]=useState("Запрос ещё не отправлен.");
+  const [resultStatus,setResultStatus]=useState(noResult);
   const [response,setResponse]=useState<Record<string,unknown>|null>(null);
   const [preview,setPreview]=useState<Record<string,unknown>|null>(null);
   const [status,setStatus]=useState("Загружаем доступные модели…");
@@ -176,12 +182,12 @@ export default function PlaygroundView({csrf,selectedModel,initialGeneration,sco
         setCatalog({...loaded,models});
         if(models.length)chooseModel(models[0]);
         if(loaded.keys.length)setKeyId(loaded.keys[0].id);
-        if(validId)setStatus("Восстановлен статус последнего запроса.");
+        if(validId)setStatus(english?"Restored request status.":"Восстановлен статус последнего запроса.");
         else if(!store.get(pendingKey))setStatus(!models.length?"Эта модель недоступна вашему аккаунту.":!loaded.keys.length?"Создайте активный API-ключ в разделе «API-ключи».":"Выберите модель и задайте параметры.");
       }catch(error){if(!controller.signal.aborted){setLoadError(true);setStatus("Не удалось загрузить песочницу: "+(error instanceof Error?error.message:"ошибка"));}}
     })();
     return()=>controller.abort();
-  },[csrf,selectedModel,initialGeneration,operationKey,resultKey,pendingKey]);
+  },[csrf,selectedModel,initialGeneration,operationKey,resultKey,pendingKey,english]);
   useEffect(()=>{
     if(!resultId)return;
     const controller=new AbortController();let timer:ReturnType<typeof setTimeout>;
@@ -190,19 +196,22 @@ export default function PlaygroundView({csrf,selectedModel,initialGeneration,sco
         const {data}=await api(csrf,"results/"+encodeURIComponent(resultId),undefined,controller.signal);
         if(controller.signal.aborted)return;
         const state=asString(data.status);
-        setResultStatus(state+" · "+resultId+(data.charge_rub!=null?" · Списано "+String(data.charge_rub)+" ₽":" · Списание уточняется"));
+        const translatedState=english?(resultStates.get(state)??state):state;
+        setResultStatus(translatedState+" · "+resultId+(data.charge_rub!=null
+          ? (english?" · Charged ":" · Списано ")+String(data.charge_rub)+" ₽"
+          : english?" · Charge pending":" · Списание уточняется"));
         setResponse(data);setPreview(asRecord(data.response));
         if(!terminal.includes(state))timer=setTimeout(()=>void poll(),3000);
         else store.remove(pendingKey);
       }catch(error){
         if(controller.signal.aborted)return;
-        setResultStatus("Статус недоступен: "+(error instanceof Error?error.message:"ошибка"));
+        setResultStatus(english?"Result unavailable.":"Статус недоступен: "+(error instanceof Error?error.message:"ошибка"));
         if(!(error instanceof ApiError)||![401,403,404].includes(error.status))timer=setTimeout(()=>void poll(),10000);
       }
     }
     void poll();
     return()=>{controller.abort();clearTimeout(timer);};
-  },[csrf,resultId,pendingKey]);
+  },[csrf,resultId,pendingKey,english]);
   useEffect(()=>{
     if(!quote)return;
     const timer=setTimeout(()=>setQuote(current=>current===quote?null:current),Math.max(0,quote.value.expires_at*1000-Date.now()));
@@ -296,17 +305,17 @@ export default function PlaygroundView({csrf,selectedModel,initialGeneration,sco
     if(gate.current)return;
     if((sent||restored)&&!window.confirm("Новый запрос получит отдельный idempotency key. Если предыдущий запрос ещё выполняется, проверьте его статус в истории. Продолжить?"))return;
     const next=crypto.randomUUID();setIdem(next);store.set(operationKey,next);store.remove(resultKey);store.remove(pendingKey);
-    setSent(null);setRestored(false);setResultId("");setResponse(null);setPreview(null);setResultStatus("Запрос ещё не отправлен.");invalidate();setReferences({});
+    setSent(null);setRestored(false);setResultId("");setResponse(null);setPreview(null);setResultStatus(noResult);invalidate();setReferences({});
     if(model)setFields(parameters(model,protocol));
     const query=new URLSearchParams(location.search);query.delete("generation_id");history.replaceState(null,"",location.pathname+"?"+query.toString());
     setStatus("Новый запрос подготовлен. Отправка создаст отдельную платную генерацию.");
   }
-  const safeRequest=restored?"Исходный JSON не сохраняется в браузере. Открыт результат из истории.":JSON.stringify(current.body,(_,value)=>typeof value==="string"&&value.includes("/media/playground/")?"<временный файл>":value,2);
+  const safeRequest=restored?(english?"Original request JSON is not stored in the browser. Result opened from history.":"Исходный JSON не сохраняется в браузере. Открыт результат из истории."):JSON.stringify(current.body,(_,value)=>typeof value==="string"&&value.includes("/media/playground/")?"<временный файл>":value,2);
   const shellQuoted="'"+JSON.stringify(current.body).replace(/'/g,"'\\''")+"'";
   const curl=restored?"":Object.values(references).flat().some(item=>item.uploaded||item.url.includes("/media/playground/"))?"Для curl замените загруженный референс собственной HTTPS-ссылкой.":typeof location==="undefined"?"": ["curl '"+location.origin+"/v1/"+current.protocol+"'","  -H \"Authorization: Bearer $NEIRONYCH_API_KEY\"","  -H 'Content-Type: application/json'","  -H 'Idempotency-Key: playground:"+idem+"'","  --data-raw "+shellQuoted].join(" \\\n");
   const frames=!!references.start_image?.length,hasRefs=["reference_images","reference_videos","reference_audios"].some(key=>!!references[key]?.length);
   return <div className="space-y-5">
-    <div className="mb-8 mt-10 flex flex-wrap items-end justify-between gap-4 lg:mt-14"><div><RevealText className="font-serif text-[clamp(2rem,4.2vw,4rem)] leading-[1.08] tracking-editorial">Песочница API</RevealText><p className="mt-4 max-w-xl text-sm text-cult-muted">Реальные запросы с текущего баланса. Перед отправкой необходимо рассчитать стоимость.</p></div><a className={btn} href="/cabinet-ui/?section=logs">История и расходы <ArrowUpRight size={15}/></a></div>
+    <div className="mb-8 mt-10 flex flex-wrap items-end justify-between gap-4 lg:mt-14"><div><RevealText className="font-serif text-[clamp(2rem,4.2vw,4rem)] leading-[1.08] tracking-editorial">Песочница API</RevealText><p className="mt-4 max-w-xl text-sm text-cult-muted">Реальные запросы с текущего баланса. Перед отправкой необходимо рассчитать стоимость.</p></div><a className={btn} href={english?"/cabinet-ui/?section=logs&lang=en":"/cabinet-ui/?section=logs"}>{english?"Request history":"История и расходы"} <ArrowUpRight size={15}/></a></div>
     <p role="status" className="break-words rounded-xl border border-cult-border bg-cult-panel p-4 text-sm text-cult-muted">{status}</p>
     {loadError&&<button className={btn} onClick={()=>location.reload()}>Повторить загрузку</button>}
     {catalog&&!catalog.keys.length&&<a className={primary} href="/cabinet-ui/?section=keys">Создать API-ключ</a>}
@@ -327,9 +336,9 @@ export default function PlaygroundView({csrf,selectedModel,initialGeneration,sco
         </form>
       </section>
       <section className="min-w-0 space-y-5 rounded-2xl border border-cult-border bg-cult-panel p-4 sm:p-6">
-        <h2 className="font-serif text-3xl">Результат</h2><p role="status" className="break-all text-sm text-cult-muted">{resultStatus}</p>
-        {preview&&previewItems(preview).map((item,index)=><div key={index} className="space-y-2">{item.video?<video src={item.url} controls preload="metadata" className="w-full"/>:<img src={item.url} alt="Результат генерации" referrerPolicy="no-referrer" className="max-h-96 w-full object-contain"/>}{!item.url.startsWith("data:")&&<a className={btn} href={item.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><ArrowDownToLine size={15}/>Открыть результат</a>}</div>)}
-        <Output label="JSON-запрос" value={safeRequest}/><Output label="JSON-ответ" value={response?json(response):""}/><p className="text-xs text-cult-muted">Для curl укажите ключ в переменной NEIRONYCH_API_KEY на своей машине.</p><Output label="curl" value={curl}/>
+        <h2 className="font-serif text-3xl">{english?"Result":"Результат"}</h2><p role="status" className="break-all text-sm text-cult-muted">{resultStatus}</p>
+        {preview&&previewItems(preview).map((item,index)=><div key={index} className="space-y-2">{item.video?<video src={item.url} controls preload="metadata" className="w-full"/>:<img src={item.url} alt={english?"Generation result":"Результат генерации"} referrerPolicy="no-referrer" className="max-h-96 w-full object-contain"/>}{!item.url.startsWith("data:")&&<a className={btn} href={item.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><ArrowDownToLine size={15}/>{english?"Open result":"Открыть результат"}</a>}</div>)}
+        <Output label={english?"JSON request":"JSON-запрос"} value={safeRequest}/><Output label={english?"JSON response":"JSON-ответ"} value={response?json(response):""}/><p className="text-xs text-cult-muted">{english?"Set NEIRONYCH_API_KEY on your machine to run curl.":"Для curl укажите ключ в переменной NEIRONYCH_API_KEY на своей машине."}</p><Output label="curl" value={curl}/>
       </section>
     </div>}
   </div>;
