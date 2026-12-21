@@ -46,6 +46,7 @@ STRINGS = {'account.deleted': 'Аккаунт удалён. Доступ и кл
  'button.new_ticket': 'Новое обращение',
  'button.next': 'Следующие →',
  'button.open_referral': 'Открыть партнёрскую ссылку',
+ 'button.migration_guide': 'Помощник миграции',
  'button.open_web_docs': 'Открыть веб-документацию',
  'button.pay': 'Оплатить',
  'button.payment_method': 'Выбрать способ оплаты',
