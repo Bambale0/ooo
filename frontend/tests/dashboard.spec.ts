@@ -518,3 +518,25 @@ test("English overview and analytics keep UTC dates, exact rubles and period nav
   await expect(page.getByRole("link",{name:"7 days",exact:true})).toHaveAttribute("aria-current","page");
   await expect(page.getByText("No data for this period.")).toBeVisible();
 });
+
+test("mobile Quick Start shows safe next steps without submitting a request", async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await page.route("**/cabinet/integration-data*", route => route.fulfill({
+    json: {...data, quickStart: {hasActiveKey: false, availableBalance: "0.00 ₽", hasAvailableBalance: false}},
+  }));
+  const writes: string[] = [];
+  page.on("request", request => { if (request.method() === "POST") writes.push(request.url()); });
+  await page.goto("/cabinet-ui/?model=" + id + "&lang=en");
+  const quickStart = page.getByRole("region", {name: "Quick Start"});
+  await expect(quickStart).toBeVisible();
+  await expect(quickStart).toContainText("No active API key");
+  await expect(quickStart.getByRole("link", {name: "Open key settings"})).toHaveAttribute(
+    "href", "/cabinet-ui/?section=keys&lang=en");
+  await expect(quickStart.getByRole("link", {name: "Open balance settings"})).toHaveAttribute(
+    "href", "/cabinet-ui/?section=credits&lang=en");
+  await quickStart.getByRole("link", {name: "View request example"}).click();
+  await expect(page).toHaveURL(/#model-request-examples$/);
+  await expect(page.locator("#model-request-examples")).toContainText("POST /v1/images/generations");
+  expect(writes).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
