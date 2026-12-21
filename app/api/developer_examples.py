@@ -5,7 +5,7 @@ from html import escape
 from app.infrastructure.config import get_settings
 
 OFFICIAL_REPOSITORY = "https://github.com/neuronych/api-integrations"
-SOURCE_COMMIT = "83877ae4c007371ecaff0ad394a73f4cf7385d5f"
+SOURCE_TREE_URL = "https://github.com/neuronych/api-integrations/tree/83877ae4c007371ecaff0ad394a73f4cf7385d5f"
 _QUICKSTART = frozenset({"chat/completions", "images/generations", "images/edits", "videos/generations"})
 _SDK = _QUICKSTART | {"responses"}
 _N8N = _QUICKSTART - {"images/edits"}
@@ -18,7 +18,6 @@ def render_developer_examples(lang: str, *, protocols: frozenset[str] | None = N
     repo = get_settings().public_integrations_repository_url.rstrip("/")
     if repo != OFFICIAL_REPOSITORY:
         return ""
-    versions = f"{repo}/tree/{SOURCE_COMMIT}"
     ru = lang == "ru"
     entries = (
         ("examples/api-quickstart", "cURL / Quickstart", _QUICKSTART,
@@ -34,7 +33,7 @@ def render_developer_examples(lang: str, *, protocols: frozenset[str] | None = N
          if ru else "Inactive manual templates. Import and execution not verified."),
     )
     items = "".join(
-        f'<li><a href="{escape(f"{versions}/{path}", quote=True)}" rel="external">{label}</a> — {status}</li>'
+        f'<li><a href="{escape(f"{SOURCE_TREE_URL}/{path}", quote=True)}" rel="external">{label}</a> — {status}</li>'
         for path, label, supported, status in entries
         if protocols is None or protocols & supported
     )
