@@ -8,25 +8,25 @@ import pytest
 from sqlalchemy import func, select
 
 from app.billing.models import LedgerEntry
+from app.contracts.registry import MODELS
 from app.generations.models import Generation
 from app.generations.service import dispatch_generation_to_provider, poll_generation_provider
 from app.main import app
-from app.providers.argolink import ArgoLinkAdapter
+from app.providers.base import ProviderPollResult, ProviderSubmitResult
 from tests.test_native_inference import setup
 
 
 async def test_video_canary_rollback_preserves_accepted_operation(client, db_session, monkeypatch):
-    upstream_methods = []
     original_submissions = []
+    monkeypatch.setitem(MODELS, "fixture-video", {"category": "video", "procurement": {"tiers": [{"label": "720p"}]}})
+    adapter = AsyncMock()
+    adapter.submit_generation.return_value = ProviderSubmitResult(provider_task_id="fixture-job")
+    adapter.poll_generation.return_value = ProviderPollResult(
+        status="completed", result_url="https://example.test/video", usage={"billed_seconds": 4},
+    )
 
-    def fixture_video(request):
-        upstream_methods.append(request.method)
-        if request.method == "POST":
-            return httpx.Response(202, json={"request_id": "fixture-source-job"})
-        return httpx.Response(200, json={
-            "status": "done", "video": {"url": "https://example.test/video"},
-            "usage": {"billed_seconds": 4},
-        })
+    def unexpected_http(request):
+        pytest.fail("No network calls are expected in this drill")
 
     def fixture_original(request):
         assert request.method == "POST"
@@ -36,17 +36,17 @@ async def test_video_canary_rollback_preserves_accepted_operation(client, db_ses
     class LoseCanaryResponse(httpx.ASGITransport):
         async def handle_async_request(self, request):
             response = await super().handle_async_request(request)
-            assert response.status_code == 202
+            assert response.status_code == 202, (await response.aread()).decode()
             await response.aclose()
             raise httpx.ReadTimeout("fixture lost accepted response", request=request)
 
     partner, headers, upstream = await setup(
-        db_session, monkeypatch, fixture_video, model="seedance-2.5", category="video",
-        rates=[("default", "720p", "second", Decimal("30"), Decimal(".196"))],
+        db_session, monkeypatch, unexpected_http, model="fixture-video", category="video",
+        rates=[("default", "720p", "second", Decimal("30"), Decimal("0.001"))],
     )
-    get_adapter = AsyncMock(return_value=ArgoLinkAdapter(api_key="fixture", client=upstream))
+    get_adapter = AsyncMock(return_value=adapter)
     monkeypatch.setattr("app.generations.service.get_partner_provider_adapter", get_adapter)
-    body = {"model": "seedance-2.5", "prompt": "Sunrise", "duration": 4, "resolution": "720p"}
+    body = {"model": "fixture-video", "prompt": "Sunrise", "duration": 4, "resolution": "720p"}
     video_path = "/v1/videos/generations"
     canary_headers = {**headers, "Idempotency-Key": "cutover-canary"}
     async with (
@@ -61,7 +61,7 @@ async def test_video_canary_rollback_preserves_accepted_operation(client, db_ses
         with pytest.raises(httpx.ReadTimeout):
             await current_route.post(video_path, headers=canary_headers, json=body)
         assert not original_submissions
-        assert upstream_methods == []
+        adapter.submit_generation.assert_not_awaited()
 
         current_route = original
         fresh = await current_route.post("/videos", headers={"Idempotency-Key": "cutover-fresh"}, json=body)
@@ -88,7 +88,8 @@ async def test_video_canary_rollback_preserves_accepted_operation(client, db_ses
         assert done.status_code == 200 and done.json()["status"] == "done"
         assert done.json()["request_id"] == generation_id
         assert done.json()["video"]["authenticated_url"].endswith(status_path + "/content")
-        assert upstream_methods == ["POST", "GET"]
+        adapter.submit_generation.assert_awaited_once()
+        adapter.poll_generation.assert_awaited_once_with("fixture-job")
         assert original_submissions == ["cutover-fresh"]
         assert await db_session.scalar(select(func.count()).select_from(LedgerEntry)) == 1
         await db_session.refresh(partner)
