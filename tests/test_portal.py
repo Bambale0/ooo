@@ -565,7 +565,7 @@ async def test_public_model_profile_and_authenticated_playground_entry(
 
 
 async def test_react_integration_data_uses_session_and_contracts(portal_browser, db_session, portal_accounts):
-    own, _, _, _, raw_secret = portal_accounts
+    own, _, own_key, _, raw_secret = portal_accounts
     slug = "gpt-image-2.5-sunburst"
     model = await db_session.scalar(select(Model).where(Model.slug == slug))
     if model is None:
@@ -585,6 +585,9 @@ async def test_react_integration_data_uses_session_and_contracts(portal_browser,
     selected = response.json()["model"]
     assert selected["id"] == slug
     assert selected["endpoint"] == "/v1/images/generations"
+    assert response.json()["quickStart"] == {
+        "hasActiveKey": True, "availableBalance": "420.75 ₽", "hasAvailableBalance": True,
+    }
     assert slug in selected["agentInstructions"]
     assert "Foreign Tenant Secret" not in response.text
     assert raw_secret not in response.text
@@ -593,6 +596,24 @@ async def test_react_integration_data_uses_session_and_contracts(portal_browser,
     missing = await portal_browser.get(url, params={"model": "not-a-public-model"})
     assert missing.status_code == 404
     assert "no-store" in missing.headers["cache-control"]
+    assert "quickStart" not in missing.json()
+
+    own_key.is_active = False
+    own.balance_rub = Decimal("0.00")
+    await db_session.commit()
+    needs_setup = await portal_browser.get(url, params={"model": slug, "lang": "en"})
+    assert needs_setup.json()["quickStart"] == {
+        "hasActiveKey": False, "availableBalance": "0.00 ₽", "hasAvailableBalance": False,
+    }
+    assert own_key.key_prefix not in needs_setup.text
+    assert raw_secret not in needs_setup.text
+    assert "foreign-key-hidden" not in needs_setup.text
+
+    model.status = "draft"
+    await db_session.commit()
+    draft = await portal_browser.get(url, params={"model": slug})
+    assert draft.status_code == 404 and "quickStart" not in draft.json()
+
 
 
 async def test_react_integration_directory_has_agent_installer(portal_browser, db_session, portal_accounts):
