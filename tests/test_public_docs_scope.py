@@ -105,6 +105,10 @@ async def test_public_docs_are_self_contained_without_private_surface(client, la
     allowed_external_links = {
         pricing_url, telegram_bot_url(), "https://github.com/neuronych/api-integrations", *AGENT_SOURCES.values(),
         get_settings().public_api_base_url.rstrip("/") + "/cabinet",
+        *(
+            "https://github.com/neuronych/api-integrations/tree/83877ae4c007371ecaff0ad394a73f4cf7385d5f" + path
+            for path in ("/examples/api-quickstart", "/sdk/python", "/sdk/typescript", "/sdk/n8n")
+        ),
     }
     assert all(not link.startswith("http") or link in allowed_external_links for link in parsed.links)
 
@@ -263,3 +267,36 @@ async def test_official_sdk_link_in_public_docs_and_model_card(client, db_sessio
     unpublished = await client.get("/models/wan-3", params={"lang": lang})
     assert unpublished.status_code == 404
     assert url not in unpublished.text
+
+
+async def test_verified_developer_examples_are_pinned_source_previews(client):
+    response = await client.get("/docs", params={"lang": "en"})
+    assert response.status_code == 200
+    parsed = ReferenceHTML(response.text)
+    root = "https://github.com/neuronych/api-integrations/tree/83877ae4c007371ecaff0ad394a73f4cf7385d5f"
+    paths = ("/examples/api-quickstart", "/sdk/python", "/sdk/typescript", "/sdk/n8n")
+    assert {root + path for path in paths} <= set(parsed.links)
+    assert "Source preview, not published on PyPI" in response.text
+    assert "Source preview, not published on npm" in response.text
+    assert "Import and execution not verified" in response.text
+    assert "pip install neironych-sdk" not in response.text
+
+
+async def test_private_examples_repository_is_never_rendered(client, monkeypatch):
+    untrusted = "https://github.com/personal/private?secret=fixture"
+    monkeypatch.setattr(get_settings(), "public_integrations_repository_url", untrusted)
+    response = await client.get("/guide", params={"lang": "ru"})
+    assert response.status_code == 200
+    assert untrusted not in response.text
+    assert "/tree/83877ae4" not in response.text
+
+
+def test_registry_does_not_claim_model_support_for_unverified_protocols():
+    from app.api.developer_examples import render_developer_examples
+
+    responses = render_developer_examples("en", protocols=frozenset({"responses"}))
+    assert "/sdk/python" in responses and "/sdk/typescript" in responses
+    assert "/sdk/n8n" not in responses and "/examples/api-quickstart" not in responses
+    image_edit = render_developer_examples("en", protocols=frozenset({"images/edits"}))
+    assert "/sdk/typescript" in image_edit and "/sdk/n8n" not in image_edit
+    assert "/tree/" not in render_developer_examples("en", protocols=frozenset({"messages"}))
