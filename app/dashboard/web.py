@@ -160,7 +160,7 @@ def _document(
         '<header class="topbar"><a class="brand" href="/">'
         '<img src="/ui/logo-mark.svg" alt="" width="36" height="36"> Нейроныч'
         '<span>API PLATFORM</span></a>'
-        f'{nav}<main id="main" class="workspace">{body}</main>'
+        f'{nav}</header><main id="main" class="workspace">{body}</main>'
         f'<footer class="footer">Нейроныч · {footer}</footer></body></html>'
     )
     # Native same-origin POST forms need a non-null Origin in real browsers.
