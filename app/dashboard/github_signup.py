@@ -152,6 +152,8 @@ async def register(
     request: Request, db: DbSession, csrf: str = Form(""), company_name: str = Form(""),
     project_name: str = Form(""), accepted_terms: str = Form(""), accepted_privacy: str = Form(""),
 ):
+    from app.acquisition.context import COOKIE as ACQUISITION_COOKIE
+    from app.acquisition.context import load_context
     from app.dashboard.github_login import _failure, available
     from app.dashboard.web import _partner_from_cookie, _store_session
     from app.dashboard.yandex import session_response
@@ -225,8 +227,11 @@ async def register(
                         document_version=data["legal_version"],
                     ))
             try:
+                attribution = await load_context(request.cookies.get(ACQUISITION_COOKIE, ""))
                 async with db.begin_nested():
-                    partner = await auto_activate_application(application.id, db)
+                    partner = await auto_activate_application(
+                        application.id, db, **({"acquisition": attribution} if attribution else {}),
+                    )
                     if referral_activation:
                         await claim_web_attribution(db, partner, code=await saved_referral_code(request))
                     await db.flush()

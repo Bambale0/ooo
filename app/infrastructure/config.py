@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     yandex_client_id: str | None = None
     yandex_client_secret: SecretStr | None = None
     yandex_callback_url: str | None = None
+    acquisition_enabled: bool = False
     founder_sales_enabled: bool = True
     sales_inactive_days: int = Field(default=14, ge=1, le=365)
     github_oauth_enabled: bool = False
