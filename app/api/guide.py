@@ -12,7 +12,9 @@ from sqlalchemy import select
 
 from app.api.agent_guides import render_agent_guides
 from app.api.dependencies import DbSession
+from app.api.developer_examples import render_developer_examples
 from app.api.marketing import marketing_page
+from app.api.migration_guide import render_migration_guide
 from app.api.model_explorer import render_catalog
 from app.api.model_integration import model_document, model_download, render_model_selection
 from app.api.motion_ui import CATEGORY_ART, MOTION_MEDIA
@@ -31,15 +33,6 @@ from app.infrastructure.config import get_settings
 from app.infrastructure.urls import docs_href
 
 router = APIRouter()
-
-_INTEGRATIONS_REPOSITORY = "https://github.com/neuronych/api-integrations"
-
-
-def _integration_examples_link(lang: str) -> str:
-    label = "Примеры интеграции и SDK на GitHub" if lang == "ru" else "Integration examples and SDKs on GitHub"
-    return f'<p><a href="{_INTEGRATIONS_REPOSITORY}" rel="external">{label}</a></p>'
-
-
 
 _ASSETS = {
     "brand.css": "text/css",
@@ -148,7 +141,13 @@ async def _public_connection_guide(db: DbSession, lang: str, model: str = "", ou
     agents = render_agent_guides(base_url, lang, video_models)
     agents_nav = "AI-агенты" if ru else "AI agents"
     body = body.replace('<a href="#models">', f'<a href="#agents">{agents_nav}</a> · <a href="#models">', 1)
-    body = body.replace(model_anchor, agents + _integration_examples_link(lang) + integration + model_anchor, 1)
+    migration_nav = "Миграция" if ru else "Migration"
+    body = body.replace('<a href="#models">', f'<a href="#migration">{migration_nav}</a> · <a href="#models">', 1)
+    body = body.replace(
+        model_anchor,
+        agents + render_developer_examples(lang) + render_migration_guide(lang) + integration + model_anchor,
+        1,
+    )
     response = page(title, body, lang)
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -416,7 +415,8 @@ async def model_detail(
             + sandbox + '</section>'
             '<section id="examples" class="model-profile"><p class="eyebrow">03 / API EXAMPLES</p>'
             f'<h2>{t("Примеры запросов", "Request examples")}</h2>'
-            + _integration_examples_link(lang) + example_html + '</section>'
+            + render_developer_examples(lang, protocols=frozenset(protocol for protocol, _ in doc.examples))
+            + example_html + '</section>'
         )
         root = docs_href(f"?lang={lang}&integration=1")
         content += render_model_selection([model], base_url, root, slug, lang=lang)

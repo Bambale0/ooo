@@ -604,7 +604,8 @@ async def handle_callback(event, db, dialog) -> None:
         await show(event, t('docs.home')
                    + url,
                    keyboard((t("button.select_model"), "docs_models:0"),
-                            (t("button.open_web_docs"), url)))
+                            (t("button.open_web_docs"), url),
+                            (t("button.migration_guide"), f"{url}#migration")))
     elif data.startswith(("docs_models:", "docs_model:", "docs_pdf:", "docs_agent:")):
         from app.telegram.model_docs import model_docs_callback
 

@@ -1,11 +1,14 @@
 """Growth-01: decision-grade milestones from existing durable business records."""
 
+import csv
 import os
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from io import StringIO
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.accounts.models import ApiKey, Partner
@@ -594,3 +597,150 @@ async def test_growth_economics_reconciles_usage_and_historical_fx(client, db_se
     params["partner_id"] = str(uuid4())
     empty = (await client.get(url, params=params, headers=admin_headers)).json()
     assert empty["settled"] == 0 and empty["margin_percent"] is None
+
+
+async def test_sales_cohort_retention_and_quality(client, db_session, admin_headers, monkeypatch):
+    from app.infrastructure.config import get_settings
+
+    db = db_session
+    a = await partner(db, "private-a")
+    b = await partner(db, "private-b")
+    await partner(db, "staff", admin=True)
+    await key(db, a, "private-key")
+    await key(db, a, "private-key2")
+    await invoice(db, b, "private-invoice")
+    await gen(db, b, "playground:excluded", finalized=START)
+    for n in (0, 7):
+        at = START + timedelta(days=n)
+        g = await gen(db, a, f"paid{n}", finalized=at, charge=Decimal("3.45"))
+        await ledger(db, a, "generation_usage_charge", f"generation-usage:{g.id}", "-3.45",
+                     generation_id=g.id, at=at)
+    await db.commit()
+    url = URL.replace("funnel", "sales")
+    assert (await client.get(url, params=PARAMS)).status_code == 401
+    res = await client.get(url, params=PARAMS, headers=admin_headers)
+    assert res.status_code == 200
+    assert "private-" not in res.text and "not for analytics" not in res.text
+    report = res.json()
+    assert report["registered"] == 2
+    assert report["settled_rub"] == "6.90"
+    assert report["usage_retention"] == {"D7": {"eligible": 1, "converted": 1},
+                                         "D30": {"eligible": 0, "converted": 0}}
+    items = {x["partner_id"]: x for x in report["items"]}
+    assert items[a.id]["share_percent"] == "100.00"
+    assert items[a.id]["margin_usdt"] is None
+    assert items[b.id]["priority"] == "paid_without_success"
+    assert items[b.id]["gross_credited_rub"] == "100.00"
+    assert items[b.id]["stage"] == "no_key"
+    first = (await client.get(url, params=dict(PARAMS, limit=1), headers=admin_headers)).json()
+    second = (await client.get(url, params=dict(PARAMS, limit=1, cursor=first["next_cursor"]),
+                               headers=admin_headers)).json()
+    assert first["items"] + second["items"] == report["items"]
+    assert second["next_cursor"] is None
+    assert first["settled_rub"] == second["settled_rub"]
+    filtered = await client.get(url, params=dict(PARAMS, priority="paid_without_success"), headers=admin_headers)
+    assert filtered.json()["items"] == [items[b.id]]
+    assert (await client.get(url, params=dict(PARAMS, limit=101), headers=admin_headers)).status_code == 422
+    monkeypatch.setattr(get_settings(), "founder_sales_enabled", False)
+    assert (await client.get(url, params=PARAMS, headers=admin_headers)).status_code == 404
+
+
+async def test_sales_cabinet_owner_only(client, db_session, monkeypatch):
+    from app.dashboard import web
+    from app.infrastructure.config import get_settings
+
+    path = "/cabinet/admin/sales"
+    assert (await client.get(path)).status_code == 401
+    owner = await partner(db_session, "owner", admin=True)
+    monkeypatch.setattr(get_settings(), "admin_telegram_id", "901")
+
+    async def session(request, db):
+        return owner, "user-session"
+
+    monkeypatch.setattr(web, "_partner_from_cookie", session)
+    assert (await client.get(path)).status_code == 403
+    owner.telegram_id = "901"
+    response = await client.get(path, params={"lang": "en"})
+    assert response.status_code == 200 and "No matches" in response.text
+    assert "no-store" in response.headers["cache-control"]
+
+async def test_commercial_v1_reconciles_one_fixture_across_reports(client, db_session, admin_headers):
+    """One exact synthetic cohort compared across all existing read-only surfaces."""
+    db = db_session
+    a = await partner(db, "cp07-private-name")
+    b = await partner(db, "cp07-unverified")
+    staff = await partner(db, "cp07-staff", admin=True)
+    boundary = await partner(db, "cp07-cohort-end", created_at=END)
+    await key(db, a, "cp07-private-key")
+    await key(db, a, "cp07-duplicate-key")
+    await key(db, staff, "cp07-staff-key")
+    await gen(db, b, "playground:cp07-excluded", finalized=START)
+    await gen(db, b, "cp07-cutoff", finalized=AS_OF)
+    await gen(db, boundary, "cp07-outside-cohort", finalized=END)
+    success = await gen(db, a, "cp07-first-success", finalized=START + timedelta(days=2))
+    paid = await gen(db, a, "cp07-first-paid", finalized=START + timedelta(days=3), charge=Decimal("3.45"))
+    await ledger(db, a, "generation_usage_charge", f"generation-usage:{paid.id}", "-3.45",
+                 generation_id=paid.id, at=START + timedelta(days=3))
+    first = await invoice(db, a, "cp07-private-first", amount="100", at=START + timedelta(days=1))
+    second = await invoice(db, a, "cp07-private-second", amount="40", at=START + timedelta(days=4))
+    await invoice(db, b, "cp07-unproven-invoice", proof=False)
+    await invoice(db, b, "cp07-invoice-at-cutoff", at=AS_OF)
+    await ledger(db, b, "manual_adjustment", "cp07-private-manual", "500")
+    refund_at = START + timedelta(days=5)
+    refund = PaymentRefund(payment_invoice_id=first.id, amount_rub=Decimal("10"),
+                           idempotency_key="cp07-refund", reason="synthetic", created_at=refund_at)
+    db.add(refund)
+    first.status = "partially_refunded"
+    first.refunded_rub = Decimal("10")
+    await db.flush()
+    await ledger(db, a, "payment_refund_adjustment", f"payment-refund-retail:{refund.id}", "-10", at=refund_at)
+    await db.commit()
+
+    counts = {
+        "partner_registered": 2, "first_api_key_created": 1, "first_api_success": 1,
+        "first_paid_api_success": 1, "first_topup_credited": 1, "repeat_topup_credited": 1,
+    }
+    cash = {"gross_credited_rub": "140.00", "refunds_rub": "10.00", "net_credited_rub": "130.00"}
+    prefix = URL.removesuffix("funnel")
+
+    async def report(name, **params):
+        response = await client.get(prefix + name, params=dict(PARAMS, **params), headers=admin_headers)
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "private, no-store"
+        return response
+
+    before = tuple([await db.scalar(select(func.count()).select_from(table))
+                    for table in (LedgerEntry, PaymentInvoice, PaymentRefund)])
+    funnel = await report("funnel")
+    insights = await report("insights")
+    exported = await report("funnel.csv")
+    page = (await report("milestones", limit=1)).json()
+    last = (await report("milestones", limit=1, cursor=page["next_cursor"])).json()
+    rows = {item["partner_id"]: item for item in page["items"] + last["items"]}
+    assert last["next_cursor"] is None
+    assert set(rows) == {a.id, b.id}
+    assert rows[a.id]["first_api_success"]["source_id"] == success.id
+    assert rows[a.id]["first_paid_api_success"]["source_id"] == paid.id
+    assert rows[a.id]["first_topup_credited"]["source_id"] == first.id
+    assert rows[a.id]["repeat_topup_credited"]["source_id"] == second.id
+    assert {name: sum(item[name] is not None for item in rows.values())
+            for name in counts if name != "partner_registered"} == {
+        name: count for name, count in counts.items() if name != "partner_registered"
+    }
+    assert {payload["definition_version"] for payload in (funnel.json(), insights.json(), page, last)} == {1}
+    assert funnel.json()["counts"] == {**counts, "topup_credited": 2}
+    assert insights.json()["counts"] == counts
+    assert insights.json()["time_seconds"]["success"] == {"n": 1, "median": 172800, "p90": 172800}
+    assert insights.json()["repeat"] == {"D7": {"eligible": 1, "converted": 1},
+                                         "D30": {"eligible": 0, "converted": 0}}
+    assert funnel.json()["cash"] == cash
+    csv_values = {(row["section"], row["metric"]): row["value"] for row in csv.DictReader(StringIO(exported.text))}
+    assert csv_values["meta", "definition_version"] == "1"
+    assert csv_values["meta", "as_of"] == "2025-12-15T00:00:00Z"
+    assert {name: int(csv_values["counts", name]) for name in funnel.json()["counts"]} == funnel.json()["counts"]
+    assert {name: csv_values["cash", name] for name in cash} == cash
+    for response in (funnel, insights, exported):
+        assert a.id not in response.text and first.id not in response.text and "cp07-private" not in response.text
+    assert (await report("funnel")).json() == funnel.json()
+    assert before == tuple([await db.scalar(select(func.count()).select_from(table))
+                            for table in (LedgerEntry, PaymentInvoice, PaymentRefund)])

@@ -47,6 +47,7 @@ STRINGS = {'account.deleted': 'Your account was deleted. Access and API keys are
  'button.new_ticket': 'New ticket',
  'button.next': 'Next →',
  'button.open_referral': 'Open referral link',
+ 'button.migration_guide': 'Migration guide',
  'button.open_web_docs': 'Open web documentation',
  'button.pay': 'Pay',
  'button.payment_method': 'Choose payment method',

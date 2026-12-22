@@ -52,8 +52,10 @@ def create_app() -> FastAPI:
 
     app.include_router(referral_context_router)
     from app.referrals.web_admin import router as referral_admin_router
+    from app.reporting.sales_web import router as sales_web_router
 
     app.include_router(referral_admin_router)
+    app.include_router(sales_web_router)
     from app.dashboard.react_ui import router as react_cabinet_router
 
     app.include_router(react_cabinet_router)
