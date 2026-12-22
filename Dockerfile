@@ -21,6 +21,8 @@ COPY --from=frontend-builder /frontend/node_modules/@fontsource-variable/jetbrai
 COPY --from=frontend-builder /frontend/node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-cyrillic-wght-normal.woff2 /build/app/api/static/
 COPY media_probe ./media_probe
 RUN pip install --no-cache-dir --prefix=/install --no-deps .
+COPY ops/release/pillow_guard.py /tmp/pillow_guard.py
+RUN PYTHONPATH=/install/lib/python3.12/site-packages python /tmp/pillow_guard.py --strip
 
 FROM docker.io/library/python:3.12-slim-trixie@sha256:2b4f19dae3a777dfc3b76730bda1e82e1f66ab2a2686fa93ca78edbfb4f04ffe AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 APP_ENV=production
@@ -30,6 +32,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-co
 RUN groupadd -r neironych && useradd -r -g neironych -d /app -s /usr/sbin/nologin neironych
 RUN mkdir -p /data/support /data/generated-images && chown neironych:neironych /data/support /data/generated-images
 COPY --from=builder /install /usr/local
+RUN --mount=type=bind,source=ops/release/pillow_guard.py,target=/tmp/pillow_guard.py python /tmp/pillow_guard.py --check
 COPY alembic ./alembic
 COPY alembic.ini ./
 COPY --from=frontend-builder /frontend/out /app/cabinet-ui
