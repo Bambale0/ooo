@@ -32,7 +32,8 @@ type CreditsData = Shared & MutationData & { section: "credits"; creditLimit: st
   idempotencyKey: string; rows: Invoice[] };
 type InvoicesData = Shared & MutationData & Paged & { section: "invoices"; status: string; rows: Invoice[] };
 type ReferralsData = Shared & Paged & { section:"referrals"; code:string; link:string; webLink?:string; invited:number; earned:string;
-  topupRate:string; developmentRate:string; rows:{id:string;createdAt:string;kind:string;base:string;rate:string;amount:string;adjustment:boolean}[] };
+  type:string; totals:Record<string,{events:number;amount:string;base:string}>;
+  topupRate:string; developmentRate:string; rows:{kindCode:string;id:string;createdAt:string;kind:string;base:string;rate:string;amount:string;adjustment:boolean}[] };
 type NotificationsData = Shared & Paged & {section:"notifications";csrf:string;rows:BroadcastMessage[]};
 type PlaygroundData = Shared & {section:"playground";csrf:string;modelId:string;generationId:string;scope:string};
 export type WorkspaceData = Shared & (
@@ -448,25 +449,57 @@ function InvoicesView({data,english=false}:{data:InvoicesData;english?:boolean})
     </Panel>
   </div>;
 }
-function ReferralsView({data}:{data:ReferralsData}) {
+function ReferralsView({data,english}:{data:ReferralsData;english:boolean}) {
   const [copyState,setCopyState]=useState("");
   const primaryLink=data.webLink||data.link;
-  async function copy(link:string) {
-    try {await navigator.clipboard.writeText(link);setCopyState("Ссылка скопирована");}
-    catch {setCopyState("Не удалось скопировать. Выделите ссылку вручную.");}
+  const t=(ru:string,en:string)=>english?en:ru;
+  const kinds: Record<string,string>={
+    api_topup:t("Пополнения API","API deposits"),
+    development_order:t("Оплаченные проекты","Paid projects"),
+    api_topup_refund:t("Возвраты","Refunds"),
+  };
+  const proposal = t(
+    "Для бота или сервиса можно подключить единый API для текста, изображений и видео с расчётами в рублях. Моя партнёрская ссылка",
+    "Build a bot or service with one API for text, images and video, billed in RUB. My referral link"
+  )+" · "+primaryLink;
+  async function copy(value:string) {
+    try {await navigator.clipboard.writeText(value);setCopyState(t("Скопировано","Copied"));}
+    catch {setCopyState(t("Выделите текст вручную.","Select the text manually."));}
   }
   return <div className="space-y-5">
-    <Heading title="Партнёрская программа" description="Приглашайте клиентов и отслеживайте вознаграждение отдельно от API-баланса."><Link href="/partners">Условия программы <ArrowUpRight size={14}/></Link></Heading>
-    <Metrics items={[{label:"Приглашено",value:number(data.invited),note:"Закреплённые рефералы"},{label:"Начислено",value:data.earned,note:"С учётом корректировок"},{label:"Пополнения API",value:data.topupRate,note:"Пожизненно"},{label:"Заказы на разработку",value:data.developmentRate,note:"После полной оплаты"}]}/>
-    <Panel title="Ваша партнёрская ссылка" subtitle={data.webLink?"По веб-ссылке можно зарегистрироваться без Telegram.":"Привязка действует при первом посещении Telegram-бота."}>
-      {primaryLink?<div className="space-y-3"><code className="block select-all break-all border border-cult-border p-4 text-sm" data-native-cursor>{primaryLink}</code><button className={primaryButton} onClick={()=>void copy(primaryLink)}>Копировать ссылку</button><p role="status" className="text-sm text-cult-muted">{copyState}</p></div>:<p className="text-sm">Ваш код: <code>{data.code}</code>. Ссылка временно недоступна.</p>}
-      {data.webLink&&data.link?<div className="space-y-3"><code className="block select-all break-all p-4 text-sm" data-native-cursor>{data.link}</code><button className={button} onClick={()=>void copy(data.link)}>Копировать ссылку для Telegram</button></div>:null}
+    <Heading title={t("Партнёрская программа","Referral program")} description={t("Вознаграждение учитывается отдельно от API-баланса.","Referral rewards are separate from API credit.")}>
+      <Link href={english?"/partners?lang=en#estimate":"/partners#estimate"}>{t("Условия и расчёт","Terms and calculator")} <ArrowUpRight size={14}/></Link>
+    </Heading>
+    <Metrics items={[
+      {label:t("Приглашено","Invited"),value:number(data.invited),note:t("Закреплённые рефералы","Linked referrals")},
+      {label:t("Начислено","Earned"),value:data.earned,note:t("С учётом корректировок","After adjustments")},
+      {label:kinds.api_topup,value:data.topupRate,note:t("Пожизненно","Lifetime")},
+      {label:kinds.development_order,value:data.developmentRate,note:t("После полной оплаты","After full payment")}
+    ]}/>
+    <Panel title={t("Ваша партнёрская ссылка","Your referral link")} subtitle={data.webLink?t("Регистрация без Telegram.","Web signup is available."):t("Привязка при первом посещении бота.","Binding on first bot visit.")}>
+      {primaryLink?<div className="space-y-3">
+        <code className="block select-all break-all border border-cult-border p-4 text-sm" data-native-cursor>{primaryLink}</code>
+        <button className={primaryButton} onClick={()=>void copy(primaryLink)}>{t("Копировать ссылку","Copy link")}</button>
+        <details><summary className="cursor-pointer">{t("Текст рекомендации","Referral message")}</summary>
+          <p className="my-3 break-words">{proposal}</p>
+          <button className={button} onClick={()=>void copy(proposal)}>{t("Копировать текст","Copy message")}</button>
+        </details><p role="status" className="text-sm text-cult-muted">{copyState}</p>
+      </div>:<p>{t("Ссылка временно недоступна","Link unavailable")} · <code>{data.code}</code></p>}
+      {data.webLink&&data.link?<div className="space-y-3"><code className="block select-all break-all p-4 text-sm" data-native-cursor>{data.link}</code><button className={button} onClick={()=>void copy(data.link)}>{t("Копировать ссылку для Telegram","Copy Telegram link")}</button></div>:null}
     </Panel>
-    <Panel title="История начислений" subtitle="Журнал вознаграждений и корректировок · UTC">
-      {data.rows.length?<Table headers={["Дата","Операция","База","Ставка","Сумма","Статус"]}>{data.rows.map(row=><tr key={row.id}><td className={cell+" whitespace-nowrap"}>{date(row.createdAt)}</td><td className={cell}>{row.kind}</td><td className={cell+" whitespace-nowrap"}>{rub(row.base)}</td><td className={cell}>{row.rate}</td><td className={cell+" whitespace-nowrap"}>{rub(row.amount)}</td><td className={cell+(row.adjustment?" text-red-300":" text-acid")}>{row.adjustment?"Корректировка":"Начислено"}</td></tr>)}</Table>:<Empty>Поделитесь ссылкой: начисления появятся после подходящих оплаченных операций.</Empty>}
-      <Pagination data={data} section="referrals" params={{}}/>
+    <Panel title={t("История начислений","Reward history")} subtitle={t("За всё время · UTC","All time · UTC")}>
+      <div className="mb-5 flex flex-wrap gap-3">
+        {["",...Object.keys(kinds)].map(key=>{
+          const total=data.totals?.[key];
+          return <Link key={key} href={workspaceHref("referrals",{type:key,lang:english?"en":"ru"})}>
+            {kinds[key]||t("Все","All")}{total?" · "+total.events+" · "+rub(total.amount):""}
+          </Link>;
+        })}
+      </div>
+      {data.rows.length?<Table headers={english?["Date","Event","Base","Rate","Reward","Status"]:["Дата","Операция","База","Ставка","Сумма","Статус"]}>{data.rows.map(row=><tr key={row.id}><td className={cell+" whitespace-nowrap"}>{date(row.createdAt)}</td><td className={cell}>{kinds[row.kindCode]||row.kind}</td><td className={cell+" whitespace-nowrap"}>{rub(row.base)}</td><td className={cell}>{row.rate}</td><td className={cell+" whitespace-nowrap"}>{rub(row.amount)}</td><td className={cell+(row.adjustment?" text-red-300":" text-acid")}>{row.adjustment?t("Корректировка","Adjustment"):t("Начислено","Credited")}</td></tr>)}</Table>:<Empty>{t("Нет начислений в выбранной категории.","No rewards in this category.")}</Empty>}
+      <Pagination data={data} section="referrals" params={{type:data.type,lang:english?"en":"ru"}} english={english}/>
     </Panel>
-    <p className="text-xs leading-relaxed text-cult-muted">Начисления не являются доступным балансом API или подтверждённой суммой к выводу. По вопросам получения вознаграждения обратитесь в Telegram-поддержку.</p>
+    <p className="text-xs leading-relaxed text-cult-muted">{t("По вопросам получения вознаграждения обратитесь в Telegram-поддержку.","Contact Telegram support about payouts.")}</p>
   </div>;
 }
 function NotificationsView({data}:{data:NotificationsData}) {
@@ -484,7 +517,7 @@ function NotificationsView({data}:{data:NotificationsData}) {
 }
 export default function Workspace({ data, english = false }: { data: WorkspaceData; english?: boolean }) {
   if (data.section === "playground") return <PlaygroundView csrf={data.csrf} selectedModel={data.modelId} initialGeneration={data.generationId} scope={data.scope} english={english}/>;
-  if (data.section === "referrals") return <ReferralsView data={data}/>;
+  if (data.section === "referrals") return <ReferralsView data={data} english={english}/>;
   if (data.section === "notifications") return <NotificationsView data={data}/>;
   if (data.section === "keys") return <KeysView data={data} english={english}/>;
   if (data.section === "settings") return <SettingsView data={data} english={english}/>;

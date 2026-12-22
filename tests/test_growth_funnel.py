@@ -24,6 +24,43 @@ URL = "/api/v1/reporting/growth/funnel"
 PARAMS = {"cohort_from": START.isoformat(), "cohort_to": END.isoformat(), "as_of": AS_OF.isoformat()}
 
 
+def test_sales_evidence_rejects_duplicate_and_missing_rows():
+    from app.reporting.verify_sales import indexed
+
+    with pytest.raises(ValueError, match="coverage"):
+        indexed([{"partner_id": "a"}, {"partner_id": "a"}], 2)
+    with pytest.raises(ValueError, match="coverage"):
+        indexed([], 1)
+
+
+async def test_sales_evidence_checks_every_page_and_detects_drift(db_session, monkeypatch):
+    from app.reporting import verify_sales
+
+    a = await partner(db_session, "private-sales-owner")
+    await partner(db_session, "private-sales-empty")
+    await key(db_session, a, "private-sales-key")
+    await invoice(db_session, a, "private-sales-invoice")
+    await db_session.commit()
+    before = await db_session.scalar(select(func.count()).select_from(LedgerEntry))
+    result = await verify_sales.check_window(db_session, START, END, AS_OF, limit=1)
+    assert result["discrepancies"] == []
+    assert result["registrations"] == 2 and result["pages"] == 2
+    assert a.id not in str(result) and "private-sales" not in str(result)
+    original = verify_sales.sales_report
+
+    async def drift(*args, **kwargs):
+        page = await original(*args, **kwargs)
+        if page["next_cursor"] is None:
+            page["items"][0]["margin_usdt"] = "0.000000"
+            page["items"][0]["gross_credited_rub"] = "1.01"
+        return page
+
+    monkeypatch.setattr(verify_sales, "sales_report", drift)
+    result = await verify_sales.check_window(db_session, START, END, AS_OF, limit=1)
+    assert result["discrepancies"] == ["cash", "economics"]
+    assert await db_session.scalar(select(func.count()).select_from(LedgerEntry)) == before
+
+
 async def partner(db, name, *, created_at=START, admin=False):
     owner = Partner(company_name=name, project_name="test", created_at=created_at, is_admin=admin)
     db.add(owner)

@@ -52,6 +52,13 @@ class Settings(BaseSettings):
     happywan_only_tm_partner_id: str | None = None
     happywan_smoke_admin_partner_id: str | None = None
     argolink_base_url: str = "https://argolink.io"
+    price_kie_enabled: bool = False
+    price_openrouter_enabled: bool = False
+    price_kie_url: Literal["https://kie.ai/pricing"] = "https://kie.ai/pricing"
+    price_openrouter_url: Literal["https://openrouter.ai/api/v1/models"] = "https://openrouter.ai/api/v1/models"
+    price_source_max_bytes: int = Field(default=8_388_608, ge=1024, le=16_777_216)
+    price_source_timeout_seconds: int = Field(default=12, ge=1, le=30)
+    price_source_cooldown_seconds: int = Field(default=3600, ge=60, le=86400)
     argolink_api_key: str | None = None
     argolink_shared_fallback_enabled: bool = True
     argolink_registration_key_pool_json: SecretStr | None = None

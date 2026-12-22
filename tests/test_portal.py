@@ -1162,3 +1162,22 @@ async def test_overview_and_activity_locale_keep_account_usage_and_rubles(
     assert en_json["usage"]["days"] == 7
     assert en_json["usage"]["spent"] == "18.50"
     assert en_json["usage"]["models"] == [{"model": "gemini-own", "requests": 1, "spent": "18.50"}]
+
+
+async def test_referral_totals_and_filter_are_tenant_scoped(portal_browser, portal_accounts, db_session):
+    from app.referrals.models import ReferralCommission
+
+    own, other, *_ = portal_accounts
+    for index, owner in enumerate((own, other)):
+        db_session.add(ReferralCommission(
+            referrer_partner_id=owner.id, referred_telegram_id="123", kind="api_topup",
+            event_key=f"test-proof-{index}", source_id="private-invoice",
+            base_amount_rub=Decimal("100"), rate=Decimal("0.07"), amount_rub=Decimal("7"),
+        ))
+    await db_session.commit()
+    await _authenticate(portal_browser, own)
+    url = "/cabinet/workspace-data?section=referrals"
+    result = (await portal_browser.get(url)).json()
+    assert result["totals"]["api_topup"] == {"events": 1, "base": "100.00", "amount": "7.00"}
+    assert "private-invoice" not in str(result)
+    assert (await portal_browser.get(url + "&type=development_order")).json()["rows"] == []

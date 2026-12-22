@@ -75,3 +75,14 @@ first-touch claim; the first successful signup transaction owns that decision.
 Rollback: switch off web referrals in the cabinet. This stops new captures and claims,
 without changing existing decisions, their commissions or Telegram referrals. The migration deliberately refuses a downgrade once
 web-only rows exist.
+
+## Оценка и проверка вознаграждений
+
+На /partners и /partners?lang=en калькулятор принимает один пример зачисления
+и один полностью оплаченный заказ. Округление каждого события совпадает с
+commission_amount. Сервер не сохраняет пример и не создаёт проводок.
+Раздел referrals кабинета фильтрует историю по виду операции. Итоги за всё
+время учитывают только существующие комиссии владельца. Возвраты показаны
+отдельно, балансовая сумма уже учитывает их знак. Неподтверждённые операции
+не считаются ожидаемой выплатой. Текст приглашения копируется по кнопке,
+автоматической отправки нет. При выключенной веб-привязке остаётся ссылка бота.
