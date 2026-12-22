@@ -100,6 +100,10 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
             f'{bot_action}'
         )
         side = ""
+        if not ru:
+            headline = "Recommend Neuronych.<br><span>Earn rewards.</span>"
+            description = "Refer teams building bots and AI services. Track referral rewards in your account."
+            action = f'<a class="button primary" href="{cabinet_url}?section=referrals&amp;lang=en">My referrals →</a>'
     elif landing:
         headline = t("Интеллект<br><span>без границ.</span>", "Intelligence<br><span>without limits.</span>")
         description = t(
@@ -182,7 +186,9 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
     localized_model_page = pricing and seo_path is not None and seo_path.startswith("/models/")
     if catalog_page or localized_model_page:
         language_path = escape(seo_path or "/models", quote=True)
-    if catalog_page or localized_model_page or (not pricing and not partners):
+    if partners:
+        language_path = "/partners"
+    if catalog_page or localized_model_page or not pricing:
         language = (
             f'<nav class="language" aria-label="{t("Язык", "Language")}">'
             f'<a data-language href="{language_path}?lang=ru" lang="ru" {"aria-current=page" if ru else ""}>RU</a>'
@@ -231,10 +237,11 @@ def page(title: str, body: str, lang: str = "ru", *, pricing: bool = False, land
         else "reference-page editorial-home" if landing else "reference-page" if partners else "docs-page"
     )
     eyebrow = (
-        "Партнёрская программа" if partners else t("КАТАЛОГ / MODEL API", "CATALOG / MODEL API") if pricing else
+        t("Партнёрская программа", "Referral program") if partners else
+        t("КАТАЛОГ / MODEL API", "CATALOG / MODEL API") if pricing else
         t("Нейроныч для разработчиков", "Neironych for developers")
     )
-    tags = ("API", "Разработка", "Реферальные начисления") if partners else (
+    tags = ("API", t("Разработка", "Development"), t("Вознаграждения", "Rewards")) if partners else (
         t("Текст", "Text"), t("Изображения", "Images"), t("Видео", "Video"),
     )
     hero_tags = "" if model_page else "".join(f"<span>{tag}</span>" for tag in tags)

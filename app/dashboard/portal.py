@@ -313,6 +313,21 @@ async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
         profile = await get_or_create_profile(db, partner.id)
         stats = await referral_stats(db, partner.id)
         query = select(ReferralCommission).where(ReferralCommission.referrer_partner_id == partner.id)
+        kinds_allowed = ("api_topup", "api_topup_refund", "development_order")
+        selected = request.query_params.get("type", "")
+        if selected and selected not in kinds_allowed:
+            raise HTTPException(422, "unknown_commission_type")
+        totals = await db.execute(select(
+            ReferralCommission.kind, func.count(), func.sum(ReferralCommission.base_amount_rub),
+            func.sum(ReferralCommission.amount_rub),
+        ).where(ReferralCommission.referrer_partner_id == partner.id).group_by(ReferralCommission.kind))
+        data["totals"] = {
+            kind: {"events": count, "base": f"{base:.2f}", "amount": f"{amount:.2f}"}
+            for kind, count, base, amount in totals if kind in kinds_allowed
+        }
+        data["type"] = selected
+        if selected:
+            query = query.where(ReferralCommission.kind == selected)
         commissions, total = await _page_items(
             db, query.order_by(ReferralCommission.created_at.desc(), ReferralCommission.id.desc()), page,
         )
@@ -330,6 +345,7 @@ async def workspace_data(request: Request, db: DbSession) -> JSONResponse:
             "page": page, "pageSize": _PAGE_SIZE, "total": total,
             "rows": [{
                 "id": row.id, "createdAt": row.created_at.isoformat(),
+                "kindCode": row.kind,
                 "kind": kinds.get(row.kind, "Корректировка" if row.amount_rub < 0 else "Вознаграждение"),
                 "base": _workspace_money(row.base_amount_rub), "rate": rate_percent(row.rate),
                 "amount": _workspace_money(row.amount_rub), "adjustment": row.amount_rub < 0,

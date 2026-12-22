@@ -11,7 +11,8 @@ import tempfile
 import time
 from pathlib import Path
 
-SERVICES = ("app", "worker", "webhook_worker", "telegram")
+WORKERS = ("worker", "webhook_worker", "telegram")
+SERVICES = ("app", *WORKERS)
 REVISION_CHECK = "import os,sys; assert os.environ.get('APP_REVISION') == sys.argv[1]"
 READINESS_CHECK = (
     "import json,sys,urllib.request; "
@@ -129,9 +130,9 @@ class HostRelease:
     def compose(self, *args: str, timeout: int = 60) -> str:
         return command([*self.compose_args, *args], env=self.env, timeout=timeout)
 
-    def runtime_image(self) -> str:
+    def runtime_image(self, services: tuple[str, ...] = SERVICES) -> str:
         images = set()
-        for service in SERVICES:
+        for service in services:
             ids = self.compose("ps", "--all", "--quiet", service).split()
             if len(ids) != 1:
                 raise DeployError(f"Expected exactly one existing {service} container")
@@ -143,14 +144,24 @@ class HostRelease:
             raise DeployError("Mixed runtime images; reconcile the current release first")
         return images.pop()
 
-    def verify(self, revision: str, image: str) -> None:
+    def up(self, *services: str) -> None:
+        self.compose("up", "-d", "--no-deps", "--no-build", "--pull", "never", *services, timeout=300)
+
+    def switch_workers(self, image: str) -> None:
+        # Compose waits for the slowest stop before starting any replacement.
+        # Keep the existing API serving throughout the worker drain.
+        self.up(*WORKERS)
+        self.verify(self.revision, image, WORKERS)
+
+    def verify(self, revision: str, image: str, services: tuple[str, ...] = SERVICES) -> None:
         for attempt in range(self.attempts):
             try:
-                if self.runtime_image() != image:
+                if self.runtime_image(services) != image:
                     raise DeployError("Runtime image mismatch")
-                for service in SERVICES:
+                for service in services:
                     self.compose("exec", "-T", service, "python", "-c", REVISION_CHECK, revision, timeout=15)
-                self.compose("exec", "-T", "app", "python", "-c", READINESS_CHECK, revision, timeout=15)
+                if "app" in services:
+                    self.compose("exec", "-T", "app", "python", "-c", READINESS_CHECK, revision, timeout=15)
                 return
             except DeployError:
                 if attempt + 1 == self.attempts:
@@ -268,9 +279,13 @@ class HostRelease:
             "image": previous_image, "revision": previous_revision, "current": previous_link,
         }), encoding="utf-8")
         (backup / "rollback.json").chmod(0o600)
+        api_attempted = False
         try:
+            print("DEPLOY_SWITCH_WORKERS " + self.revision, flush=True)
+            self.switch_workers(image_id)
             print("DEPLOY_SWITCH " + self.revision, flush=True)
-            self.compose("up", "-d", "--no-deps", "--no-build", "--pull", "never", *SERVICES, timeout=300)
+            api_attempted = True
+            self.up("app")
             self.verify(self.revision, image_id)
             time.sleep(5)
             self.verify(self.revision, image_id)
@@ -285,7 +300,11 @@ class HostRelease:
             atomic_write(self.root / "REVISION", original_revision)
             set_current(self.root, previous_link)
             # The previous image can be local-only; no registry pull during rollback.
-            self.compose("up", "-d", "--no-deps", "--no-build", "--pull", "never", *SERVICES, timeout=300)
+            try:
+                if api_attempted:
+                    self.up("app")
+            finally:
+                self.up(*WORKERS)
             self.verify(previous_revision, previous_image)
             print("ROLLBACK_VERIFIED " + previous_revision, flush=True)
             raise

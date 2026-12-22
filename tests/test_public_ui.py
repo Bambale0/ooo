@@ -191,3 +191,22 @@ async def test_public_home_content_and_footer_navigation(client):
         assert f'id="{anchor}"' in response.text
     assert response.text.index('id="possibilities"') < response.text.index('class="motion-scroll"')
     assert 'aria-label="Разделы сайта"' in response.text
+
+
+async def test_referral_estimate_has_no_money_side_effects(client, db_session):
+    from sqlalchemy import func, select
+
+    from app.referrals.models import ReferralCommission
+
+    for lang in ("ru", "en"):
+        data = {"topup": "100.50", "order": "500", "lang": lang}
+        reply = await client.post("/partners/estimate", data=data)
+        assert reply.status_code == 200 and f'<html lang="{lang}">' in reply.text
+        assert 'id="reward-total">107.04 ₽' in reply.text
+        assert "no-store" in reply.headers["cache-control"]
+        assert 'name="topup"' in (await client.get("/partners?lang=" + lang)).text
+    for invalid in ("-1", "nan", "1.555", "1e90", "99999999999999999"):
+        assert (await client.post("/partners/estimate", data=dict(data, topup=invalid))).status_code == 422
+    zero = await client.post("/partners/estimate", data=dict(data, order="0", topup="0"))
+    assert 'id="reward-total">0.00 ₽' in zero.text
+    assert not await db_session.scalar(select(func.count()).select_from(ReferralCommission))

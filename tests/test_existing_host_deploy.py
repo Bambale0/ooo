@@ -60,19 +60,32 @@ class FakeDocker:
             return ''
         if 'up' in args:
             assert '--no-deps' in args and '--no-build' in args
-            assert args[-4:] == list(SERVICES)
+            targets = args[args.index('never') + 1:]
+            assert targets in [list(SERVICES[1:]), ['app']]
             self.image = (env or {})['NEIRONYCH_IMAGE']
             self.revision = desired
-            if self.fail == 'up' and desired == NEW and not self.failed:
+            if self.fail == ('api_up' if targets == ['app'] else 'up') and desired == NEW and not self.failed:
                 self.failed = True
                 raise deploy.DeployError('partial start failed')
             return ''
         if 'exec' in args:
-            if self.fail == 'health' and desired == NEW:
+            if self.fail == 'health' and desired == NEW and args[-2] == deploy.READINESS_CHECK:
                 raise deploy.DeployError('readiness failed')
             assert args[-1] == self.revision
             return ''
         raise AssertionError(args)
+
+
+def test_workers_verified_before_api_switch(tmp_path, monkeypatch):
+    fake = FakeDocker()
+    monkeypatch.setattr(deploy, 'command', fake)
+    release = deploy.HostRelease(tmp_path, NEW, TARGET, DIGEST, attempts=1)
+    release.env.update(NEIRONYCH_IMAGE=NEW_IMAGE, APP_REVISION=NEW)
+    release.switch_workers(NEW_IMAGE)
+    calls = [args for args, _ in fake.calls]
+    assert [a[a.index('never') + 1:] for a in calls if 'up' in a] == [list(SERVICES[1:])]
+    assert [a[a.index('-T') + 1] for a in calls if 'exec' in a] == list(SERVICES[1:])
+    assert not any('app' in a for a in calls)
 
 
 @pytest.fixture
@@ -123,11 +136,12 @@ def test_host_release_preserves_topology_and_persists_revision(fixture, capsys):
     assert all('--project-directory' in args for args in compose_calls)
     assert all('nginx' not in args and 'postgres' not in args for args in compose_calls)
     assert not any('upgrade' in args or 'down' in args for args in compose_calls)
+    assert [a[a.index('never') + 1:] for a in compose_calls if 'up' in a] == [list(SERVICES[1:]), ['app']]
     assert list((root / 'release-backups').glob('*/.env'))[0].read_bytes() == original
     assert 'private-value-never-log' not in capsys.readouterr().out
 
 
-@pytest.mark.parametrize('stage', ['pull', 'label', 'digest', 'schema', 'up', 'health'])
+@pytest.mark.parametrize('stage', ['pull', 'label', 'digest', 'schema', 'up', 'api_up', 'health'])
 def test_failed_release_never_publishes_new_revision(fixture, stage):
     root, original, fake = fixture
     fake.fail = stage
@@ -137,9 +151,11 @@ def test_failed_release_never_publishes_new_revision(fixture, stage):
     assert (root / '.env').read_bytes() == original
     assert (root / 'current').readlink() == Path('releases') / OLD
     assert fake.image == OLD_IMAGE
-    if stage in {'up', 'health'}:
+    if stage in {'up', 'api_up', 'health'}:
         rollbacks = [env for args, env in fake.calls if 'up' in args and env['APP_REVISION'] == OLD]
         assert rollbacks and rollbacks[-1]['NEIRONYCH_IMAGE'] == OLD_IMAGE
+        targets = [a[a.index('never') + 1:] for a, _ in fake.calls if 'up' in a]
+        assert targets == [list(SERVICES[1:])] + ([] if stage == 'up' else [['app'], ['app']]) + [list(SERVICES[1:])]
 
 
 def test_missing_host_override_fails_without_docker_side_effects(fixture):
