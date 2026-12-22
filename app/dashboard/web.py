@@ -15,9 +15,9 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 from redis.exceptions import RedisError
-from sqlalchemy import select
+from sqlalchemy import exists, select
 
-from app.accounts.models import Partner
+from app.accounts.models import ApiKey, Partner
 from app.api.dependencies import DbSession
 from app.dashboard.portal import router as portal_router
 from app.infrastructure.config import get_settings
@@ -160,7 +160,7 @@ def _document(
         '<header class="topbar"><a class="brand" href="/">'
         '<img src="/ui/logo-mark.svg" alt="" width="36" height="36"> Нейроныч'
         '<span>API PLATFORM</span></a>'
-        f'{nav}<main id="main" class="workspace">{body}</main>'
+        f'{nav}</header><main id="main" class="workspace">{body}</main>'
         f'<footer class="footer">Нейроныч · {footer}</footer></body></html>'
     )
     # Native same-origin POST forms need a non-null Origin in real browsers.
@@ -319,8 +319,15 @@ async def integration_data(request: Request, db: DbSession) -> JSONResponse:
     if slug and selected is None:
         return JSONResponse({"detail": "model_not_available"}, status_code=404, headers=headers)
     base_url = get_settings().public_api_base_url.rstrip("/")
-    model = None
+    model = quick_start = None
     if selected is not None:
+        owned_active_key = exists().where(ApiKey.partner_id == partner.id, ApiKey.is_active.is_(True))
+        balance = partner.available_balance_rub
+        quick_start = {
+            "hasActiveKey": bool(await db.scalar(select(owned_active_key))),
+            "availableBalance": _money(balance),
+            "hasAvailableBalance": balance > 0,
+        }
         doc = model_document(selected.slug, selected.name, base_url)
         model = {
             "id": doc.slug, "name": doc.name, "endpoint": doc.endpoint, "category": doc.category,
@@ -336,6 +343,7 @@ async def integration_data(request: Request, db: DbSession) -> JSONResponse:
         "onboardingAvailable": await can_access_onboarding(db, partner.id),
         "models": [{"id": row.slug, "name": row.name, "category": row.modality} for row in rows],
         "model": model,
+        "quickStart": quick_start,
         "agentGuidesHtml": render_agent_guides(base_url, account_locale(request), [row.slug for row in rows],
                                                in_cabinet=True) if selected is None else None,
     }, headers=headers)

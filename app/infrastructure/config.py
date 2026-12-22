@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     yandex_client_id: str | None = None
     yandex_client_secret: SecretStr | None = None
     yandex_callback_url: str | None = None
+    acquisition_enabled: bool = False
     founder_sales_enabled: bool = True
     sales_inactive_days: int = Field(default=14, ge=1, le=365)
     github_oauth_enabled: bool = False
@@ -126,6 +127,7 @@ class Settings(BaseSettings):
     lava_top_recovery_max_pages: int = Field(default=5, ge=1, le=100)
     public_api_base_url: str = "http://localhost:8000"
     public_docs_url: str = ""  # Optional public reference URL on a separate website.
+    public_integrations_repository_url: str = "https://github.com/neuronych/api-integrations"
     public_media_base_url: str | None = None
     media_storage_backend: str = "local"
     # Absent checker or resource pressure keeps the established maximum reserve.

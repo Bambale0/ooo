@@ -80,7 +80,12 @@ async def activate_application_and_issue_key(db, application: PartnerApplication
         # one savepoint. A handled provisioning failure must roll the pool row
         # back to available before the durable admin notification is written.
         async with db.begin_nested():
-            partner = await auto_activate_application(application_id, db)
+            from app.acquisition.context import load_context
+
+            attribution = await load_context(telegram_id=application.telegram_id) if application.telegram_id else None
+            partner = await auto_activate_application(
+                application_id, db, **({"acquisition": attribution} if attribution else {}),
+            )
             api_key = await create_partner_api_key(
                 partner.id,
                 ApiKeyCreate(name="Автоматический ключ"),
@@ -616,7 +621,8 @@ async def handle_callback(event, db, dialog) -> None:
         await show(event, t('docs.home')
                    + url,
                    keyboard((t("button.select_model"), "docs_models:0"),
-                            (t("button.open_web_docs"), url)))
+                            (t("button.open_web_docs"), url),
+                            (t("button.migration_guide"), f"{url}#migration")))
     elif data.startswith(("docs_models:", "docs_model:", "docs_pdf:", "docs_agent:")):
         from app.telegram.model_docs import model_docs_callback
 
@@ -1014,8 +1020,11 @@ async def handle_message(event, db, dialog) -> None:
             await onboarding_start(event, db, parameter.removeprefix("onb_"))
             return
         code = parameter[4:] if parameter.startswith("ref_") else None
+        from app.acquisition.context import accept_telegram_handoff
         from app.referrals.service import bind_referral
 
+        if parameter.startswith("acq_"):
+            await accept_telegram_handoff(parameter[4:], actor(event))
         await bind_referral(db, referred_telegram_id=actor(event), code=code)
         await home(event, db, dialog)
         return
