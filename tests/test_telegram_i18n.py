@@ -140,3 +140,24 @@ async def test_english_missing_support_ticket_has_actionable_message(cabinet, db
     await partner(db_session)
     result = (await feed(callback=f"ticket:{uuid4()}:0", language_code="en"))[-1]
     assert "Open Support to see your current tickets." in result.text
+
+
+@pytest.mark.parametrize(
+    ("locale", "suffix", "label"),
+    [
+        ("ru", "", "Помощник миграции"),
+        ("en-US", "?lang=en", "Migration guide"),
+    ],
+)
+async def test_docs_menu_links_to_localized_public_migration_guide(cabinet, db_session, monkeypatch,
+                                                                  locale, suffix, label):
+    monkeypatch.setattr(get_settings(), "public_docs_url", "https://docs.example.test/docs")
+    feed, _ = cabinet
+    await partner(db_session)
+    message = (await feed(callback="docs", language_code=locale))[-1]
+    buttons = [button for row in message.reply_markup.inline_keyboard for button in row]
+    urls = {button.text: str(button.url) for button in buttons if button.url}
+    root = f"https://docs.example.test/docs{suffix}"
+    assert root in urls.values()
+    assert urls[label] == f"{root}#migration"
+    assert {"docs_models:0", "main_menu"} <= {button.callback_data for button in buttons}

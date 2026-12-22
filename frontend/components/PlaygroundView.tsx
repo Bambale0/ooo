@@ -263,7 +263,7 @@ export default function PlaygroundView({csrf,selectedModel,initialGeneration,sco
         else store.remove(pendingKey);
       }catch(error){
         if(controller.signal.aborted)return;
-        setResultStatus(english?"Result unavailable.":"Статус недоступен: "+(error instanceof Error?error.message:"ошибка"));
+        setResultStatus(english?"Result unavailable. Check request history.":"Статус недоступен. Проверьте историю запросов.");
         if(!(error instanceof ApiError)||![401,403,404].includes(error.status))timer=setTimeout(()=>void poll(),10000);
       }
     }
@@ -340,7 +340,7 @@ export default function PlaygroundView({csrf,selectedModel,initialGeneration,sco
       const value=data as unknown as Quote;
       if(typeof value.quote_token!=="string"||!Number.isFinite(value.expires_at)||value.expires_at*1000<=Date.now())throw Error("Оценка недоступна");
       setQuote({value,request});setStatus(playgroundLabel("Стоимость рассчитана. Подтвердите платный запрос кнопкой отправки.",english));
-    }catch(error){setStatus(english?"Could not calculate an estimate. Check request settings and try again.":"Расчёт недоступен: "+(error instanceof Error?error.message:"ошибка"));}
+    }catch{setStatus(english?"Could not calculate an estimate. Check request settings and try again.":"Не удалось рассчитать стоимость. Проверьте параметры запроса.");}
     finally{finish();}
   }
   async function run(event:FormEvent<HTMLFormElement>){
@@ -356,7 +356,17 @@ export default function PlaygroundView({csrf,selectedModel,initialGeneration,sco
       setStatus(playgroundLabel("Запрос принят. Статус и фактические расходы отображаются в результате.",english));
     }catch(error){
       if(error instanceof ApiError&&error.requestId){store.set(resultKey,error.requestId);setResultId(error.requestId);}
-      setStatus(english?"No response received. Get a fresh estimate, then retry the same request. The idempotency key is saved. Check history before starting a new generation.":"Ответ не получен: "+(error instanceof Error?error.message:"ошибка")+". Рассчитайте стоимость и повторите тот же запрос; idempotency key сохранён. Не создавайте новую генерацию для проверки статуса.");
+      const status = error instanceof ApiError && !error.requestId ? error.status : 0;
+      const guidance = new Map<number, [string,string]>([
+        [401, ["Сессия истекла. Войдите снова и проверьте историю.", "Your session expired. Sign in again and check history."]],
+        [403, ["Доступ отклонён. Проверьте права в кабинете.", "Access denied. Check your account permissions."]],
+        [402, ["Недостаточно доступных средств. Проверьте баланс и цену.", "Not enough available balance. Check your balance and the estimate."]],
+        [422, ["Проверьте параметры и ограничения модели.", "Check the request parameters and model limits."]],
+        [429, ["Слишком много запросов. Подождите и проверьте историю.", "Too many requests. Wait and check history before trying again."]],
+      ]).get(status);
+      setStatus(guidance ? guidance[english ? 1 : 0] : english
+        ? "Request outcome uncertain. Check history first. To retry the exact same request, get a fresh estimate; the idempotency key is preserved."
+        : "Результат запроса неизвестен. Сначала проверьте историю. Для повтора того же запроса обновите расчёт; ключ идемпотентности сохранён.");
     }finally{finish();}
   }
   function reset(){

@@ -116,7 +116,9 @@ async def approve_application(application_id: str, db: DbSession) -> Partner:
     )
 
 
-async def auto_activate_application(application_id: str, db: DbSession) -> Partner:
+async def auto_activate_application(
+    application_id: str, db: DbSession, *, acquisition: dict | None = None,
+) -> Partner:
     """Activate a self-service application without an administrator gate."""
     from app.providers.key_pool import lock_key_hashes, provision_application_key, provision_shared_registration_key
     from app.providers.service import get_active_provider_credential
@@ -136,6 +138,13 @@ async def auto_activate_application(application_id: str, db: DbSession) -> Partn
             # Pool keys are only for genuinely new registrations. Existing
             # legacy partners require an explicit admin credential workflow.
             raise HTTPException(409, "existing_partner_requires_manual_provider_credential")
+    async def finalize(partner: Partner) -> Partner:
+        if existing_partner is None and acquisition is not None:
+            from app.acquisition.context import bind_new_partner
+
+            await bind_new_partner(db, partner, acquisition, channel="telegram" if application.telegram_id else "web")
+        return partner
+
     if get_settings().argolink_registration_shared_pool_item_id:
         # Existing partners keep their current route; only a genuinely new account
         # receives the shared binding. A repeated application cannot drain a pool.
@@ -152,15 +161,16 @@ async def auto_activate_application(application_id: str, db: DbSession) -> Partn
         if credential is not None:
             db.add(PartnerProviderCredentialBinding(partner_id=partner.id, credential_id=credential.id))
             await db.flush()
-        return partner
+        return await finalize(partner)
     await provision_application_key(db, application_id)
-    return await _activate_application(
+    partner = await _activate_application(
         application_id,
         db,
         require_provider_credential=True,
         require_dedicated_argolink_credential=True,
         reason="application_auto_approved",
     )
+    return await finalize(partner)
 
 
 async def _activate_application(

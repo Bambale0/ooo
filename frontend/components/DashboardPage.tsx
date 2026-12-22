@@ -24,6 +24,7 @@ type Model = ModelSummary & {
   agentInstructions: string;
   examples: { method: string; body: Record<string, unknown> }[];
 };
+type QuickStartState = { hasActiveKey: boolean; availableBalance: string; hasAvailableBalance: boolean };
 type IntegrationData = {
   apiBaseUrl: string;
   docsUrl: string;
@@ -33,6 +34,7 @@ type IntegrationData = {
   models: ModelSummary[];
   model: Model | null;
   agentGuidesHtml?: string | null;
+  quickStart?: QuickStartState | null;
 };
 type Load = { status: "loading" } | { status: "error"; message: string; login?: boolean }
   | { status: "ready"; data: IntegrationData | WorkspaceData };
@@ -392,7 +394,36 @@ function IntegrationDirectory({ data, english }: { data: IntegrationData; englis
   </section>;
 }
 
-function ModelProfile({ model, base }: { model: Model; base: string }) {
+function ModelQuickStart({ state, english, docs }: { state: QuickStartState; english: boolean; docs: string }) {
+  const t = (ru: string, en: string) => english ? en : ru;
+  const linkClass = "inline-flex min-h-11 items-center gap-2 text-acid underline underline-offset-4";
+  return <section aria-labelledby="model-quick-start" className="mb-10 rounded-2xl border border-cult-border bg-cult-panel p-5 sm:p-8">
+    <h2 id="model-quick-start" className="font-serif text-3xl">{t("Быстрый старт", "Quick Start")}</h2>
+    <ol className="mt-4 grid list-decimal gap-4 pl-5 text-sm md:grid-cols-3">
+      <li><p>{state.hasActiveKey ? t("Есть активный API-ключ.", "You have an active API key.")
+        : t("Нет активного API-ключа для внешнего запроса.", "No active API key for external requests.")}</p>
+        <a className={linkClass} href={localeHref(workspaceHref("keys"), english)}>
+          {state.hasActiveKey ? t("Управлять ключами", "Manage keys") : t("Открыть настройки ключей", "Open key settings")}
+        </a>
+      </li>
+      <li><p>{t("Доступный баланс:", "Available balance:")} {state.availableBalance}</p>
+        {!state.hasAvailableBalance && <a className={linkClass} href={localeHref(workspaceHref("credits"), english)}>
+          {t("Открыть раздел баланса", "Open balance settings")}
+        </a>}
+        {state.hasAvailableBalance && <p className="mt-2 text-cult-muted">{t("Цена зависит от параметров запроса.", "Cost depends on the request parameters.")}</p>}
+      </li>
+      <li><p>{t("Проверьте пример для выбранной модели. Песочница покажет цену до запуска.",
+        "Review the example for this model. The Playground shows the price before you submit.")}</p>
+        <a className={linkClass} href="#model-request-examples">{t("Посмотреть пример", "View request example")}</a>
+        <a className={linkClass + " ml-3"} href={localeHref(docs, english)}>{t("Документация API", "API docs")}</a>
+      </li>
+    </ol>
+    <p className="mt-3 text-xs text-cult-muted">{t("Просмотр примера ничего не запускает. Внешние запросы могут быть платными.",
+      "Viewing the example does not run anything. External requests may incur charges.")}</p>
+  </section>;
+}
+
+function ModelProfile({ model, base, docs, quickStart, english }: { model: Model; base: string; docs: string; quickStart?: QuickStartState | null; english: boolean }) {
   const reduced = useReducedMotion();
   return <>
     <div className="mt-10 flex flex-wrap items-center justify-between gap-4 lg:mt-16">
@@ -425,7 +456,8 @@ function ModelProfile({ model, base }: { model: Model; base: string }) {
         </motion.a>
       </div>
     </section>
-    <section className="grid gap-8 border-t border-cult-border py-10 xl:grid-cols-[260px_minmax(0,1fr)] xl:gap-12">
+    {quickStart && <ModelQuickStart state={quickStart} english={english} docs={docs} />}
+    <section id="model-request-examples" className="grid gap-8 border-t border-cult-border py-10 xl:grid-cols-[260px_minmax(0,1fr)] xl:gap-12">
       <div><span className="font-mono text-xs text-acid">01 /</span>
         <h2 className="mt-4 font-serif text-3xl leading-tight">Ручная интеграция.</h2>
         <p className="mt-4 text-sm leading-relaxed text-cult-muted">Контракт API, параметры и примеры запросов.</p>
@@ -555,7 +587,7 @@ export default function DashboardPage({ onSettled }: { onSettled?: () => void } 
       <div className="mx-auto max-w-[1440px]">
         <Header english={english} data={data} section={section} studio={Boolean(onSettled)} />
         {onSettled && section === "overview" && <StudioQuickActions />}
-        {"section" in data ? <Workspace data={data} english={english} /> : data.model ? <ModelProfile model={data.model} base={data.apiBaseUrl} /> : <IntegrationDirectory data={data} english={english} />}
+        {"section" in data ? <Workspace data={data} english={english} /> : data.model ? <ModelProfile model={data.model} base={data.apiBaseUrl} docs={data.docsUrl} quickStart={data.quickStart} english={english} /> : <IntegrationDirectory data={data} english={english} />}
         <footer className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-cult-border py-8 font-mono text-[11px] text-cult-muted">
           <span>НЕЙРОНЫЧ / API PLATFORM</span><a href={classic} className="underline underline-offset-4">Обычная версия</a>
           <a href={data.docsUrl} className="inline-flex items-center gap-2">DOCUMENTATION <ArrowUpRight size={13} aria-hidden="true" /></a>

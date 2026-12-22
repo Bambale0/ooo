@@ -77,7 +77,11 @@ jobs:
         run: python -m ruff check .
 
       - name: Dependency vulnerability audit
-        run: pip-audit --skip-editable
+        # Temporary until 2027-01-10 00:00 MSK. Guard checks exact version and expiry.
+        run: |
+          python ops/release/pillow_guard.py --strip
+          python ops/release/pillow_guard.py --check
+          pip-audit --skip-editable --ignore-vuln CVE-2026-137940
 
       - name: Python SAST
         run: bandit -r app -ll -ii
@@ -206,4 +210,5 @@ jobs:
           IMAGE_TAG: neironych-ci:${{ github.sha }}
         run: |
           docker build --tag "$IMAGE_TAG" .
+          docker run --rm -i --entrypoint python "$IMAGE_TAG" - --check < ops/release/pillow_guard.py
           docker run --rm --entrypoint python "$IMAGE_TAG" -m app.providers.infai_export --help

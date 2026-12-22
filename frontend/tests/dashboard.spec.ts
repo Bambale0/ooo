@@ -254,7 +254,7 @@ test("React playground requires quote, invalidates on edits, and preserves idemp
   await expect(submit).toBeDisabled();
   await page.getByRole("button",{name:"Рассчитать стоимость"}).click();
   await expect(submit).toBeEnabled();await submit.click();
-  await expect(page.getByText(/Ответ не получен: temporary/)).toBeVisible();
+  await expect(page.getByText(/Результат запроса неизвестен/)).toBeVisible();
   await expect(page.getByLabel("Задание")).toBeDisabled();
   await expect(submit).toBeDisabled();await page.getByRole("button",{name:"Рассчитать стоимость"}).click();
   await expect(submit).toBeEnabled();await submit.click();
@@ -443,12 +443,13 @@ test("English Playground history result preserves GET identity and shows neutral
   });
   await page.goto("/cabinet-ui/?section=playground&generation_id="+id+"&lang=en");
   await expect(page.getByRole("heading",{name:"Result",exact:true})).toBeVisible();
-  await expect(page.getByText("Result unavailable.",{exact:true})).toBeVisible();
+  await expect(page.getByText("Result unavailable. Check request history.",{exact:true})).toBeVisible();
   await expect(page.getByText("synthetic_not_found")).toHaveCount(0);
   await expect(page.getByRole("link",{name:"Request history"})).toHaveAttribute("href","/cabinet-ui/?section=logs&lang=en");
 });
 
-test("English Playground validates input before quote and keeps exact paid request payload",async({page})=>{
+for (const rejected of [false,true]) test("English Playground preserves the exact paid request (rejected=" + rejected + ")",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
   const model={id:"test-image",name:"Test image",category:"image",protocols:["images/generations","images/edits"],
     default_protocol:"images/generations",controls:{n:{max:1},references:{images:1}}};
   await page.route("**/cabinet/workspace-data*",route=>route.fulfill({json:{section:"playground",docsUrl:"/docs",
@@ -468,7 +469,8 @@ test("English Playground validates input before quote and keeps exact paid reque
     expect(route.request().method()).toBe("POST");
     expect(route.request().headers()["x-csrf-token"]).toBe("test-csrf");
     expect(route.request().postDataJSON()).toEqual({...quote,quote_token:"test-quote"});
-    return route.fulfill({json:{id:"synthetic-result",data:[]}});
+    return rejected ? route.fulfill({status:402,json:{detail:"synthetic private detail"}})
+      : route.fulfill({json:{id:"synthetic-result",data:[]}});
   });
   await page.route("**/cabinet/playground/results/*",route=>route.fulfill({json:{status:"completed",charge_rub:"2.42",response:{data:[]}}}));
   await page.goto("/cabinet-ui/?section=playground&lang=en");
@@ -487,7 +489,11 @@ test("English Playground validates input before quote and keeps exact paid reque
   await expect(submit).toBeEnabled();
   expect(runs).toBe(0);
   await submit.click();
-  await expect(page.getByText(/Completed · synthetic-result · Charged 2\.42 ₽/)).toBeVisible();
+  if (rejected) {
+    await expect(page.getByText(/Not enough available balance/)).toBeVisible();
+    await expect(page.getByText("synthetic private detail")).toHaveCount(0);
+    await expect(submit).toBeDisabled();
+  } else await expect(page.getByText(/Completed · synthetic-result · Charged 2\.42 ₽/)).toBeVisible();
   expect(runs).toBe(1);
 });
 
@@ -517,4 +523,26 @@ test("English overview and analytics keep UTC dates, exact rubles and period nav
   await expect(page).toHaveURL(/section=activity&days=7&lang=en/);
   await expect(page.getByRole("link",{name:"7 days",exact:true})).toHaveAttribute("aria-current","page");
   await expect(page.getByText("No data for this period.")).toBeVisible();
+});
+
+test("mobile Quick Start shows safe next steps without submitting a request", async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await page.route("**/cabinet/integration-data*", route => route.fulfill({
+    json: {...data, quickStart: {hasActiveKey: false, availableBalance: "0.00 ₽", hasAvailableBalance: false}},
+  }));
+  const writes: string[] = [];
+  page.on("request", request => { if (request.method() === "POST") writes.push(request.url()); });
+  await page.goto("/cabinet-ui/?model=" + id + "&lang=en");
+  const quickStart = page.getByRole("region", {name: "Quick Start"});
+  await expect(quickStart).toBeVisible();
+  await expect(quickStart).toContainText("No active API key");
+  await expect(quickStart.getByRole("link", {name: "Open key settings"})).toHaveAttribute(
+    "href", "/cabinet-ui/?section=keys&lang=en");
+  await expect(quickStart.getByRole("link", {name: "Open balance settings"})).toHaveAttribute(
+    "href", "/cabinet-ui/?section=credits&lang=en");
+  await quickStart.getByRole("link", {name: "View request example"}).click();
+  await expect(page).toHaveURL(/#model-request-examples$/);
+  await expect(page.locator("#model-request-examples")).toContainText("POST /v1/images/generations");
+  expect(writes).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
