@@ -334,7 +334,18 @@ async def handle_callback(event, db, dialog) -> None:
     partner = await partner_for(db, user)
     if not partner:
         raise HTTPException(403, "account_unavailable")
+    if data.startswith("onb:"):
+        from app.telegram.onboarding import handle_callback as onboarding_callback
+
+        await onboarding_callback(event, db, data)
+        return
     if data == "more_menu":
+        from app.onboarding.navigation import label as onboarding_label
+        from app.onboarding.service import can_access_onboarding
+
+        extra = [(onboarding_label("title", current_locale()), "onb:open")] if (
+            await can_access_onboarding(db, partner.id)
+        ) else []
         await show(
             event,
             t('menu.more'),
@@ -343,6 +354,7 @@ async def handle_callback(event, db, dialog) -> None:
                 (t('button.legal'), "legal_documents"),
                 (t('button.settings'), "settings"),
                 (t('button.docs_icon'), "docs"),
+                *extra,
             ),
         )
         return
@@ -1002,6 +1014,11 @@ async def handle_message(event, db, dialog) -> None:
     if command == "/start":
         parts = value.split(maxsplit=1)
         parameter = parts[1] if len(parts) == 2 else ""
+        if parameter.startswith("onb_"):
+            from app.telegram.onboarding import handle_start as onboarding_start
+
+            await onboarding_start(event, db, parameter.removeprefix("onb_"))
+            return
         code = parameter[4:] if parameter.startswith("ref_") else None
         from app.acquisition.context import accept_telegram_handoff
         from app.referrals.service import bind_referral

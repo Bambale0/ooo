@@ -45,3 +45,31 @@ created_at не раньше явного UTC-среза. Отключение �
 Включение после #341 и проверки канонической identity на контролируемых
 аккаунтах. Откат поведения выключением флага и перезапуском; при
 сохранённых выборах downgrade запрещён, чтобы не потерять данные.
+
+## Cross-surface navigation (#341)
+
+Both interfaces call the same service for a trusted Partner authenticated via
+the existing cabinet cookie or private Telegram update. Links carry only
+one-time opaque navigation context, not login credentials, keys, IDs, money,
+or a caller-selected return URL. Redis expiry is five minutes; a foreign actor
+cannot consume the link, and replay cannot navigate to someone else's state.
+Ordinary links to models, API keys, docs, credits and activity only open
+existing screens. They never generate a key, charge, accept documents or
+complete a milestone by clicking.
+
+The web-to-bot link requires the already linked Telegram account. Unlinked
+users can keep using the web flow; this change does not add a linking or
+registration path. Bot-to-web context is carried in the URL fragment and
+posted with the existing session CSRF only after authentication. If the
+browser is signed out, the existing Telegram sign-in is used (no link-driven
+session and no registration path); a wrong account must use its normal
+logout and sign in with the linked Telegram identity. Missing, expired,
+denied, or already-consumed context does not modify any state. EN/RU uses
+the existing cabinet locale and bot English flag; no profile preferences are
+overwritten. Browser fragment is removed before the POST and never sent to
+logging by URL. Browser/TG preflight uses HTTPS and fixed owned destinations.
+
+Release depends on #340 migration and approved independent restore, with
+onboarding off by default. No extra migration for #341. Keep disabled until
+owner-authorized end-to-end verification on real Telegram/Safari; mock login
+and browser mobile viewport do not establish device compatibility.

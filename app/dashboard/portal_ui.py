@@ -204,6 +204,7 @@ def page_html(
     notice: str = "",
     unread_count: int = 0,
     language: str = "ru",
+    onboarding_available: bool = False,
 ) -> HTMLResponse:
     title = {"broadcasts": "Рассылки", "web-referrals": "Веб-рефералы"}.get(active, _TITLES.get(active, "Обзор"))
     title = _portal_label(title, language)
@@ -236,6 +237,15 @@ def page_html(
     )
     if admin_link and settings.founder_sales_enabled:
         admin_link += f'<a href="/cabinet/admin/sales?lang={language}" class="nav-item">Sales · admin</a>'
+    onboarding_link = ""
+    if onboarding_available:
+        from app.onboarding.navigation import cabinet_path
+        from app.onboarding.navigation import label as onboarding_label
+
+        onboarding_link = (
+            f'<a class="nav-item" href="{_e(cabinet_path(language))}">'
+            f'{_e(onboarding_label("title", language))}</a>'
+        )
     notification_label = label("Уведомления") + (f" ({unread_count})" if unread_count else "")
     other_locale = "ru" if language == "en" else "en"
     other_label = "Русский" if language == "en" else "English"
@@ -260,7 +270,8 @@ def page_html(
         '<div class="workspace-chip"><span class="workspace-icon">N</span><span>'
         f'<strong>{_e(partner.project_name)}</strong><small>{label("Рабочее пространство")}</small></span>'
         '<span class="workspace-chevron">⌄</span></div>'
-        f'<nav class="sidebar-nav" aria-label="{label("Разделы кабинета")}">{_nav(active, language)}{admin_link}</nav>'
+        f'<nav class="sidebar-nav" aria-label="{label("Разделы кабинета")}">'
+        f'{_nav(active, language)}{onboarding_link}{admin_link}</nav>'
         '<div class="sidebar-bottom"><span class="online-dot"></span> API PLATFORM · ONLINE'
         f'<a href="https://t.me/{_e(bot)}" target="_blank" rel="noopener noreferrer">'
         f'{label("Telegram-поддержка")} ↗</a></div></aside>'

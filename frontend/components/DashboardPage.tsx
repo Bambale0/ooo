@@ -31,6 +31,7 @@ type IntegrationData = {
   balanceDisplay: string;
   unreadCount?: number;
   canManageBroadcasts?: boolean;
+  onboardingAvailable?: boolean;
   models: ModelSummary[];
   model: Model | null;
   agentGuidesHtml?: string | null;
@@ -586,6 +587,9 @@ export default function DashboardPage({ onSettled }: { onSettled?: () => void } 
     <main id="main-content" tabIndex={-1} className="min-w-0 px-5 py-6 sm:px-8 sm:py-8 lg:ml-64 lg:px-12 xl:px-16">
       <div className="mx-auto max-w-[1440px]">
         <Header english={english} data={data} section={section} studio={Boolean(onSettled)} />
+        {data.onboardingAvailable && <a className="my-4 inline-flex min-h-11 items-center gap-2 text-acid underline"
+          href={"/cabinet/onboarding?lang=" + (english ? "en" : "ru")}>
+          {english ? "Get started" : "Начать подключение"}</a>}
         {onSettled && section === "overview" && <StudioQuickActions />}
         {"section" in data ? <Workspace data={data} english={english} /> : data.model ? <ModelProfile model={data.model} base={data.apiBaseUrl} docs={data.docsUrl} quickStart={data.quickStart} english={english} /> : <IntegrationDirectory data={data} english={english} />}
         <footer className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-cult-border py-8 font-mono text-[11px] text-cult-muted">
