@@ -1607,6 +1607,159 @@
       "checked_at": "2026-10-08",
       "source": "https://argolink.io/en/models/nano-banana-2.1"
     },
+    "muse-image-2": {
+      "category": "image",
+      "endpoint": "/v1/images/generations",
+      "procurement": {
+        "currency": "USD",
+        "billing_mode": "image",
+        "unit": "generation",
+        "tiers": [
+          {
+            "label": "1K",
+            "price": 0.004
+          },
+          {
+            "label": "2K",
+            "price": 0.004
+          }
+        ]
+      },
+      "image": {
+        "frame": "aspect_ratio",
+        "resolutions": [
+          "1k",
+          "2k"
+        ],
+        "default_resolution": "1k",
+        "aspect_ratios": [
+          "1:1",
+          "16:9",
+          "9:16",
+          "4:3",
+          "3:4",
+          "3:2",
+          "2:3",
+          "21:9",
+          "2:1",
+          "1:2",
+          "9:21"
+        ],
+        "default_aspect_ratio": "1:1",
+        "edit_frame": "default",
+        "output_sizes": [
+          {
+            "aspect_ratio": "1:1",
+            "pixels": {
+              "1k": "1024x1024",
+              "2k": "2048x2048"
+            }
+          },
+          {
+            "aspect_ratio": "16:9",
+            "pixels": {
+              "1k": "1344x768",
+              "2k": "2688x1520"
+            }
+          },
+          {
+            "aspect_ratio": "9:16",
+            "pixels": {
+              "1k": "768x1344",
+              "2k": "1520x2688"
+            }
+          },
+          {
+            "aspect_ratio": "4:3",
+            "pixels": {
+              "1k": "1152x864",
+              "2k": "2304x1728"
+            }
+          },
+          {
+            "aspect_ratio": "3:4",
+            "pixels": {
+              "1k": "864x1152",
+              "2k": "1728x2304"
+            }
+          },
+          {
+            "aspect_ratio": "3:2",
+            "pixels": {
+              "1k": "1248x832",
+              "2k": "2496x1664"
+            }
+          },
+          {
+            "aspect_ratio": "2:3",
+            "pixels": {
+              "1k": "832x1248",
+              "2k": "1664x2496"
+            }
+          },
+          {
+            "aspect_ratio": "21:9",
+            "pixels": {
+              "1k": "1536x656",
+              "2k": "3072x1312"
+            }
+          },
+          {
+            "aspect_ratio": "2:1",
+            "pixels": {
+              "1k": "1440x720",
+              "2k": "2880x1440"
+            }
+          },
+          {
+            "aspect_ratio": "1:2",
+            "pixels": {
+              "1k": "720x1440",
+              "2k": "1440x2880"
+            }
+          },
+          {
+            "aspect_ratio": "9:21",
+            "pixels": {
+              "1k": "656x1536",
+              "2k": "1312x3072"
+            }
+          }
+        ],
+        "max_outputs": 4,
+        "max_references": 10,
+        "max_reference_mb": 48,
+        "response_formats": [
+          "b64_json",
+          "url"
+        ],
+        "output_formats": [
+          "png",
+          "jpeg"
+        ],
+        "request_fields": [
+          "model",
+          "prompt",
+          "aspect_ratio",
+          "resolution",
+          "size",
+          "n",
+          "response_format",
+          "output_format",
+          "images"
+        ],
+        "custom_size": {
+          "min_pixels": 262144,
+          "max_pixels": 4608000,
+          "max_aspect_ratio": 4,
+          "one_k_max_pixels": 1048576
+        },
+        "provider_selected_dimensions": true
+      },
+      "checked_at": "2026-12-23",
+      "source": "https://argolink.io/ru/models/muse-image-2",
+      "source_revision_bytes": [238, 78, 178, 149, 32, 7, 225, 70]
+    },
     "nano-banana-3": {
       "category": "image",
       "endpoint": "/v1/images/generations",

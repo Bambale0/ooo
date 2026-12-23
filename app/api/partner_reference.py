@@ -54,6 +54,17 @@ EXAMPLES = {
             "resolution": "2k", "n": 1, "response_format": "url",
         },
     ),
+    "image-muse": (
+        "images/generations",
+        {"model": "muse-image-2", "prompt": "A ceramic cup", "resolution": "1k",
+         "aspect_ratio": "1:1", "n": 1, "response_format": "b64_json", "output_format": "png"},
+    ),
+    "image-muse-edit": (
+        "images/edits",
+        {"model": "muse-image-2", "prompt": "Change the background to blue",
+         "images": [{"image_url": "https://media.example.com/cup.png"}],
+         "size": "2688x1520", "n": 1, "response_format": "url", "output_format": "jpeg"},
+    ),
     "image-nano-pro": (
         "images/generations",
         {
@@ -549,6 +560,15 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
         )
         for protocol, payload in examples:
             body += code(f"POST /v1/{protocol}") + code(payload)
+    body += "<h3>Muse Image 2</h3>" + example("image-muse") + example("image-muse-edit")
+    body += p(
+        "Muse Image 2: 1k/2k, до четырёх результатов, PNG или JPEG. "
+        "До 10 референсов без отдельной платы. Укажите resolution и aspect_ratio либо "
+        "size=WIDTHxHEIGHT, но не оба варианта. Доступность проверяйте через GET /v1/models, тарифы — /price.",
+        "Muse Image 2: 1k/2k, up to four outputs, PNG or JPEG. Up to 10 references at no separate charge. "
+        "Use resolution and aspect_ratio or size=WIDTHxHEIGHT, not both. "
+        "Check GET /v1/models for availability and /price for rates.",
+    )
     body += "<h3>Seedream 5.5</h3>" + example("image-seedream55") + example("image-seedream55-edit")
     body += p(
         "Seedream 5.5: 1k/2k, n=1, PNG, 11 пропорций. До 8 изображений-референсов в одном запросе; "

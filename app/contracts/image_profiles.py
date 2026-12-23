@@ -8,6 +8,20 @@ from urllib.parse import urlsplit
 def validate_profile_request(protocol, body, profile, *, multipart=False):
     if set(body) - set(profile["request_fields"]):
         raise ValueError("unsupported_generation_control")
+    custom = profile.get("custom_size")
+    if custom and "size" in body:
+        size = body["size"]
+        if not isinstance(size, str) or not re.fullmatch(r"[1-9][0-9]{0,3}x[1-9][0-9]{0,3}", size):
+            raise ValueError("invalid_size")
+        width, height = (int(side) for side in size.split("x"))
+        if (
+            not custom["min_pixels"] <= width * height <= custom["max_pixels"]
+            or max(width, height) > custom["max_aspect_ratio"] * min(width, height)
+            or "resolution" in body or "aspect_ratio" in body
+        ):
+            raise ValueError("unsupported_size")
+    if "output_format" in body and body["output_format"] not in profile.get("output_formats", ()):
+        raise ValueError("unsupported_output_format")
     if profile["frame"] == "size":
         size = body.get("size", "auto")
         if size != "auto":
