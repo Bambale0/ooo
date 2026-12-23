@@ -313,6 +313,13 @@ PUBLIC_TEXT_MODELS: dict[str, dict[str, Any]] = {
         "default_effort": "max",
         "thinking": "always",
     },
+    "qwen4-max": {
+        "context_tokens": 1_000_000,
+        "max_input_tokens": 983_616,
+        "max_output_tokens": 131_072,
+        "images": True,
+        "thinking": "switchable",
+    },
     "qwen3.8-max": {
         "context_tokens": 1_000_000,
         "max_input_tokens": 983_616,
@@ -514,6 +521,23 @@ EXAMPLES: list[dict[str, Any]] = [
             "max_completion_tokens": 2048,
             "reasoning_effort": "low",
             "stream": True,
+        },
+    },
+    {
+        "protocol": "chat/completions",
+        "body": {
+            "model": "qwen4-max",
+            "messages": [
+                {"role": "system", "content": "Respond only as JSON."},
+                {"role": "user", "content": [
+                    {"type": "text", "text": "Describe the image in a JSON object."},
+                    {"type": "image_url", "image_url": {"url": "https://example.com/reference.jpg"}},
+                ]},
+            ],
+            "max_tokens": 512,
+            "stream": False,
+            "enable_thinking": False,
+            "response_format": {"type": "json_object"},
         },
     },
 ]
@@ -1195,6 +1219,22 @@ def render_text_reference(lang: str) -> str:
         "Do not silently replace video with still frames. Text requests require "
         "an Idempotency-Key of 8 to 160 characters.",
     )
+    result += '<h3 id="text-qwen4-controls">Qwen4-Max: vision / thinking</h3>'
+    result += paragraph(
+        "Qwen4-Max принимает текст и изображения image_url (HTTPS или data URL) в Chat Completions. "
+        "Проверьте доступность через GET /v1/models. Thinking включён по умолчанию, "
+        "enable_thinking: false отключает его. Для краткого JSON-ответа задайте response_format "
+        "и явно попросите JSON в инструкции. Для видео используйте только явно выбранный режим "
+        "последовательных кадров с отметками времени; звук и прямые video_url не поддерживаются "
+        "в текущей интеграции. Не выдавайте анализ кадров за анализ всего видео.",
+        "Qwen4-Max accepts text and image_url (HTTPS or data URLs) in Chat Completions. "
+        "Check availability via GET /v1/models. Thinking is enabled by default; enable_thinking: false "
+        "disables it. For a concise JSON answer, set response_format and explicitly request JSON "
+        "in the instructions. For video, use an explicitly selected sequence of timestamped frames "
+        "only; audio and direct video_url are not supported by this integration. Do not represent "
+        "frame analysis as full-video analysis.",
+    )
+    result += _code(EXAMPLES[12]["body"])
     result += '<h3 id="text-reasoning">Reasoning / thinking</h3>'
     result += paragraph(
         "Для GLM и Kimi управляйте reasoning_effort через Chat Completions. Таблица описывает настройку "

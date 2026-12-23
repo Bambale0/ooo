@@ -135,8 +135,10 @@ def validate_request(protocol: str, original: dict[str, Any], *, multipart: bool
         # ArgoLink route rejects official type=video_url/fps requests with
         # HTTP 400 ("model does not support capability: video"), 2026-10-15.
         # Fail before partner funds are reserved, and never silently turn
-        # a video into text/stills. Remove only after an upstream live smoke.
-        if model == "qwen3.8-max" and _contains_video_input(body[required]):
+        # a video into text/stills. Qwen4-Max upstream advertises text/images
+        # only; reviewed smoke exercised timestamped image parts, not raw video.
+        # Remove only after an upstream live smoke.
+        if model in {"qwen3.8-max", "qwen4-max"} and _contains_video_input(body[required]):
             raise ValueError("video_input_unavailable")
         for key in ("max_tokens", "max_completion_tokens", "max_output_tokens"):
             if key in body:
