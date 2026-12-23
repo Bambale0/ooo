@@ -27,7 +27,7 @@ def playground_controls(model):
             "references": {"images": image_reference_limit(model)},
         }
         for field in ("aspect_ratios", "default_aspect_ratio", "quality", "default_quality",
-                      "response_formats", "frame"):
+                      "response_formats", "frame", "output_formats", "custom_size"):
             if field in profile:
                 controls[field] = profile[field]
         if model.startswith("nano-") and not profile:

@@ -48,6 +48,8 @@ IMAGE_FIELDS = {
     "max_size_edge": "Максимальная сторона, пикселей",
     "request_fields": "Поля запроса",
     "output_format": "Типичный формат файла (не гарантируется)",
+    "output_formats": "Форматы файла на выбор",
+    "custom_size": "Произвольный размер (пиксели, ограничения)",
 }
 
 
@@ -118,6 +120,12 @@ def _details(slug, entry):
             else:
                 lines.append("Параметр resolution; response_format: b64_json или url.")
             lines.append("Для редактирования используйте /v1/images/edits и сверяйте ограничения режима.")
+        if profile.get("custom_size"):
+            lines.append(
+                "Размер size=WIDTHxHEIGHT заменяет resolution и aspect_ratio; "
+                "не передавайте их вместе. Оплата за каждое возвращённое изображение; "
+                "референсы Muse Image 2 не тарифицируются отдельно."
+            )
         if slug == "nano-banana-3" and nano3_8k_examples():
             lines.append(
                 "8K: укажите resolution: 8k в генерации или редактировании, если режим есть в тарифах. "

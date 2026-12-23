@@ -20,6 +20,8 @@
     ["Соотношение сторон", "Aspect ratio"],
     ["Размер (auto или ширина×высота через x)", "Size (auto or width x height)"],
     ["Качество", "Quality"],
+    ["Свой размер (ШxВ, заменяет пресеты)", "Custom size (WxH, overrides presets)"],
+    ["Формат файла", "File format"],
     ["Формат ответа", "Response format"],
     ["HTTPS-ссылка", "HTTPS URL"],
     ["Добавить ссылку", "Add URL"],
@@ -234,6 +236,8 @@
       if (controls.aspect_ratios) field('aspect_ratio', tr("Соотношение сторон"), ['', ...controls.aspect_ratios],
         controls.default_aspect_ratio || '');
       if (controls.frame === 'size') field('size', tr("Размер (auto или ширина×высота через x)"), null, 'auto');
+      if (controls.custom_size) field('size', tr("Свой размер (ШxВ, заменяет пресеты)"), null, '');
+      if (controls.output_formats) field('output_format', tr("Формат файла"), controls.output_formats, controls.output_formats[0]);
       if (controls.quality) field('quality', tr("Качество"), controls.quality, controls.default_quality);
       if (controls.response_formats) field('response_format', tr("Формат ответа"), controls.response_formats, 'b64_json');
       if (protocol === autoImageProtocol || protocol === 'images/edits' || model.category === 'video') {
@@ -262,6 +266,8 @@
       if (input.value !== '') body[input.dataset.parameter] = input.type === 'number' ? Number(input.value) : input.value;
     });
 
+    const controls = models.find(m => m.id === el('model').value)?.controls;
+    if (controls?.custom_size && body.size) { delete body.resolution; delete body.aspect_ratio; }
     for (const [key, entries] of references) {
       if (!entries.length) continue;
       if (key === 'images') body.images = entries.map(({url}) => ({image_url: url}));

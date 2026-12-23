@@ -312,6 +312,15 @@ async def model_detail(
                 f"{name} through Neironych API: {capability}, "
                 "up to 14 reference images, RUB prices per image and request examples.",
             )
+        if slug == "muse-image-2":
+            capability = t("генерация и редактирование фото в 1K и 2K", "1K and 2K image generation and editing")
+            heading = f"{name} API — {capability}"
+            description = t(
+                "Muse Image 2 через API Нейроныч: до 10 референсов без доплаты, "
+                "11 пропорций и свой размер, 1–4 изображения, примеры генерации и редактирования.",
+                "Muse Image 2 through Neironych API: up to 10 references at no extra charge, "
+                "11 aspect ratios and custom sizes, 1–4 images, generation and editing examples.",
+            )
     docs = escape(docs_href(suffix), quote=True)
     content = (
         f'<nav class="model-breadcrumb" aria-label="{t("Хлебные крошки", "Breadcrumb")}">'

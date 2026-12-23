@@ -9,11 +9,11 @@ type Controls = {
   duration?: {min:number;max:number}; n?: {max:number};
   aspect_ratios?: string[]; default_aspect_ratio?: string; reference_aspect_ratios?: string[];
   frame_aspect_ratios?: string[]; frame?: string; quality?: string[]; default_quality?: string;
-  response_formats?: string[]; references?: Record<string,number>; reference_total?: number;
+  response_formats?: string[]; output_formats?: string[]; custom_size?: {min_pixels:number;max_pixels:number;max_aspect_ratio:number}; references?: Record<string,number>; reference_total?: number;
 };
 type Model = {id:string;name:string;category:string;protocols:string[];default_protocol:string;controls:Controls};
 type Catalog = {models:Model[];keys:{id:string;name:string}[]};
-type Field = {id:string;label:string;value:string;options?:string[];bounds?:{min?:number;max:number}};
+type Field = {id:string;label:string;value:string;options?:string[];customSize?:boolean;bounds?:{min?:number;max:number}};
 type Reference = {url:string;label:string;uploaded?:boolean};
 type References = Record<string,Reference[]>;
 type Payload = {protocol:string;api_key_id:string;body:Record<string,unknown>;idempotency_key:string};
@@ -76,6 +76,8 @@ function parameters(model:Model,protocol:string):Field[]{
   if(c.n)fields.push({id:"n",label:"Количество изображений",value:"1",bounds:{min:1,max:c.n.max}});
   if(c.aspect_ratios)fields.push({id:"aspect_ratio",label:"Соотношение сторон",options:["",...c.aspect_ratios],value:c.default_aspect_ratio||""});
   if(c.frame==="size")fields.push({id:"size",label:"Размер (auto или ширина×высота через x)",value:"auto"});
+  if(c.custom_size)fields.push({id:"size",label:"Свой размер (ШxВ, заменяет пресеты)",value:"",customSize:true});
+  if(c.output_formats)fields.push({id:"output_format",label:"Формат файла",options:c.output_formats,value:c.output_formats[0]});
   if(c.quality)fields.push({id:"quality",label:"Качество",options:c.quality,value:c.default_quality||c.quality[0]||""});
   if(c.response_formats)fields.push({id:"response_format",label:"Формат ответа",options:c.response_formats,value:c.response_formats.includes("b64_json")?"b64_json":c.response_formats[0]||""});
   return fields;
@@ -90,6 +92,7 @@ function payload(protocol:string,model:string,key:string,prompt:string,fields:Fi
   if(protocol===autoImageProtocol)protocol=references.images?.length?"images/edits":"images/generations";
   const body:Record<string,unknown>=protocol==="responses"?{input:prompt}:["messages","chat/completions"].includes(protocol)?{messages:[{role:"user",content:prompt}]}:{prompt};
   for(const field of fields)if(field.value!=="")body[field.id]=field.bounds?Number(field.value):field.value;
+  if(body.size && body.size!=="auto" && fields.some(field=>field.id==="size" && field.customSize)){delete body.resolution;delete body.aspect_ratio;}
   for(const [name,entries] of Object.entries(references)){
     if(!entries.length)continue;
     if(name==="images")body.images=entries.map(({url})=>({image_url:url}));
@@ -132,6 +135,8 @@ const playgroundEn = new Map<string,string>([
   ["Соотношение сторон","Aspect ratio"],
   ["Размер (auto или ширина×высота через x)","Size (auto or width x height)"],
   ["Качество","Quality"],
+  ["Свой размер (ШxВ, заменяет пресеты)","Custom size (WxH, overrides presets)"],
+  ["Формат файла","File format"],
   ["Формат ответа","Response format"],
   ["HTTPS-ссылка","HTTPS URL"],
   ["Добавить ссылку","Add URL"],

@@ -561,3 +561,30 @@ test("English referral rewards preserve the selected filter", async ({page})=>{
   await expect(page).toHaveURL(/type=api_topup/);
   await expect(page.getByText("No rewards in this category.")).toBeVisible();
 });
+
+test("Muse Image 2 custom size replaces presets and preserves output format",async({page})=>{
+  const model={id:"muse-image-2",name:"Muse Image 2",category:"image",protocols:["images/generations","images/edits"],default_protocol:"images/generations",controls:{n:{max:4},frame:"aspect_ratio",resolutions:["1k","2k"],default_resolution:"1k",aspect_ratios:["1:1","16:9"],default_aspect_ratio:"1:1",response_formats:["b64_json","url"],output_formats:["png","jpeg"],custom_size:{min_pixels:262144,max_pixels:4608000,max_aspect_ratio:4},references:{images:10}}};
+  await page.route("**/cabinet/workspace-data*",route=>route.fulfill({json:{section:"playground",docsUrl:"/docs",balanceDisplay:"420.75 ₽",csrf:"test-csrf",scope:"partner",modelId:"",generationId:""}}));
+  await page.route("**/cabinet/playground/catalog",route=>route.fulfill({json:{models:[model],keys:[{id:"key",name:"Backend"}]}}));
+  const requests:Record<string,unknown>[]=[];
+  await page.route("**/cabinet/playground/quote",route=>{
+    requests.push(route.request().postDataJSON().body);
+    return route.fulfill({json:{estimate_rub:"1.50",quote_token:"signed",expires_at:Math.floor(Date.now()/1000)+300,notice:"Оценка"}});
+  });
+  await page.goto("/cabinet-ui/?section=playground");
+  const quote=page.getByRole("button",{name:"Рассчитать стоимость"});
+  await page.getByLabel("Задание").fill("Cup");
+  await page.getByLabel("Формат файла").selectOption("jpeg");
+  await page.getByLabel("Свой размер (ШxВ, заменяет пресеты)").fill("2688x1520");
+  await quote.click();
+  await expect(page.getByRole("button",{name:"Отправить платный запрос"})).toBeEnabled();
+  expect(requests[0]).toMatchObject({model:"muse-image-2",size:"2688x1520",output_format:"jpeg",n:1});
+  expect(requests[0]).not.toHaveProperty("resolution");
+  expect(requests[0]).not.toHaveProperty("aspect_ratio");
+  await page.getByLabel("Свой размер (ШxВ, заменяет пресеты)").fill("");
+  await page.getByLabel("Разрешение").selectOption("2k");
+  await quote.click();
+  await expect(page.getByRole("button",{name:"Отправить платный запрос"})).toBeEnabled();
+  expect(requests[1]).toMatchObject({resolution:"2k",aspect_ratio:"1:1",output_format:"jpeg"});
+  expect(requests[1]).not.toHaveProperty("size");
+});

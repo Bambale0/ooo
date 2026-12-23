@@ -54,6 +54,17 @@ EXAMPLES = {
             "resolution": "2k", "n": 1, "response_format": "url",
         },
     ),
+    "image-muse": (
+        "images/generations",
+        {"model": "muse-image-2", "prompt": "A ceramic cup", "resolution": "1k",
+         "aspect_ratio": "1:1", "n": 1, "response_format": "b64_json", "output_format": "png"},
+    ),
+    "image-muse-edit": (
+        "images/edits",
+        {"model": "muse-image-2", "prompt": "Change the background to blue",
+         "images": [{"image_url": "https://media.example.com/cup.png"}],
+         "size": "2688x1520", "n": 1, "response_format": "url", "output_format": "jpeg"},
+    ),
     "image-nano-pro": (
         "images/generations",
         {

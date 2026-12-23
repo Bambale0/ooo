@@ -187,11 +187,19 @@ def validate_request(protocol: str, original: dict[str, Any], *, multipart: bool
 
 
 def image_resolution(body: dict[str, Any]) -> str:
-    default = MODELS.get(body.get("model"), {}).get("image", {}).get("default_resolution", "1K")
+    profile = MODELS.get(body.get("model"), {}).get("image", {})
+    if profile.get("custom_size") and "size" in body:
+        # A reviewed flat per-image cost applies at both tiers. For custom
+        # sizes use a deterministic pixel-area bucket, not a fictional 4K row.
+        width, height = (int(side) for side in body["size"].split("x"))
+        return "1K" if width * height <= profile["custom_size"]["one_k_max_pixels"] else "2K"
+    default = profile.get("default_resolution", "1K")
     return str(body.get("resolution", default)).upper()
 
 
 def image_tier(body: dict[str, Any]) -> str:
+    if MODELS.get(body.get("model"), {}).get("image", {}).get("custom_size"):
+        return image_resolution(body)
     size = body.get("size", "auto")
     if size != "auto":
         try:
