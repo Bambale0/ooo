@@ -607,6 +607,12 @@ def quote(protocol, body, prices, *, fx=None, trial=False, video_seconds=None, r
         serialized = json.dumps(body)
         opaque = has_opaque_input(body)
         input_bound = max(2_097_152, len(serialized.encode())) if opaque else len(serialized.encode()) + 4096
+        if opaque:
+            from app.inference.vision_reserve import verified_inline_vision_bound
+
+            reviewed_bound = verified_inline_vision_bound(protocol, body)
+            if reviewed_bound is not None:
+                input_bound = min(input_bound, reviewed_bound)
         input_modes = [key for key in rates if key != "output_tokens"]
         most_expensive = max(input_modes, key=lambda k: Decimal(rates[k]["retail"]))
         max_cost = max(Decimal(rates[k]["cost"]) for k in input_modes)
