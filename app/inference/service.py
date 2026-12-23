@@ -409,7 +409,7 @@ async def reserve(
     )
     db.add(generation)
     await db.flush()
-    from app.providers.circuit import native_image_circuit_provider, require_admission
+    from app.providers.circuit import native_image_circuit_provider, native_text_circuit_provider, require_admission
 
     try:
         await require_admission(db, generation.id, claim=not video)
@@ -425,6 +425,12 @@ async def reserve(
             raise InferenceAdmissionError(
                 503, "provider_circuit_open", failure_stage="provider_circuit",
             ) from exc
+    text_provider = native_text_circuit_provider(model.slug, protocol)
+    if text_provider is not None:
+        try:
+            await require_admission(db, generation.id, provider=text_provider)
+        except HTTPException as exc:
+            raise _admission_error(exc, "provider_circuit") from exc
     await apply_cost_coverage_change(
         db,
         partner,

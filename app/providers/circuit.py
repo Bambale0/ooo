@@ -5,6 +5,7 @@ three free checks one minute apart, then three real requests strictly one at a
 time. No paid synthetic probes, retries or altered request parameters.
 """
 
+import json
 from datetime import UTC, timedelta
 
 from fastapi import HTTPException
@@ -12,11 +13,12 @@ from sqlalchemy import select, text
 
 from app.infrastructure.config import get_settings
 from app.infrastructure.retry import utc_now
-from app.providers.models import ProviderCircuit, ProviderOutcome
+from app.providers.models import ProviderAttempt, ProviderCircuit, ProviderOutcome
 from app.telegram.service import notify
 
 NATIVE_IMAGE_MODELS = frozenset({"nano-banana-pro", "nano-banana-2.1", "nano-banana-3"})
 NATIVE_IMAGE_PROVIDER_PREFIX = "argolink:native:"
+NATIVE_TEXT_PROVIDER_PREFIX = "argolink:native-text:"
 
 
 def native_image_circuit_provider(model_slug: str) -> str | None:
@@ -24,6 +26,53 @@ def native_image_circuit_provider(model_slug: str) -> str | None:
     if model_slug not in NATIVE_IMAGE_MODELS:
         return None
     return NATIVE_IMAGE_PROVIDER_PREFIX + model_slug
+
+
+def native_text_circuit_provider(model_slug: str, protocol: str) -> str | None:
+    from app.contracts.registry import MODELS, TEXT_BILLING_PROTOCOLS
+
+    if protocol not in TEXT_BILLING_PROTOCOLS or model_slug not in MODELS:
+        return None
+    return NATIVE_TEXT_PROVIDER_PREFIX + model_slug
+
+
+async def observe_native_text_outcome(db, generation):
+    """Only terminal, confirmed upstream 5xx contribute text-route failures."""
+    scope = native_text_circuit_provider(generation.model_slug, generation.mode)
+    if scope is None or generation.status not in {"completed", "failed", "timeout", "cancelled"}:
+        return
+    outcome = "success" if generation.status == "completed" else "neutral"
+    if generation.status == "failed" and generation.public_error_code == "provider_temporarily_unavailable":
+        attempt = await db.scalar(
+            select(ProviderAttempt).where(
+                ProviderAttempt.generation_id == generation.id, ProviderAttempt.provider == "argolink",
+            )
+        )
+        try:
+            diagnostics = json.loads(attempt.raw_error or "") if attempt is not None else None
+        except (TypeError, ValueError):
+            diagnostics = None
+        if isinstance(diagnostics, dict):
+            status = diagnostics.get("upstream_status")
+            if type(status) is int and 500 <= status < 600:
+                outcome = "error"
+    # Neutral requests must release a claimed organic recovery slot, but do not
+    # count as either a successful request or a route outage.
+    await observe(db, generation, outcome=outcome, provider=scope)
+
+
+async def active_native_text_circuits(db) -> list[str]:
+    """Recover only created, nonclosed model circuits; no paid probes."""
+    return list(
+        (await db.scalars(
+            select(ProviderCircuit.provider)
+            .where(
+                ProviderCircuit.provider.startswith(NATIVE_TEXT_PROVIDER_PREFIX),
+                ProviderCircuit.state.in_(["open", "recovering"]),
+            )
+            .order_by(ProviderCircuit.provider)
+        )).all()
+    )
 
 
 def aware(value):
@@ -137,7 +186,20 @@ async def observe(db, generation, *, outcome=None, provider="argolink"):
                     )
                 ).scalars()
             )
-            if provider.startswith(NATIVE_IMAGE_PROVIDER_PREFIX):
+            if provider.startswith(NATIVE_TEXT_PROVIDER_PREFIX):
+                settings = get_settings()
+                window = now - timedelta(seconds=settings.argolink_native_text_circuit_window_seconds)
+                recent = sorted(
+                    (sample for sample in samples if aware(sample.created_at) >= window),
+                    key=lambda sample: (aware(sample.created_at), sample.generation_id),
+                    reverse=True,
+                )
+                threshold = settings.argolink_native_text_circuit_consecutive_failures
+                if len(recent) >= threshold and all(
+                    sample.outcome == "error" for sample in recent[:threshold]
+                ):
+                    await open_circuit(db, row)
+            elif provider.startswith(NATIVE_IMAGE_PROVIDER_PREFIX):
                 settings = get_settings()
                 recent = [
                     sample for sample in samples
@@ -185,7 +247,10 @@ async def recovery_tick(db, provider="argolink", *, health_check=None):
                 return
             health_check = (await get_partner_provider_adapter(db, "", provider)).health_check
         else:
-            physical_provider = "argolink" if provider.startswith(NATIVE_IMAGE_PROVIDER_PREFIX) else provider
+            physical_provider = (
+                "argolink" if provider.startswith((NATIVE_IMAGE_PROVIDER_PREFIX, NATIVE_TEXT_PROVIDER_PREFIX))
+                else provider
+            )
             health_check = get_provider_adapter(physical_provider).health_check
     row.last_check_at = now
     try:

@@ -45,13 +45,15 @@ async def ensure_terminal_webhook_event(
     *,
     provider: str = "argolink",
 ) -> WebhookEvent | None:
-    from app.providers.circuit import native_image_circuit_provider, observe
+    from app.providers.circuit import native_image_circuit_provider, observe, observe_native_text_outcome
 
     await observe(db, generation, provider=provider)
     if generation.mode in {"images/edits", "images/generations"}:
         scoped_provider = native_image_circuit_provider(generation.model_slug)
         if scoped_provider is not None:
             await observe(db, generation, provider=scoped_provider)
+    if provider == "argolink":
+        await observe_native_text_outcome(db, generation)
     trial_user = (generation.request_payload or {}).get("trial_telegram_id")
     if trial_user and generation.status in _TERMINAL_STATUSES:
         from app.accounts.models import Partner

@@ -79,6 +79,9 @@ class Settings(BaseSettings):
         default=Decimal("0.5"), gt=0, le=1,
     )
     argolink_native_image_circuit_window_seconds: int = Field(default=600, ge=60, le=3600)
+    # Confirmed synchronous upstream failures are isolated by model.
+    argolink_native_text_circuit_consecutive_failures: int = Field(default=3, ge=3, le=20)
+    argolink_native_text_circuit_window_seconds: int = Field(default=300, ge=60, le=600)
     native_response_max_bytes: int = Field(default=32 * 1024 * 1024, ge=1024, le=128 * 1024 * 1024)
     native_token_image_output_reserve_tokens: int = Field(default=8192, ge=824, le=100_000)
     native_response_replay_ttl_seconds: int = Field(default=86400, ge=60, le=604800)
