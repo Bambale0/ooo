@@ -2044,8 +2044,7 @@
       "explicit_token_rates": true,
       "max_output_tokens": 131072,
       "checked_at": "2026-12-23",
-      "source": "https://argolink.io/en/models/qwen4-max",
-      "source_revision": "ee4eb2952007e146"
+      "source": "https://argolink.io/en/models/qwen4-max"
     },
     "qwen3.8-max": {
       "category": "chat",
