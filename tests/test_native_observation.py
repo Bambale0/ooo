@@ -17,7 +17,10 @@ async def test_native_terminal_outcome_is_observed_once(client, db_session, monk
     again=await client.post("/v1/responses", headers=headers, json=body)
     assert first.status_code == again.status_code
     observations=list(await db_session.scalars(select(ProviderOutcome)))
-    assert len(observations)==1 and observations[0].outcome==outcome
+    assert len(observations) == 2
+    assert {(item.provider, item.outcome) for item in observations} == {
+        ("argolink", outcome), ("argolink:native-text:gpt-5.4", outcome),
+    }
     await upstream.aclose()
 
 

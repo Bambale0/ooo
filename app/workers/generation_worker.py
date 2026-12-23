@@ -120,7 +120,12 @@ async def process_generation_work_concurrently_once(
         provider=provider,
     )
     from app.inference.recovery import recover_native_outcomes_once
-    from app.providers.circuit import NATIVE_IMAGE_MODELS, native_image_circuit_provider, recovery_tick
+    from app.providers.circuit import (
+        NATIVE_IMAGE_MODELS,
+        active_native_text_circuits,
+        native_image_circuit_provider,
+        recovery_tick,
+    )
 
     async with session_factory() as db:
         await recover_native_outcomes_once(db, limit=max(100, limit * 5))
@@ -132,6 +137,7 @@ async def process_generation_work_concurrently_once(
             recovery_providers.extend(
                 native_image_circuit_provider(model) for model in sorted(NATIVE_IMAGE_MODELS)
             )
+            recovery_providers.extend(await active_native_text_circuits(db))
         for recovery_provider in recovery_providers:
             await recovery_tick(db, recovery_provider)
         await release_stale_partner_reserves_once(db, limit=max(100, limit * 5))
