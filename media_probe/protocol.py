@@ -9,6 +9,8 @@ from fractions import Fraction
 from media_probe.measurement import MAX_DURATION, Measurement, ProbeError, integer
 
 MAGIC = b"NMP1"
+AUDIO_PAD_MAGIC = b"NMA1"
+MAX_AUDIO_BYTES = 20 * 1024 * 1024
 HEADER = struct.Struct("!4sI32s")
 LENGTH = struct.Struct("!I")
 MAX_RESPONSE_BYTES = 1024
