@@ -8,13 +8,16 @@ import tempfile
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
+from media_probe.audio_pad import pad_audio_file
 from media_probe.decoder import decode_file
 from media_probe.measurement import MAX_INPUT_BYTES, Measurement, ProbeError
 from media_probe.protocol import (
+    AUDIO_PAD_MAGIC,
     CHUNK_SIZE,
     DEFAULT_SOCKET,
     HEADER,
     MAGIC,
+    MAX_AUDIO_BYTES,
     MAX_SECONDS,
     encode_measurement,
     message_bytes,
@@ -30,11 +33,13 @@ class ProbeServer:
         socket_path: Path = Path(DEFAULT_SOCKET),
         work_root: Path = Path("/tmp/media-probe"),
         decoder: Decoder = decode_file,
+        audio_padder=pad_audio_file,
         timeout_seconds: float = MAX_SECONDS,
     ) -> None:
         self.socket_path = socket_path
         self.work_root = work_root
         self.decoder = decoder
+        self.audio_padder = audio_padder
         self.timeout_seconds = min(timeout_seconds, MAX_SECONDS)
         self.active: asyncio.Task | None = None
         self.server: asyncio.Server | None = None
@@ -59,7 +64,10 @@ class ProbeServer:
         try:
             async with asyncio.timeout(self.timeout_seconds):
                 magic, size, expected = HEADER.unpack(await reader.readexactly(HEADER.size))
-                if magic != MAGIC or not 16 <= size <= MAX_INPUT_BYTES:
+                audio_pad = magic == AUDIO_PAD_MAGIC
+                if magic not in {MAGIC, AUDIO_PAD_MAGIC} or not 16 <= size <= (
+                    MAX_AUDIO_BYTES if audio_pad else MAX_INPUT_BYTES
+                ):
                     raise ProbeError("invalid_request")
                 writer.write(message_bytes({"ready": True}))
                 await writer.drain()
@@ -79,7 +87,8 @@ class ProbeServer:
                     # EOF or unsolicited bytes after the fixed body cancel the
                     # job immediately; the protocol requires the client to wait.
                     disconnected = asyncio.create_task(reader.read(1))
-                    check = asyncio.create_task(self.decoder(path, expected_sha256=digest.hexdigest()))
+                    operation = self.audio_padder if audio_pad else self.decoder
+                    check = asyncio.create_task(operation(path, expected_sha256=digest.hexdigest()))
                     try:
                         done, _ = await asyncio.wait({disconnected, check}, return_when=asyncio.FIRST_COMPLETED)
                         if disconnected in done:
@@ -90,8 +99,23 @@ class ProbeServer:
                             if not task.done():
                                 task.cancel()
                         await asyncio.gather(disconnected, check, return_exceptions=True)
-                writer.write(message_bytes(encode_measurement(result)))
-                await writer.drain()
+                if not audio_pad:
+                    writer.write(message_bytes(encode_measurement(result)))
+                    await writer.drain()
+                elif result is None:
+                    writer.write(message_bytes({"ok": True, "input_sha256": digest.hexdigest(), "size": 0}))
+                    await writer.drain()
+                else:
+                    if not isinstance(result, bytes) or not 44 <= len(result) <= MAX_AUDIO_BYTES:
+                        raise ProbeError("resource_limit")
+                    writer.write(message_bytes({
+                        "ok": True, "input_sha256": digest.hexdigest(),
+                        "sha256": hashlib.sha256(result).hexdigest(), "size": len(result),
+                    }))
+                    await writer.drain()
+                    for offset in range(0, len(result), CHUNK_SIZE):
+                        writer.write(result[offset:offset + CHUNK_SIZE])
+                        await writer.drain()
         except TimeoutError:
             self._error(writer, "timeout")
         except ProbeError as exc:
