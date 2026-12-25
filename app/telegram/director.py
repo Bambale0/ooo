@@ -43,6 +43,24 @@ def allowed(telegram_id):
     return is_admin(telegram_id) or get_settings().telegram_director_public_enabled
 
 
+def trim_enabled():
+    return get_settings().telegram_director_trim_enabled
+
+
+def reference_key(ref):
+    seconds = ref.get("tail_seconds")
+    if seconds is None:
+        return ref["id"]
+    if ref["kind"] != "video" or type(seconds) is not int or not 2 <= seconds <= 45:
+        raise ValueError("invalid_trim")
+    return f"{ref['id']}:tail:{seconds}"
+
+
+def reference_name(ref):
+    suffix = f" · последние {ref['tail_seconds']} с" if ref.get("tail_seconds") is not None else ""
+    return ref["name"] + suffix
+
+
 def owned(model, partner_id, telegram_id):
     return select(model).where(model.partner_id == partner_id, model.telegram_id == telegram_id)
 
@@ -86,12 +104,12 @@ def build_body(kind, prompt, settings, refs, urls):
         if refs:
             if any(r["kind"] != "image" for r in refs):
                 raise ValueError("image_requires_image_references")
-            body["images"] = [{"image_url": urls[r["id"]]} for r in refs]
+            body["images"] = [{"image_url": urls[reference_key(r)]} for r in refs]
     else:
         protocol = "videos/generations"
         body = {"model": "happywan", "duration": settings["duration"], "generate_audio": True, **fields}
         for ref_kind in LABEL:
-            items = [{"url": urls[r["id"]]} for r in refs if r["kind"] == ref_kind]
+            items = [{"url": urls[reference_key(r)]} for r in refs if r["kind"] == ref_kind]
             if items:
                 body[f"reference_{ref_kind}s"] = items
     return protocol, validate_request(protocol, body)
@@ -135,7 +153,7 @@ def state(dialog, name="home", **data):
 
 async def scene_screen(event, db, dialog, scene):
     state(dialog, "scene", scene_id=scene.id)
-    refs = "\n".join(f"{label} — {r['name']}" for label, r in numbered(scene.refs)) or "Пока нет референсов"
+    refs = "\n".join(f"{label} — {reference_name(r)}" for label, r in numbered(scene.refs)) or "Пока нет референсов"
     settings = scene.settings
     model = "HappyWan" if scene.kind == "video" else "Nano Banana 2.1"
     config = f"{settings['resolution']} · {settings['aspect_ratio']}"
@@ -149,6 +167,8 @@ async def scene_screen(event, db, dialog, scene):
         ("✏️ Промпт", f"d:prompt:{scene.id}"),
         ("⚙️ Настройки", f"d:settings:{scene.id}"),
     ]
+    if trim_enabled() and any(r["kind"] == "video" for r in scene.refs):
+        buttons.append(("✂️ Обрезать видеореференс", f"d:trims:{scene.id}"))
     if scene.refs:
         buttons.append(("🔄 Заменить референс", f"d:replace:{scene.id}"))
         buttons.append(("➖ Убрать референс", f"d:remove:{scene.id}"))
@@ -270,7 +290,9 @@ async def quote_scene(event, db, dialog, partner, user, scene):
             asset = await asset_for(db, partner.id, user, ref["id"])
             if asset is None or asset.kind != ref["kind"]:
                 raise ValueError("missing_reference")
-        urls = {r["id"]: f"https://example.invalid/{r['id']}" for r in scene.refs}
+        if any(r.get("tail_seconds") is not None for r in scene.refs) and not trim_enabled():
+            raise ValueError("trim_unavailable")
+        urls = {reference_key(r): f"https://example.invalid/{reference_key(r)}" for r in scene.refs}
         wire_prompt = request_prompt(scene.kind, scene.prompt, scene.refs)
         if scene.kind == "video" and len(wire_prompt) > 20000:
             await show(
@@ -430,6 +452,32 @@ async def handle_callback(event, db, dialog, data):
         db.add(copied)
         await db.flush()
         return await scene_screen(event, db, dialog, copied)
+    if action == "trims" and trim_enabled():
+        state(dialog, "scene", scene_id=scene.id)
+        return await show(
+            event,
+            "Выберите видеореференс. Оригинал в библиотеке не изменится.",
+            keyboard(*[
+                (f"{label} — {reference_name(ref)}", f"d:trim:{scene.id}:{scene.revision}:{idx}")
+                for idx, (label, ref) in enumerate(numbered(scene.refs)) if ref["kind"] == "video"
+            ], back=f"d:scene:{scene.id}"),
+        )
+    if action in {"trim", "trimclear"} and trim_enabled() and len(parts) == 5:
+        if not parts[3].isascii() or not parts[3].isdigit() or not parts[4].isascii() or not parts[4].isdigit():
+            return await scene_screen(event, db, dialog, scene)
+        revision, index = int(parts[3]), int(parts[4])
+        if revision != scene.revision or index >= len(scene.refs) or scene.refs[index]["kind"] != "video":
+            return await scene_screen(event, db, dialog, scene)
+        if action == "trimclear":
+            scene.refs = [{k: v for k, v in ref.items() if k != "tail_seconds"} if i == index else ref
+                          for i, ref in enumerate(scene.refs)]
+            scene.revision += 1
+            return await scene_screen(event, db, dialog, scene)
+        state(dialog, "trim", scene_id=scene.id, revision=revision, index=index)
+        return await show(event, "Сколько последних секунд взять? Введите 2–45 (например, 14). "
+                          "Оригинал сохраняется; длительность новой сцены не меняется.",
+                          keyboard(("Использовать целиком", f"d:trimclear:{scene.id}:{revision}:{index}"),
+                                   back=f"d:scene:{scene.id}"))
     if action == "replace":
         return await show(
             event,
@@ -678,6 +726,16 @@ async def handle_message(event, db, dialog, value):
             f"Промпт сохранён: {len(prompt)} символов. Можно дописать.",
             keyboard(("Готово", f"d:scene:{scene.id}"), back=f"d:scene:{scene.id}"),
         )
+    if scene and name == "trim":
+        index, revision = dialog.data.get("index"), dialog.data.get("revision")
+        if (not trim_enabled() or type(index) is not int or not 0 <= index < len(scene.refs)
+                or revision != scene.revision or scene.refs[index]["kind"] != "video"):
+            return await scene_screen(event, db, dialog, scene)
+        if not value.isascii() or not value.isdigit() or len(value) > 2 or not 2 <= int(value) <= 45:
+            return await show(event, "Введите целое число от 2 до 45.", keyboard(back=f"d:scene:{scene.id}"))
+        scene.refs = [{**ref, "tail_seconds": int(value)} if i == index else ref for i, ref in enumerate(scene.refs)]
+        scene.revision += 1
+        return await scene_screen(event, db, dialog, scene)
     if scene and name == "duration" and value.isascii() and value.isdigit() and 2 <= int(value) <= 45:
         scene.settings = {**scene.settings, "duration": int(value)}
         scene.revision += 1
