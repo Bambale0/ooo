@@ -57,3 +57,25 @@ verification-before-completion. Local tests use synthetic images and silent WAV,
 a mocked Telegram boundary and native provider MockTransport; no paid
 production requests. Physical Telegram testing and native paid generation are
 not represented by these automated tests.
+
+## Video reference tail selection
+
+Within a video scene choose **✂️ Обрезать видеореференс**, select a numbered
+Video slot and enter 2–45 seconds, e.g. 14. The last seconds are stored per
+slot, not per library asset; the original stays intact, duplicate slots can
+select different tails, and scene output duration is independent. Use
+«Использовать целиком» to reset the selection. Changes invalidate previous
+quotes, and the unchanged conservative billing estimate still applies. Before
+native admission the worker sends the selected copy (never the full original
+on crop failure) to the existing signed temporary-input mechanism. Unsupported
+or too-short source, timeout, or unavailable cutter stops before generation.
+
+The optional beta flag `TELEGRAM_DIRECTOR_TRIM_ENABLED` defaults to false.
+The credential-free isolated media service must support the new NMT1 protocol
+and pass the exact container smoke and image scan before flag activation in
+both API and Telegram processes. Current NMP1 measurement protocol is unchanged.
+Source: self-contained H.264 MP4/MOV up to 20 MiB and five minutes, optional
+AAC audio; bounded 45-second output MP4 up to 20 MiB. No new DB migration,
+public API/SDK or pricing change. Existing host autodeploy does not replace
+the separate media service; coordinate its reviewed immutable image rollout
+with the flag.

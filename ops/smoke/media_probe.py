@@ -35,7 +35,9 @@ for name, video_seconds, audio_seconds in [('five',5,5),('twenty',20,20),('long_
     path = pathlib.Path('/tmp') / (name + '.mp4')
     subprocess.run(['/usr/bin/ffmpeg','-v','error','-nostdin','-f','lavfi','-i',
         f'color=c=black:s=64x64:r=25:d={video_seconds}','-f','lavfi','-t',str(audio_seconds),
-        '-i','anullsrc=r=48000:cl=mono','-c:v','libx264','-preset','ultrafast',
+        '-i','anullsrc=r=48000:cl=mono',
+        *(['-vf',"drawbox=color=blue:t=fill:enable='gte(t,6)'"] if name == 'twenty' else []),
+        '-c:v','libx264','-preset','ultrafast',
         '-c:a','aac','-b:a','32k','-movflags','+faststart','-y',str(path)],
         check=True, capture_output=True, timeout=15)
     results[name] = base64.b64encode(path.read_bytes()).decode('ascii')
@@ -52,6 +54,33 @@ async def main():
         print(json.dumps(encode_measurement(result)))
     except ProbeError as exc:
         print(json.dumps({'ok':False, 'error':exc.code}))
+asyncio.run(main())
+"""
+
+
+TRIM_CLIENT = r"""
+import asyncio, json, pathlib, subprocess, sys, tempfile
+from media_probe.client import trim_bytes
+from media_probe.trim import duration_from, metadata
+from media_probe.measurement import ProbeError
+async def main():
+    data = sys.stdin.buffer.read(20 * 1024 * 1024 + 1)
+    try:
+        await trim_bytes(data, seconds=21)
+    except ProbeError as exc:
+        assert exc.code == 'trim_too_short'
+    else:
+        raise AssertionError('short source was accepted')
+    output = await trim_bytes(data, seconds=14)
+    with tempfile.TemporaryDirectory() as work:
+        path = pathlib.Path(work) / 'tail.mp4'
+        path.write_bytes(output)
+        duration, _, audio = duration_from(await metadata(path), source=False)
+        assert abs(duration - 14) <= 0.1 and audio
+        pixel = subprocess.check_output(['/usr/bin/ffmpeg','-v','error','-i',str(path),'-vf','scale=1:1',
+                                         '-frames:v','1','-pix_fmt','rgb24','-f','rawvideo','-'],timeout=10)
+        assert pixel[2] > 200 and pixel[0] < 30
+    print(json.dumps({'ok': True, 'seconds': 14, 'audio': audio}))
 asyncio.run(main())
 """
 
@@ -455,6 +484,12 @@ def main():
             assert seconds * denominator <= numerator < (seconds + 1) * denominator
             assert result["audio_duration"] is not None
             print(f"Verified real UDS + full decode: {seconds}s synthetic H.264/AAC", flush=True)
+        trim_result = run(["docker", "run", "--rm", "-i", *hardened(), "--mount",
+                           f"type=volume,source={volume},target=/run/media-probe,readonly",
+                           "--entrypoint", "python", image, "-c", TRIM_CLIENT],
+                          data=fixtures["twenty"], timeout=100).stdout
+        assert json.loads(trim_result) == {"ok": True, "seconds": 14, "audio": True}
+        print("Verified isolated UDS tail trim and preserved audio", flush=True)
         result = measure(compress_audio_timing(fixtures["long_audio"]))
         assert result == {"ok": False, "error": "inconsistent_timing"}, result
         assert measure(fixtures["five"][:-100])["ok"] is False

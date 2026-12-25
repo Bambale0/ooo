@@ -14,8 +14,8 @@ priming and the entire final padded AAC frame are retained conservatively. A
 nominal five-second video with audio can therefore round up to six seconds. The
 caller rounds each component upward without binary floating-point money math.
 
-Nothing is trimmed, padded, resampled, remuxed, re-encoded into an output asset,
-or altered in the uploaded input. FFmpeg's full-decode null sink creates no media
+The NMP1 measurement operation never trims, pads, resamples, remuxes,
+re-encodes into an output asset or alters uploaded input. FFmpeg's full-decode null sink creates no media
 file. SHA-256 before and after decoding must match the exact staged/uploaded bytes.
 
 ## Boundary
@@ -149,3 +149,20 @@ Relevant external references: [FFprobe](https://ffmpeg.org/ffprobe.html),
 The workflow does not perform a vulnerability scan of the built image. A scan
 and reachability review of the exact deployment-image digest remain explicit
 release gates in addition to the runtime tests.
+
+## Separate director tail operation (NMT1)
+
+The optional Director-only operation uses a new magic NMT1, the existing length
+and SHA-256 header, followed by one unsigned byte (2–45 seconds), before the
+ready/error response. Input and output are capped at 20 MiB. No paths, URLs,
+codec options or arbitrary arguments are accepted. It uses the same exclusive
+slot, 45-second deadline, native write-denied sandbox, cancellation and private
+tmpfs cleanup. The trusted broker hashes the output and streams metadata and
+bounded bytes; the client verifies both hashes. Input must be a self-contained
+H.264 MP4/MOV, at most five minutes with optional AAC audio. Fixed accurate
+seek and encode produces a separate fragmented MP4; bounded metadata verifies
+video duration and audio presence. The original is never changed. This does
+not modify the NMP1 measurement/financial contract or bypass the conservative
+reference reserve. A too-short or invalid file fails closed without generation.
+The image smoke exercises the actual 20 → 14-second cut through the socket
+and checks the first frame and audio. No paid provider test is implied.

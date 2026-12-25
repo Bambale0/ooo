@@ -16,9 +16,14 @@ from media_probe.protocol import (
     HEADER,
     MAGIC,
     MAX_SECONDS,
+    MAX_TRIM_BYTES,
+    TRIM_LENGTH,
+    TRIM_MAGIC,
     encode_measurement,
     message_bytes,
+    valid_trim_seconds,
 )
+from media_probe.trim import trim_file
 
 Decoder = Callable[..., Awaitable[Measurement]]
 
@@ -30,11 +35,13 @@ class ProbeServer:
         socket_path: Path = Path(DEFAULT_SOCKET),
         work_root: Path = Path("/tmp/media-probe"),
         decoder: Decoder = decode_file,
+        trimmer=trim_file,
         timeout_seconds: float = MAX_SECONDS,
     ) -> None:
         self.socket_path = socket_path
         self.work_root = work_root
         self.decoder = decoder
+        self.trimmer = trimmer
         self.timeout_seconds = min(timeout_seconds, MAX_SECONDS)
         self.active: asyncio.Task | None = None
         self.server: asyncio.Server | None = None
@@ -59,7 +66,12 @@ class ProbeServer:
         try:
             async with asyncio.timeout(self.timeout_seconds):
                 magic, size, expected = HEADER.unpack(await reader.readexactly(HEADER.size))
-                if magic != MAGIC or not 16 <= size <= MAX_INPUT_BYTES:
+                seconds = None
+                if magic == TRIM_MAGIC:
+                    seconds = TRIM_LENGTH.unpack(await reader.readexactly(TRIM_LENGTH.size))[0]
+                    if not valid_trim_seconds(seconds) or not 16 <= size <= MAX_TRIM_BYTES:
+                        raise ProbeError("invalid_request")
+                elif magic != MAGIC or not 16 <= size <= MAX_INPUT_BYTES:
                     raise ProbeError("invalid_request")
                 writer.write(message_bytes({"ready": True}))
                 await writer.drain()
@@ -79,7 +91,9 @@ class ProbeServer:
                     # EOF or unsolicited bytes after the fixed body cancel the
                     # job immediately; the protocol requires the client to wait.
                     disconnected = asyncio.create_task(reader.read(1))
-                    check = asyncio.create_task(self.decoder(path, expected_sha256=digest.hexdigest()))
+                    operation = (self.decoder(path, expected_sha256=digest.hexdigest()) if seconds is None else
+                                 self.trimmer(path, expected_sha256=digest.hexdigest(), seconds=seconds))
+                    check = asyncio.create_task(operation)
                     try:
                         done, _ = await asyncio.wait({disconnected, check}, return_when=asyncio.FIRST_COMPLETED)
                         if disconnected in done:
@@ -90,8 +104,18 @@ class ProbeServer:
                             if not task.done():
                                 task.cancel()
                         await asyncio.gather(disconnected, check, return_exceptions=True)
-                writer.write(message_bytes(encode_measurement(result)))
-                await writer.drain()
+                if seconds is None:
+                    writer.write(message_bytes(encode_measurement(result)))
+                    await writer.drain()
+                else:
+                    if not isinstance(result, bytes) or not 16 <= len(result) <= MAX_TRIM_BYTES:
+                        raise ProbeError("resource_limit")
+                    writer.write(message_bytes({"ok": True, "input_sha256": digest.hexdigest(),
+                                                "sha256": hashlib.sha256(result).hexdigest(), "size": len(result)}))
+                    await writer.drain()
+                    for offset in range(0, len(result), CHUNK_SIZE):
+                        writer.write(result[offset:offset + CHUNK_SIZE])
+                        await writer.drain()
         except TimeoutError:
             self._error(writer, "timeout")
         except ProbeError as exc:

@@ -87,3 +87,44 @@ async def measure_bytes(
         socket_path=socket_path,
         timeout_seconds=timeout_seconds,
     )
+
+
+async def trim_bytes(data: bytes, *, seconds: int, socket_path: str = DEFAULT_SOCKET) -> bytes:
+    """Request a distinct processed copy; never fall back to the full input."""
+    import hashlib
+
+    from media_probe.protocol import MAX_TRIM_BYTES, TRIM_LENGTH, TRIM_MAGIC, valid_trim_seconds
+
+    if not valid_trim_seconds(seconds) or not 16 <= len(data) <= MAX_TRIM_BYTES:
+        raise ProbeError("invalid_request")
+    digest = hashlib.sha256(data).hexdigest()
+    writer = None
+    try:
+        async with asyncio.timeout(MAX_SECONDS):
+            reader, writer = await asyncio.open_unix_connection(socket_path, limit=CHUNK_SIZE)
+            writer.write(HEADER.pack(TRIM_MAGIC, len(data), bytes.fromhex(digest)) + TRIM_LENGTH.pack(seconds))
+            await writer.drain()
+            if await read_message(reader) != {"ready": True}:
+                raise ProbeError("invalid_request")
+            for offset in range(0, len(data), CHUNK_SIZE):
+                writer.write(data[offset:offset + CHUNK_SIZE])
+                await writer.drain()
+            result = await read_message(reader)
+            size = result.get("size")
+            if (set(result) != {"ok", "input_sha256", "sha256", "size"} or result["ok"] is not True
+                    or result["input_sha256"] != digest or type(size) is not int or not 16 <= size <= MAX_TRIM_BYTES):
+                raise ProbeError("invalid_request")
+            output = bytearray()
+            while len(output) < size:
+                output.extend(await reader.readexactly(min(CHUNK_SIZE, size - len(output))))
+            if hashlib.sha256(output).hexdigest() != result["sha256"]:
+                raise ProbeError("hash_mismatch")
+            return bytes(output)
+    except TimeoutError as exc:
+        raise ProbeError("timeout") from exc
+    except (OSError, EOFError, asyncio.IncompleteReadError) as exc:
+        raise ProbeError("unavailable") from exc
+    finally:
+        if writer is not None:
+            writer.close()
+            writer.transport.abort()
