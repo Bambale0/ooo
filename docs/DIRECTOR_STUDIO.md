@@ -21,7 +21,16 @@ requires a separate rollout decision and an English localization pass.
   this legend must fit 20,000 characters; the source is never truncated.
   **🔇 Очистить аудиорефы** removes all audio slots from the selected draft
   without deleting files from the library, modifying images/video, or changing
-  any previously confirmed run. Audio is a native reference, not a promise of
+  any previously confirmed run. With `TELEGRAM_DIRECTOR_AUDIO_PAD_ENABLED=true`
+  newly quoted HappyWan scenes automatically decode MP3/WAV reference audio in
+  the credential-free local media service before native admission. Actual
+  decoded clips shorter than 2 seconds are extended to 2.4 seconds by trailing
+  digital silence in a temporary WAV copy. Clips from 2 to 45 seconds stay
+  byte-identical; errors or longer clips stop the scene before provider/charge.
+  Original library files are never modified. The quote freezes this behavior
+  for the run; disable the flag for new quotes during rollback. Activate only
+  after deployment of the reviewed NMA1-capable media service.
+  Audio is a native reference, not a promise of
   bit-exact audio overlay.
 - **Создать фотореференс**: Nano Banana 2.1 text-to-image or image edit using
   the same library. Successful compatible photo results are sent as original
