@@ -1,6 +1,7 @@
 from datetime import timedelta
 from decimal import Decimal
 
+import pytest
 from sqlalchemy import select
 
 from app.telegram.ui import home_keyboard
@@ -264,7 +265,8 @@ async def test_actual_native_image_run_bills_once_and_saves_generated_reference(
     await upstream.aclose()
 
 
-async def test_video_worker_stages_ordered_private_refs_and_admits_native_debit_once(db_session, monkeypatch):
+@pytest.mark.parametrize("pad_case", ["legacy", "pad", "failure"])
+async def test_video_worker_stages_ordered_private_refs_and_admits_native_debit_once(db_session, monkeypatch, pad_case):
     import io
     import wave
     from contextlib import asynccontextmanager
@@ -308,7 +310,7 @@ async def test_video_worker_stages_ordered_private_refs_and_admits_native_debit_
         w.setnchannels(1)
         w.setsampwidth(2)
         w.setframerate(16000)
-        w.writeframes(b"\0" * 64000)
+        w.writeframes(b"\0" * (64000 if pad_case == "legacy" else 32000))
     assets = [
         DirectorAsset(partner_id=owner.id, telegram_id="999", name="Max", kind="image", file_id="private-max"),
         DirectorAsset(partner_id=owner.id, telegram_id="999", name="Dialogue", kind="audio", file_id="private-audio"),
@@ -344,6 +346,7 @@ async def test_video_worker_stages_ordered_private_refs_and_admits_native_debit_
             "kind": scene.kind,
             "prompt": scene.prompt,
             "request_prompt": "@Image 1 — Max\n@Audio 1 — Dialogue\n\n" + scene.prompt,
+            "audio_pad": pad_case != "legacy",
             "settings": scene.settings,
             "refs": refs,
             "revision": 0,
@@ -363,9 +366,34 @@ async def test_video_worker_stages_ordered_private_refs_and_admits_native_debit_
         destination.write({"private-max": pic.getvalue(), "private-audio": audio.getvalue()}[file_id])
 
     bot.download.side_effect = download
+    padded = io.BytesIO()
+    with wave.open(padded, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(b"\0" * 76800)
+    original_audio = audio.getvalue()
+    from media_probe.measurement import ProbeError
+
+    async def pad(data, *, socket_path):
+        assert data == original_audio and socket_path == "/mock/probe.sock"
+        if pad_case == "failure":
+            raise ProbeError("invalid_media")
+        return padded.getvalue()
+
+    probe = AsyncMock(side_effect=pad)
+    monkeypatch.setattr("app.telegram.director_worker.pad_audio_bytes", probe)
+    monkeypatch.setattr(settings, "media_probe_socket", "/mock/probe.sock")
     rid = (await claim(db_session)).id
     await process_claimed(bot, rid)
     gen = await db_session.scalar(select(Generation))
+    if pad_case == "failure":
+        assert gen is None and run.status == "failed"
+        assert probe.await_count == 1
+        assert "Списания нет" in bot.send_message.call_args.args[1]
+        await upstream.aclose()
+        return
+    assert probe.await_count == int(pad_case == "pad")
     assert gen is not None and gen.status == "queued" and gen.actual_charge_rub is None
     assert gen.model_slug == "happywan"
     assert gen.request_payload["native_body"]["prompt"] == "@Image 1 — Max\n@Audio 1 — Dialogue\n\n@Image 1 @Audio 1"
@@ -374,6 +402,10 @@ async def test_video_worker_stages_ordered_private_refs_and_admits_native_debit_
     assert "private-max" not in str(gen.request_payload) and "private-audio" not in str(gen.request_payload)
     uploads = (await db_session.scalars(select(PlaygroundUpload))).all()
     assert len(uploads) == 2 and all(u.partner_id == owner.id for u in uploads)
+    audio_upload = next(u for u in uploads if u.content_type == "audio/wav")
+    await db_session.refresh(audio_upload, ["content"])
+    assert audio_upload.content == (padded.getvalue() if pad_case == "pad" else original_audio)
+    assert audio.getvalue() == original_audio
     assert bot.download.await_count == 2
     await process_claimed(bot, rid)
     assert len((await db_session.scalars(select(Generation))).all()) == 1 and bot.download.await_count == 2
