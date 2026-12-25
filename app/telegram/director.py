@@ -62,6 +62,22 @@ def numbered(refs):
         yield f"{LABEL[ref['kind']]} {counts[ref['kind']]}", ref
 
 
+def request_prompt(kind, prompt, refs):
+    """Freeze a provider-visible legend without changing the editable prompt."""
+    if kind != "video" or not refs or not prompt.strip():
+        return prompt
+    # Match the provider arrays: independent ordinals, grouped in wire order.
+    labels = list(numbered(refs))
+    lines = [
+        f"@{label} — {' '.join(ref['name'].split()).replace('@', '＠')}"
+        for ref_kind in LABEL
+        for label, ref in labels
+        if ref["kind"] == ref_kind
+    ]
+    prefix = "\n".join(lines)
+    return prompt if prompt.startswith(prefix + "\n\n") else prefix + "\n\n" + prompt
+
+
 def build_body(kind, prompt, settings, refs, urls):
     fields = {"prompt": prompt, "resolution": settings["resolution"], "aspect_ratio": settings["aspect_ratio"]}
     if kind == "image":
@@ -136,6 +152,8 @@ async def scene_screen(event, db, dialog, scene):
     if scene.refs:
         buttons.append(("🔄 Заменить референс", f"d:replace:{scene.id}"))
         buttons.append(("➖ Убрать референс", f"d:remove:{scene.id}"))
+    if scene.kind == "video" and any(r["kind"] == "audio" for r in scene.refs):
+        buttons.append(("🔇 Очистить аудиорефы", f"d:clearaudio:{scene.id}:{scene.revision}"))
     buttons.extend(
         [
             ("💰 Проверить цену", f"d:quote:{scene.id}"),
@@ -253,7 +271,15 @@ async def quote_scene(event, db, dialog, partner, user, scene):
             if asset is None or asset.kind != ref["kind"]:
                 raise ValueError("missing_reference")
         urls = {r["id"]: f"https://example.invalid/{r['id']}" for r in scene.refs}
-        protocol, body = build_body(scene.kind, scene.prompt, scene.settings, scene.refs, urls)
+        wire_prompt = request_prompt(scene.kind, scene.prompt, scene.refs)
+        if scene.kind == "video" and len(wire_prompt) > 20000:
+            await show(
+                event,
+                "Промпт вместе с метками референсов превышает 20 000 символов. Сократите текст.",
+                keyboard(back=f"d:scene:{scene.id}"),
+            )
+            return
+        protocol, body = build_body(scene.kind, wire_prompt, scene.settings, scene.refs, urls)
         amount = Decimal(await _estimate(db, partner, SimpleNamespace(protocol=protocol, body=body)))
     except (ValueError, HTTPException):
         await show(
@@ -273,6 +299,7 @@ async def quote_scene(event, db, dialog, partner, user, scene):
             "name": scene.name,
             "kind": scene.kind,
             "prompt": scene.prompt,
+            "request_prompt": wire_prompt,
             "settings": dict(scene.settings),
             "refs": list(scene.refs),
             "revision": scene.revision,
@@ -477,6 +504,11 @@ async def handle_callback(event, db, dialog, data):
             return await settings_screen(event, scene)
         scene.revision += 1
         return await settings_screen(event, scene)
+    if action == "clearaudio" and len(parts) == 4 and parts[3].isdigit() and scene.kind == "video":
+        if int(parts[3]) == scene.revision and any(r["kind"] == "audio" for r in scene.refs):
+            scene.refs = [ref for ref in scene.refs if ref["kind"] != "audio"]
+            scene.revision += 1
+        return await scene_screen(event, db, dialog, scene)
     if action == "remove":
         return await show(
             event,
