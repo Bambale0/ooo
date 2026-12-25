@@ -19,9 +19,14 @@ from media_probe.protocol import (
     MAGIC,
     MAX_AUDIO_BYTES,
     MAX_SECONDS,
+    MAX_TRIM_BYTES,
+    TRIM_LENGTH,
+    TRIM_MAGIC,
     encode_measurement,
     message_bytes,
+    valid_trim_seconds,
 )
+from media_probe.trim import trim_file
 
 Decoder = Callable[..., Awaitable[Measurement]]
 
@@ -34,12 +39,14 @@ class ProbeServer:
         work_root: Path = Path("/tmp/media-probe"),
         decoder: Decoder = decode_file,
         audio_padder=pad_audio_file,
+        trimmer=trim_file,
         timeout_seconds: float = MAX_SECONDS,
     ) -> None:
         self.socket_path = socket_path
         self.work_root = work_root
         self.decoder = decoder
         self.audio_padder = audio_padder
+        self.trimmer = trimmer
         self.timeout_seconds = min(timeout_seconds, MAX_SECONDS)
         self.active: asyncio.Task | None = None
         self.server: asyncio.Server | None = None
@@ -65,7 +72,12 @@ class ProbeServer:
             async with asyncio.timeout(self.timeout_seconds):
                 magic, size, expected = HEADER.unpack(await reader.readexactly(HEADER.size))
                 audio_pad = magic == AUDIO_PAD_MAGIC
-                if magic not in {MAGIC, AUDIO_PAD_MAGIC} or not 16 <= size <= (
+                seconds = None
+                if magic == TRIM_MAGIC:
+                    seconds = TRIM_LENGTH.unpack(await reader.readexactly(TRIM_LENGTH.size))[0]
+                    if not valid_trim_seconds(seconds) or not 16 <= size <= MAX_TRIM_BYTES:
+                        raise ProbeError("invalid_request")
+                elif magic not in {MAGIC, AUDIO_PAD_MAGIC} or not 16 <= size <= (
                     MAX_AUDIO_BYTES if audio_pad else MAX_INPUT_BYTES
                 ):
                     raise ProbeError("invalid_request")
@@ -87,8 +99,13 @@ class ProbeServer:
                     # EOF or unsolicited bytes after the fixed body cancel the
                     # job immediately; the protocol requires the client to wait.
                     disconnected = asyncio.create_task(reader.read(1))
-                    operation = self.audio_padder if audio_pad else self.decoder
-                    check = asyncio.create_task(operation(path, expected_sha256=digest.hexdigest()))
+                    if audio_pad:
+                        operation = self.audio_padder(path, expected_sha256=digest.hexdigest())
+                    elif seconds is not None:
+                        operation = self.trimmer(path, expected_sha256=digest.hexdigest(), seconds=seconds)
+                    else:
+                        operation = self.decoder(path, expected_sha256=digest.hexdigest())
+                    check = asyncio.create_task(operation)
                     try:
                         done, _ = await asyncio.wait({disconnected, check}, return_when=asyncio.FIRST_COMPLETED)
                         if disconnected in done:
@@ -99,14 +116,15 @@ class ProbeServer:
                             if not task.done():
                                 task.cancel()
                         await asyncio.gather(disconnected, check, return_exceptions=True)
-                if not audio_pad:
+                if not audio_pad and seconds is None:
                     writer.write(message_bytes(encode_measurement(result)))
                     await writer.drain()
-                elif result is None:
+                elif audio_pad and result is None:
                     writer.write(message_bytes({"ok": True, "input_sha256": digest.hexdigest(), "size": 0}))
                     await writer.drain()
                 else:
-                    if not isinstance(result, bytes) or not 44 <= len(result) <= MAX_AUDIO_BYTES:
+                    minimum, maximum = (44, MAX_AUDIO_BYTES) if audio_pad else (16, MAX_TRIM_BYTES)
+                    if not isinstance(result, bytes) or not minimum <= len(result) <= maximum:
                         raise ProbeError("resource_limit")
                     writer.write(message_bytes({
                         "ok": True, "input_sha256": digest.hexdigest(),
