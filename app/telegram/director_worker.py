@@ -27,6 +27,8 @@ from app.media.playground_inputs import RUN_TTL, asset_url, check_inputs, detect
 from app.media.service import build_result_download_url
 from app.telegram.director import MAX_FILE, allowed, asset_for, build_body
 from app.telegram.models import DirectorAsset, DirectorRun
+from media_probe.client import pad_audio_bytes
+from media_probe.measurement import ProbeError
 
 logger = logging.getLogger(__name__)
 TERMINAL = {"completed", "failed", "cancelled", "timeout"}
@@ -82,6 +84,26 @@ async def claim(db):
     return run
 
 
+class AudioPreparationError(ValueError):
+    pass
+
+
+async def prepare_audio(content: bytes) -> bytes:
+    socket = get_settings().media_probe_socket
+    if not socket:
+        raise AudioPreparationError("audio_probe_unavailable")
+    # Busy means the isolated checker never started reading a body. Retry only
+    # this definitive pre-admission condition within a short local budget.
+    for attempt in range(4):
+        try:
+            return await pad_audio_bytes(content, socket_path=socket)
+        except ProbeError as exc:
+            if exc.code != "busy" or attempt == 3:
+                raise AudioPreparationError("audio_probe_failed") from exc
+            await asyncio.sleep(1 + attempt)
+    raise AudioPreparationError("audio_probe_failed")
+
+
 async def materialize(bot, db, run):
     urls = {}
     for ref in run.snapshot["refs"]:
@@ -99,6 +121,11 @@ async def materialize(bot, db, run):
         mime = detected_type(content)
         if not mime or mime.split("/", 1)[0] != asset.kind:
             raise ValueError("reference_type_not_supported")
+        if asset.kind == "audio" and run.snapshot.get("audio_pad") is True:
+            content = await prepare_audio(content)
+            mime = detected_type(content)
+            if mime not in {"audio/mpeg", "audio/wav"}:
+                raise AudioPreparationError("audio_probe_invalid_result")
         temporary = PlaygroundUpload(
             partner_id=run.partner_id, content=content, content_type=mime, expires_at=utc_now() + RUN_TTL
         )
@@ -190,7 +217,12 @@ async def process_claimed(bot, run_id):
             run = await db.get(DirectorRun, run_id)
             if run is None:
                 return
-            failure_text = "Не удалось подготовить сцену. Проверьте файлы, цену и баланс."
+            failure_text = (
+                "Не удалось подготовить аудиореференс. Проверьте MP3/WAV до 45 секунд "
+                "или попробуйте позже. Списания нет."
+                if isinstance(exc, AudioPreparationError)
+                else "Не удалось подготовить сцену. Проверьте файлы, цену и баланс."
+            )
         gen = await generation_for(db, run)
         if gen:
             run.generation_id, run.status = gen.id, "submitted"
