@@ -159,7 +159,11 @@ async def process_claimed(bot, run_id):
             snapshot = run.snapshot
             urls = await materialize(bot, db, run)
             protocol, body = build_body(
-                snapshot["kind"], snapshot["prompt"], snapshot["settings"], snapshot["refs"], urls
+                snapshot["kind"],
+                snapshot.get("request_prompt", snapshot["prompt"]),
+                snapshot["settings"],
+                snapshot["refs"],
+                urls,
             )
             partner = await active_owner(db, run)
             key = await db.scalar(

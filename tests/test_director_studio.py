@@ -145,6 +145,7 @@ async def test_real_telegram_flow_owner_files_persistent_scene_ordinals_and_conf
     run = await db_session.scalar(select(DirectorRun))
     assert run is not None, messages[-1].text
     assert run.status == "quoted" and run.snapshot["prompt"] == scene.prompt
+    assert run.snapshot["request_prompt"] == "@Image 1 — Max\n\n" + scene.prompt
     assert await db_session.scalar(select(Generation)) is None
     await feed(user=123, callback=f"d:confirm:{run.id}")
     await db_session.refresh(run)
@@ -342,6 +343,7 @@ async def test_video_worker_stages_ordered_private_refs_and_admits_native_debit_
             "name": scene.name,
             "kind": scene.kind,
             "prompt": scene.prompt,
+            "request_prompt": "@Image 1 — Max\n@Audio 1 — Dialogue\n\n" + scene.prompt,
             "settings": scene.settings,
             "refs": refs,
             "revision": 0,
@@ -366,7 +368,7 @@ async def test_video_worker_stages_ordered_private_refs_and_admits_native_debit_
     gen = await db_session.scalar(select(Generation))
     assert gen is not None and gen.status == "queued" and gen.actual_charge_rub is None
     assert gen.model_slug == "happywan"
-    assert gen.request_payload["native_body"]["prompt"] == "@Image 1 @Audio 1"
+    assert gen.request_payload["native_body"]["prompt"] == "@Image 1 — Max\n@Audio 1 — Dialogue\n\n@Image 1 @Audio 1"
     assert gen.request_payload["native_body"]["reference_images"][0]["url"].startswith("https://example.org")
     assert gen.request_payload["native_body"]["reference_audios"][0]["url"].startswith("https://example.org")
     assert "private-max" not in str(gen.request_payload) and "private-audio" not in str(gen.request_payload)
@@ -460,3 +462,93 @@ def test_photo_edit_contract_preserves_reference_order():
     )
     assert p == "images/edits"
     assert b["images"] == [{"image_url": "https://example.org/max"}, {"image_url": "https://example.org/lera"}]
+
+
+async def test_clear_audio_only_keeps_library_and_other_slots(cabinet, db_session):  # noqa: F811
+    from app.accounts.models import Partner
+    from app.telegram.models import DirectorAsset, DirectorScene
+
+    owner = Partner(telegram_id="999", company_name="Test", project_name="Test")
+    db_session.add(owner)
+    await db_session.flush()
+    assets = [
+        DirectorAsset(partner_id=owner.id, telegram_id="999", name=name, kind=kind, file_id=f"tg-{i}")
+        for i, (name, kind) in enumerate([("Max", "image"), ("Max", "audio"), ("clip", "video"), ("Lera", "audio")])
+    ]
+    db_session.add_all(assets)
+    await db_session.flush()
+    refs = [{"id": a.id, "kind": a.kind, "name": a.name} for a in assets]
+    scene = DirectorScene(
+        partner_id=owner.id, telegram_id="999", name="Scene", kind="video",
+        settings={"resolution": "720p", "aspect_ratio": "16:9", "duration": 8},
+        refs=refs, prompt="Scene prompt", revision=7
+    )
+    db_session.add(scene)
+    await db_session.commit()
+    feed, _ = cabinet
+    messages = await feed(user=999, callback=f"d:scene:{scene.id}")
+    assert any("Очистить аудиорефы" in str(m) for m in messages)
+    await feed(user=999, callback=f"d:clearaudio:{scene.id}:7")
+    await db_session.refresh(scene)
+    assert scene.refs == [refs[0], refs[2]]
+    assert scene.revision == 8 and scene.prompt == "Scene prompt"
+    assert len((await db_session.scalars(select(DirectorAsset))).all()) == 4
+    await feed(user=999, callback=f"d:add:{scene.id}:{assets[1].id}")
+    await feed(user=999, callback=f"d:clearaudio:{scene.id}:7")
+    await db_session.refresh(scene)
+    assert scene.refs == [refs[0], refs[2], refs[1]]
+    assert scene.revision == 9
+
+
+def test_request_prompt_matches_provider_arrays_and_preserves_input():
+    from app.telegram.director import request_prompt
+
+    refs = [
+        {"id": "i1", "kind": "image", "name": "Max"},
+        {"id": "a1", "kind": "audio", "name": "gena"},
+        {"id": "v1", "kind": "video", "name": "clip"},
+        {"id": "i2", "kind": "image", "name": "gena"},
+        {"id": "a2", "kind": "audio", "name": "max"},
+        {"id": "i3", "kind": "image", "name": "parking"},
+        {"id": "i4", "kind": "image", "name": "lera"},
+        {"id": "a3", "kind": "audio", "name": "lera"},
+    ]
+    text = "Макс выходит на улицу.\n@Image 1"
+    expected = (
+        "@Image 1 — Max\n@Image 2 — gena\n@Image 3 — parking\n@Image 4 — lera\n"
+        "@Video 1 — clip\n@Audio 1 — gena\n@Audio 2 — max\n@Audio 3 — lera\n\n" + text
+    )
+    assert request_prompt("video", text, refs) == expected
+    assert request_prompt("video", expected, refs) == expected
+    assert request_prompt("video", text, []) == text
+    assert request_prompt("video", "", refs) == ""
+    assert request_prompt("image", text, refs) == text
+    assert "@Audio" not in request_prompt("video", text, [r for r in refs if r["kind"] != "audio"])
+
+
+async def test_long_prompt_with_legend_refuses_quote_without_truncating(cabinet, db_session, monkeypatch):  # noqa: F811
+    from app.telegram.models import DirectorAsset, DirectorRun, DirectorScene
+    from tests.test_native_inference import setup
+
+    owner, _, upstream = await setup(
+        db_session, monkeypatch, lambda _: None, model="happywan", category="video",
+        rates=[("default", "720p", "second", Decimal("10"), Decimal(".058"))],
+    )
+    owner.telegram_id = "999"
+    asset = DirectorAsset(partner_id=owner.id, telegram_id="999", name="Max", kind="image", file_id="tg-max")
+    db_session.add(asset)
+    await db_session.flush()
+    scene = DirectorScene(
+        partner_id=owner.id, telegram_id="999", name="Scene", kind="video",
+        settings={"resolution": "720p", "aspect_ratio": "16:9", "duration": 8},
+        refs=[{"id": asset.id, "kind": asset.kind, "name": asset.name}], prompt="x" * 20000,
+    )
+    db_session.add(scene)
+    await db_session.commit()
+    feed, _ = cabinet
+    messages = await feed(user=999, callback=f"d:quote:{scene.id}")
+    assert "вместе с метками" in messages[-1].text
+    assert await db_session.scalar(select(DirectorRun)) is None
+    await db_session.refresh(scene)
+    assert scene.prompt == "x" * 20000
+    await upstream.aclose()
