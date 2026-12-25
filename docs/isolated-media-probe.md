@@ -84,8 +84,8 @@ do not make its own measurement trustworthy proof of provider billing.
 `Dockerfile.media-probe` builds a separate standard-library-only service image.
 It deliberately has no app dependencies, settings imports, keys, `.env` or DB
 credentials. A build requires an explicitly supplied immutable official
-`python:3.12-slim-trixie@sha256:…` base. The currently tested FFmpeg package is
-`7:7.1.5-0+deb13u1`, verified in the
+`python:3.12-slim-trixie@sha256:…` base. The combined release pins the Debian security update
+`7:7.1.6-0+deb13u1` ([DSA-6684-1](https://lists.debian.org/debian-security-announce/2026/msg00606.html)), verified in the
 [Debian package tracker](https://security-tracker.debian.org/tracker/source-package/ffmpeg).
 The tracker lists open issues in other FFmpeg components: do not describe this
 package or an unscanned image as vulnerability-free. Image/dependency scanning
