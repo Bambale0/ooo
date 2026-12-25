@@ -8,11 +8,13 @@ is a runtime verification gate, not evidence of provider-billing equivalence.
 import argparse
 import base64
 import hashlib
+import io
 import json
 import re
 import subprocess
 import time
 import uuid
+import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -29,16 +31,31 @@ OFFICIAL_BASE = (
 # never given any customer inputs. A short video and longer audio create the
 # adversarial timing-table fixture after a deterministic host-side byte mutation.
 GENERATOR = r"""
-import base64, json, pathlib, subprocess
+import base64, json, pathlib, subprocess, wave
 results = {}
 for name, video_seconds, audio_seconds in [('five',5,5),('twenty',20,20),('long_audio',1,4)]:
     path = pathlib.Path('/tmp') / (name + '.mp4')
     subprocess.run(['/usr/bin/ffmpeg','-v','error','-nostdin','-f','lavfi','-i',
         f'color=c=black:s=64x64:r=25:d={video_seconds}','-f','lavfi','-t',str(audio_seconds),
-        '-i','anullsrc=r=48000:cl=mono','-c:v','libx264','-preset','ultrafast',
+        '-i','anullsrc=r=48000:cl=mono',
+        *(['-vf',"drawbox=color=blue:t=fill:enable='gte(t,6)'"] if name == 'twenty' else []),
+        '-c:v','libx264','-preset','ultrafast',
         '-c:a','aac','-b:a','32k','-movflags','+faststart','-y',str(path)],
         check=True, capture_output=True, timeout=15)
     results[name] = base64.b64encode(path.read_bytes()).decode('ascii')
+for name, frames in [('audio_short', 50715), ('audio_normal', 132300)]:
+    path = pathlib.Path('/tmp') / (name + '.wav')
+    with wave.open(str(path), 'wb') as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(44100)
+        w.writeframes(b'\x00\x10' * frames)
+    results[name] = base64.b64encode(path.read_bytes()).decode('ascii')
+mp3 = pathlib.Path('/tmp/audio_short.mp3')
+subprocess.run(['/usr/bin/ffmpeg','-v','error','-y','-i','/tmp/audio_short.wav','-c:a','libmp3lame',str(mp3)],
+    check=True, capture_output=True, timeout=15)
+results['audio_mp3'] = base64.b64encode(mp3.read_bytes()).decode('ascii')
+pcm = subprocess.check_output(
+    ['/usr/bin/ffmpeg','-v','error','-i',str(mp3),'-c:a','pcm_s16le','-f','s16le','-'], timeout=15)
+results['audio_mp3_pcm'] = base64.b64encode(pcm).decode('ascii')
 print(json.dumps(results))
 """
 CLIENT = r"""
@@ -52,6 +69,46 @@ async def main():
         print(json.dumps(encode_measurement(result)))
     except ProbeError as exc:
         print(json.dumps({'ok':False, 'error':exc.code}))
+asyncio.run(main())
+"""
+
+AUDIO_CLIENT = r"""
+import asyncio, base64, json, sys
+from media_probe.client import pad_audio_bytes
+from media_probe.measurement import ProbeError
+async def main():
+    try:
+        result = await pad_audio_bytes(sys.stdin.buffer.read(20971521))
+        print(json.dumps({'ok':True, 'data':base64.b64encode(result).decode('ascii')}))
+    except ProbeError as exc:
+        print(json.dumps({'ok':False, 'error':exc.code}))
+asyncio.run(main())
+"""
+
+
+TRIM_CLIENT = r"""
+import asyncio, json, pathlib, subprocess, sys, tempfile
+from media_probe.client import trim_bytes
+from media_probe.trim import duration_from, metadata
+from media_probe.measurement import ProbeError
+async def main():
+    data = sys.stdin.buffer.read(20 * 1024 * 1024 + 1)
+    try:
+        await trim_bytes(data, seconds=21)
+    except ProbeError as exc:
+        assert exc.code == 'trim_too_short'
+    else:
+        raise AssertionError('short source was accepted')
+    output = await trim_bytes(data, seconds=14)
+    with tempfile.TemporaryDirectory() as work:
+        path = pathlib.Path(work) / 'tail.mp4'
+        path.write_bytes(output)
+        duration, _, audio = duration_from(await metadata(path), source=False)
+        assert abs(duration - 14) <= 0.1 and audio
+        pixel = subprocess.check_output(['/usr/bin/ffmpeg','-v','error','-i',str(path),'-vf','scale=1:1',
+                                         '-frames:v','1','-pix_fmt','rgb24','-f','rawvideo','-'],timeout=10)
+        assert pixel[2] > 200 and pixel[0] < 30
+    print(json.dumps({'ok': True, 'seconds': 14, 'audio': audio}))
 asyncio.run(main())
 """
 
@@ -455,10 +512,42 @@ def main():
             assert seconds * denominator <= numerator < (seconds + 1) * denominator
             assert result["audio_duration"] is not None
             print(f"Verified real UDS + full decode: {seconds}s synthetic H.264/AAC", flush=True)
+        trim_result = run(["docker", "run", "--rm", "-i", *hardened(), "--mount",
+                           f"type=volume,source={volume},target=/run/media-probe,readonly",
+                           "--entrypoint", "python", image, "-c", TRIM_CLIENT],
+                          data=fixtures["twenty"], timeout=100).stdout
+        assert json.loads(trim_result) == {"ok": True, "seconds": 14, "audio": True}
+        print("Verified isolated UDS tail trim and preserved audio", flush=True)
         result = measure(compress_audio_timing(fixtures["long_audio"]))
         assert result == {"ok": False, "error": "inconsistent_timing"}, result
         assert measure(fixtures["five"][:-100])["ok"] is False
         assert measure(b"#EXTM3U\nhttps://169.254.169.254/\n")["ok"] is False
+        def pad_audio(data):
+            # Real NMA1 transport and isolated native decoding in the exact image.
+            time.sleep(0.15)
+            return json.loads(run(
+                ["docker", "run", "--rm", "-i", *hardened(), "--mount",
+                 f"type=volume,source={volume},target=/run/media-probe,readonly",
+                 "--entrypoint", "python", image, "-c", AUDIO_CLIENT],
+                data=data, timeout=50,
+            ).stdout)
+
+        normal = pad_audio(fixtures["audio_normal"])
+        assert normal["ok"] and base64.b64decode(normal["data"]) == fixtures["audio_normal"]
+        for name in ("audio_short", "audio_mp3"):
+            result = pad_audio(fixtures[name])
+            assert result["ok"], result
+            with wave.open(io.BytesIO(base64.b64decode(result["data"])), "rb") as w:
+                assert w.getnframes() == 105840 and w.getframerate() == 44100 and w.getnchannels() == 1
+                pcm = w.readframes(w.getnframes())
+            if name == "audio_mp3":
+                original = fixtures["audio_mp3_pcm"]
+            else:
+                with wave.open(io.BytesIO(fixtures[name]), "rb") as w:
+                    original = w.readframes(w.getnframes())
+            assert pcm[:len(original)] == original and not any(pcm[len(original):])
+        assert pad_audio(b"#EXTM3U\nhttps://169.254.169.254/\n")["ok"] is False
+        print("Verified isolated short MP3/WAV padding, exact decoded speech and unchanged normal audio", flush=True)
         # A subsequent valid job proves rejection did not poison the single slot.
         assert measure(fixtures["five"])["ok"] is True
         run(

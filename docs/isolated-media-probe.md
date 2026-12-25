@@ -14,8 +14,8 @@ priming and the entire final padded AAC frame are retained conservatively. A
 nominal five-second video with audio can therefore round up to six seconds. The
 caller rounds each component upward without binary floating-point money math.
 
-Nothing is trimmed, padded, resampled, remuxed, re-encoded into an output asset,
-or altered in the uploaded input. FFmpeg's full-decode null sink creates no media
+The NMP1 measurement operation never trims, pads, resamples, remuxes,
+re-encodes into an output asset or alters uploaded input. FFmpeg's full-decode null sink creates no media
 file. SHA-256 before and after decoding must match the exact staged/uploaded bytes.
 
 ## Boundary
@@ -84,8 +84,8 @@ do not make its own measurement trustworthy proof of provider billing.
 `Dockerfile.media-probe` builds a separate standard-library-only service image.
 It deliberately has no app dependencies, settings imports, keys, `.env` or DB
 credentials. A build requires an explicitly supplied immutable official
-`python:3.12-slim-trixie@sha256:…` base. The currently tested FFmpeg package is
-`7:7.1.5-0+deb13u1`, verified in the
+`python:3.12-slim-trixie@sha256:…` base. The combined release pins the Debian security update
+`7:7.1.6-0+deb13u1` ([DSA-6684-1](https://lists.debian.org/debian-security-announce/2026/msg00606.html)), verified in the
 [Debian package tracker](https://security-tracker.debian.org/tracker/source-package/ffmpeg).
 The tracker lists open issues in other FFmpeg components: do not describe this
 package or an unscanned image as vulnerability-free. Image/dependency scanning
@@ -149,3 +149,45 @@ Relevant external references: [FFprobe](https://ffmpeg.org/ffprobe.html),
 The workflow does not perform a vulnerability scan of the built image. A scan
 and reachability review of the exact deployment-image digest remain explicit
 release gates in addition to the runtime tests.
+
+
+## Private audio-padding operation (NMA1)
+
+A separate request magic `NMA1` accepts only 16 bytes–20 MiB of local MP3 or
+WAV; the framing and SHA-256 pinning are shared with NMP1, and no caller
+parameters are added. The broker selects only the MP3 or WAV demuxer based
+on the narrow accepted header; the MP3 and PCM decoder whitelist and the
+local-file input protocol are constants. One audio stream, no cover image
+or video, mono/stereo, 8–96 kHz, fully decoded signed 16-bit PCM, strictly
+bounded by 45 seconds. The encoded source is preserved for decoded durations
+at least 2 seconds. For a shorter clip, the broker creates an in-memory
+WAV at the same sample rate and channel count, with the original decoded
+PCM followed by zeros up to 2.4 seconds. No native parser receives a writeable
+file path or unrestricted filter. Result response binds the input and output
+SHA-256 and length, or size zero for unchanged input. Failure, timeout and
+unknown data do not fall back to the original short audio before admission.
+The existing NMP1 path, its financial meaning, and the isolation boundary
+are unchanged. The separate activation flag defaults off.
+
+The expanded MP3/WAV decoder reachability requires exact image vulnerability
+scan and review before activation; no network, application credentials or
+additional capabilities are authorized. The runtime smoke tests real short
+MP3 and WAV, unchanged normal audio, original decoded samples, exact silence,
+rejection and continued NMP1 operation inside the isolated container.
+
+## Separate director tail operation (NMT1)
+
+The optional Director-only operation uses a new magic NMT1, the existing length
+and SHA-256 header, followed by one unsigned byte (2–45 seconds), before the
+ready/error response. Input and output are capped at 20 MiB. No paths, URLs,
+codec options or arbitrary arguments are accepted. It uses the same exclusive
+slot, 45-second deadline, native write-denied sandbox, cancellation and private
+tmpfs cleanup. The trusted broker hashes the output and streams metadata and
+bounded bytes; the client verifies both hashes. Input must be a self-contained
+H.264 MP4/MOV, at most five minutes with optional AAC audio. Fixed accurate
+seek and encode produces a separate fragmented MP4; bounded metadata verifies
+video duration and audio presence. The original is never changed. This does
+not modify the NMP1 measurement/financial contract or bypass the conservative
+reference reserve. A too-short or invalid file fails closed without generation.
+The image smoke exercises the actual 20 → 14-second cut through the socket
+and checks the first frame and audio. No paid provider test is implied.

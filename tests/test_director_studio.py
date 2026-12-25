@@ -1,6 +1,7 @@
 from datetime import timedelta
 from decimal import Decimal
 
+import pytest
 from sqlalchemy import select
 
 from app.telegram.ui import home_keyboard
@@ -264,7 +265,8 @@ async def test_actual_native_image_run_bills_once_and_saves_generated_reference(
     await upstream.aclose()
 
 
-async def test_video_worker_stages_ordered_private_refs_and_admits_native_debit_once(db_session, monkeypatch):
+@pytest.mark.parametrize("pad_case", ["legacy", "pad", "failure"])
+async def test_video_worker_stages_ordered_private_refs_and_admits_native_debit_once(db_session, monkeypatch, pad_case):
     import io
     import wave
     from contextlib import asynccontextmanager
@@ -308,7 +310,7 @@ async def test_video_worker_stages_ordered_private_refs_and_admits_native_debit_
         w.setnchannels(1)
         w.setsampwidth(2)
         w.setframerate(16000)
-        w.writeframes(b"\0" * 64000)
+        w.writeframes(b"\0" * (64000 if pad_case == "legacy" else 32000))
     assets = [
         DirectorAsset(partner_id=owner.id, telegram_id="999", name="Max", kind="image", file_id="private-max"),
         DirectorAsset(partner_id=owner.id, telegram_id="999", name="Dialogue", kind="audio", file_id="private-audio"),
@@ -344,6 +346,7 @@ async def test_video_worker_stages_ordered_private_refs_and_admits_native_debit_
             "kind": scene.kind,
             "prompt": scene.prompt,
             "request_prompt": "@Image 1 — Max\n@Audio 1 — Dialogue\n\n" + scene.prompt,
+            "audio_pad": pad_case != "legacy",
             "settings": scene.settings,
             "refs": refs,
             "revision": 0,
@@ -363,9 +366,34 @@ async def test_video_worker_stages_ordered_private_refs_and_admits_native_debit_
         destination.write({"private-max": pic.getvalue(), "private-audio": audio.getvalue()}[file_id])
 
     bot.download.side_effect = download
+    padded = io.BytesIO()
+    with wave.open(padded, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(b"\0" * 76800)
+    original_audio = audio.getvalue()
+    from media_probe.measurement import ProbeError
+
+    async def pad(data, *, socket_path):
+        assert data == original_audio and socket_path == "/mock/probe.sock"
+        if pad_case == "failure":
+            raise ProbeError("invalid_media")
+        return padded.getvalue()
+
+    probe = AsyncMock(side_effect=pad)
+    monkeypatch.setattr("app.telegram.director_worker.pad_audio_bytes", probe)
+    monkeypatch.setattr(settings, "media_probe_socket", "/mock/probe.sock")
     rid = (await claim(db_session)).id
     await process_claimed(bot, rid)
     gen = await db_session.scalar(select(Generation))
+    if pad_case == "failure":
+        assert gen is None and run.status == "failed"
+        assert probe.await_count == 1
+        assert "Списания нет" in bot.send_message.call_args.args[1]
+        await upstream.aclose()
+        return
+    assert probe.await_count == int(pad_case == "pad")
     assert gen is not None and gen.status == "queued" and gen.actual_charge_rub is None
     assert gen.model_slug == "happywan"
     assert gen.request_payload["native_body"]["prompt"] == "@Image 1 — Max\n@Audio 1 — Dialogue\n\n@Image 1 @Audio 1"
@@ -374,6 +402,10 @@ async def test_video_worker_stages_ordered_private_refs_and_admits_native_debit_
     assert "private-max" not in str(gen.request_payload) and "private-audio" not in str(gen.request_payload)
     uploads = (await db_session.scalars(select(PlaygroundUpload))).all()
     assert len(uploads) == 2 and all(u.partner_id == owner.id for u in uploads)
+    audio_upload = next(u for u in uploads if u.content_type == "audio/wav")
+    await db_session.refresh(audio_upload, ["content"])
+    assert audio_upload.content == (padded.getvalue() if pad_case == "pad" else original_audio)
+    assert audio.getvalue() == original_audio
     assert bot.download.await_count == 2
     await process_claimed(bot, rid)
     assert len((await db_session.scalars(select(Generation))).all()) == 1 and bot.download.await_count == 2
@@ -552,3 +584,91 @@ async def test_long_prompt_with_legend_refuses_quote_without_truncating(cabinet,
     await db_session.refresh(scene)
     assert scene.prompt == "x" * 20000
     await upstream.aclose()
+
+
+async def test_video_tail_edit_is_slot_specific_and_invalidates_quote(cabinet, db_session, monkeypatch):  # noqa: F811
+    from app.accounts.models import Partner
+    from app.infrastructure.config import get_settings
+    from app.telegram.models import DirectorAsset, DirectorScene
+
+    monkeypatch.setattr(get_settings(), 'admin_telegram_id', '999')
+    from app.telegram import director
+    monkeypatch.setattr(director, 'trim_enabled', lambda: True, raising=False)
+    p = Partner(telegram_id='999', company_name='Owner', project_name='Project')
+    db_session.add(p)
+    await db_session.flush()
+    asset = DirectorAsset(partner_id=p.id, telegram_id='999', name='Episode', kind='video', file_id='tg-original')
+    db_session.add(asset)
+    await db_session.flush()
+    ref = {'id':asset.id, 'kind':'video', 'name':'Episode'}
+    scene = DirectorScene(partner_id=p.id, telegram_id='999', name='Scene', kind='video',
+                          refs=[dict(ref),dict(ref)], settings={'duration':8,'resolution':'720p','aspect_ratio':'16:9'})
+    db_session.add(scene)
+    await db_session.commit()
+    sid, rev = scene.id, scene.revision
+    feed, _ = cabinet
+    await feed(user=999, callback=f'd:trim:{sid}:{rev}:1')
+    await feed(user=999, text='14')
+    await db_session.refresh(scene)
+    assert scene.refs[0] == ref
+    assert scene.refs[1] == {**ref,'tail_seconds':14}
+    assert scene.revision == rev + 1 and scene.settings['duration'] == 8
+    await db_session.refresh(asset)
+    assert asset.file_id == 'tg-original'
+    # Old callback cannot modify the updated slot.
+    await feed(user=999, callback=f'd:trim:{sid}:{rev}:0')
+    await feed(user=999, text='12')
+    await db_session.refresh(scene)
+    assert scene.refs[0] == ref
+
+
+async def test_materialize_distinct_video_tails_and_never_falls_back(db_session, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    import pytest
+
+    from app.accounts.models import Partner
+    from app.infrastructure.config import get_settings
+    from app.media.models import PlaygroundUpload
+    from app.telegram.director import build_body, reference_key
+    from app.telegram.director_worker import materialize
+    from app.telegram.models import DirectorAsset
+    from media_probe.measurement import ProbeError
+
+    owner = Partner(telegram_id="999", company_name="Owner", project_name="Test")
+    db_session.add(owner)
+    await db_session.flush()
+    asset = DirectorAsset(partner_id=owner.id, telegram_id="999", name="episode", kind="video", file_id="private-video")
+    db_session.add(asset)
+    await db_session.commit()
+    original = b"\x00\x00\x00\x20ftypisomoriginal"
+    cropped = b"\x00\x00\x00\x20ftypisomcropped"
+    ref = {"id": asset.id, "kind": "video", "name": "episode"}
+    tail = {**ref, "tail_seconds": 14}
+    run = SimpleNamespace(partner_id=owner.id, telegram_id="999", snapshot={"refs": [ref, tail, tail]})
+    monkeypatch.setattr(get_settings(), "public_api_base_url", "https://example.org")
+    monkeypatch.setattr(get_settings(), "media_probe_socket", "/unused")
+    monkeypatch.setattr(get_settings(), "telegram_director_trim_enabled", True)
+    cut = AsyncMock(return_value=cropped)
+    monkeypatch.setattr("app.telegram.director_worker.trim_bytes", cut)
+    bot = AsyncMock()
+
+    async def download(file_id, destination, **kwargs):
+        assert file_id == "private-video"
+        destination.write(original)
+
+    bot.download.side_effect = download
+    urls = await materialize(bot, db_session, run)
+    assert urls[reference_key(ref)] != urls[reference_key(tail)]
+    cut.assert_awaited_once_with(original, seconds=14, socket_path="/unused")
+    _, body = build_body("video", "@Video 2", {"resolution": "720p", "aspect_ratio": "16:9", "duration": 8},
+                         run.snapshot["refs"], urls)
+    assert body["reference_videos"] == [{"url": urls[reference_key(r)]} for r in run.snapshot["refs"]]
+    uploads = (await db_session.scalars(select(PlaygroundUpload.content))).all()
+    assert set(uploads) == {original, cropped}
+    cut.side_effect = ProbeError("unavailable")
+    run.snapshot["refs"] = [tail]
+    with pytest.raises(ProbeError, match="unavailable"):
+        await materialize(bot, db_session, run)
+    assert len((await db_session.scalars(select(PlaygroundUpload))).all()) == 2

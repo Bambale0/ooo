@@ -32,6 +32,7 @@ jobs:
         run: >-
           python -m pytest -q tests/test_media_probe_socket.py
           tests/test_media_probe_memory_transport.py tests/test_media_probe_measurement.py
+          tests/test_media_probe_audio_pad.py tests/test_media_probe_trim.py
           tests/test_media_probe_isolation.py tests/test_media_probe_seccomp.py
       - name: Build immutable-base image and verify isolated decoder over Unix socket
         # This resolves the public official Python digest and prints it in the

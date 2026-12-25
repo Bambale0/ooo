@@ -28,6 +28,7 @@ ERROR_CODES = frozenset(
         "hash_mismatch",
         "decode_failed",
         "cancelled",
+        "trim_too_short",
     }
 )
 

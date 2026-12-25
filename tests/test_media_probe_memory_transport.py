@@ -250,3 +250,22 @@ async def test_external_cancellation_is_not_swallowed_by_stalled_close(memory_se
         with pytest.raises(asyncio.CancelledError):
             await task
     assert asyncio.get_running_loop().time() - cancelled_at < 0.1
+
+
+async def test_tail_binary_protocol_returns_only_transformed_copy(memory_service):
+    from media_probe.client import trim_bytes
+
+    server, _ = memory_service
+    transformed = b"trimmed fixture bytes" * 5000
+
+    async def trimmer(path, *, expected_sha256, seconds):
+        assert path.read_bytes() == DATA and expected_sha256 == SHA and seconds == 14
+        return transformed
+
+    server.trimmer = trimmer
+    assert await trim_bytes(DATA, seconds=14) == transformed
+    await wait_until(lambda: server.active.done())
+    assert list(server.work_root.iterdir()) == []
+    with pytest.raises(ProbeError, match="invalid_request"):
+        await trim_bytes(DATA, seconds=46)
+    assert (await measure()).duration == 5
