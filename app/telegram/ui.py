@@ -46,7 +46,7 @@ def keyboard(*buttons: tuple[str, str], back: str | None = "main_menu") -> Inlin
     return builder.adjust(1).as_markup()
 
 
-def home_keyboard(*, admin: bool = False) -> InlineKeyboardMarkup:
+def home_keyboard(*, admin: bool = False, director: bool = False) -> InlineKeyboardMarkup:
     """Mobile-first bot actions; Studio only launches from native Telegram controls."""
     builder = InlineKeyboardBuilder()
     actions = [
@@ -59,11 +59,13 @@ def home_keyboard(*, admin: bool = False) -> InlineKeyboardMarkup:
         (t('button.support'), "5465300082628763143", "support"),
         (t('button.more'), "5449428597922079323", "more_menu"),
     ]
+    if admin or director:
+        actions.append(("🎬 Режиссёр", None, "d:home"))
     if admin:
         actions.append(("Администратор", "5330115548900501467", "admin_menu"))
     for label, icon_id, callback in actions:
         builder.button(text=label, icon_custom_emoji_id=icon_id, callback_data=callback, style="primary")
-    builder.adjust(1, 2, 2, 2, 1, *([1] if admin else []))
+    builder.adjust(1, 2, 2, 2, 1, *([1] if admin or director else []), *([1] if admin else []))
     return builder.as_markup()
 
 

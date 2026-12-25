@@ -1,5 +1,7 @@
+import asyncio
+import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request, Response, status
 from fastapi.responses import JSONResponse
@@ -23,9 +25,30 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     infrastructure_state.APP_REVISION = infrastructure_state._load_revision()
     require_production_config()
     configure_logging()
+    # The API process owns the existing generated-image volume and isolated
+    # media-probe socket. Director submissions reuse native inference here,
+    # not Telegram polling and not a second media/storage/accounting stack.
+    director_bot = None
+    director_task = None
+    if get_settings().telegram_bot_token:
+        from app.telegram.app import create_bot
+        from app.telegram.director_worker import director_loop
+
+        try:
+            director_bot = create_bot()
+        except Exception as exc:
+            logging.getLogger(__name__).warning("director_bot_unavailable", extra={"error_type": type(exc).__name__})
+        if director_bot:
+            director_task = asyncio.create_task(director_loop(director_bot))
     try:
         yield
     finally:
+        if director_task:
+            director_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await director_task
+        if director_bot:
+            await director_bot.session.close()
         await close_crypto_pay_client()
         await close_lava_top_client()
         await close_provider_http_clients()
