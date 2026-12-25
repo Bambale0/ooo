@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     telegram_bot_username: str | None = None
     telegram_english_enabled: bool = False
     telegram_director_public_enabled: bool = False
+    telegram_director_audio_pad_enabled: bool = False
     yandex_client_id: str | None = None
     yandex_client_secret: SecretStr | None = None
     yandex_callback_url: str | None = None
