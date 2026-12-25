@@ -15,7 +15,14 @@ requires a separate rollout decision and an English localization pass.
   its number, remove, copy a scene, set duration 2–45 s, resolution and ratio.
   The original prompt can be entered in several messages, up to 20,000
   characters; the screen previews it without truncating the actual request.
-  Audio is a native reference, not a promise of bit-exact audio overlay.
+  New video quotes freeze a provider-visible legend of the selected reference
+  names, e.g. `@Image 1 — Max`, `@Audio 1 — voice`, before the original prompt.
+  Numbering follows the respective provider arrays. The final prompt including
+  this legend must fit 20,000 characters; the source is never truncated.
+  **🔇 Очистить аудиорефы** removes all audio slots from the selected draft
+  without deleting files from the library, modifying images/video, or changing
+  any previously confirmed run. Audio is a native reference, not a promise of
+  bit-exact audio overlay.
 - **Создать фотореференс**: Nano Banana 2.1 text-to-image or image edit using
   the same library. Successful compatible photo results are sent as original
   documents and added to the owner's library. Video results are sent as video
