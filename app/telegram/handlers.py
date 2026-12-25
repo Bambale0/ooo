@@ -227,7 +227,7 @@ async def home(event, db, dialog) -> None:
         await show(
             event,
             t('home.welcome' , partner.balance_rub),
-            home_keyboard(admin=is_admin(actor(event))),
+            home_keyboard(admin=is_admin(actor(event)), director=get_settings().telegram_director_public_enabled),
             parse_mode="HTML",
         )
     else:
@@ -291,6 +291,11 @@ async def handle_callback(event, db, dialog) -> None:
         reset(dialog)
     if data == "main_menu":
         await home(event, db, dialog)
+        return
+    if data.startswith("d:"):
+        from app.telegram.director import handle_callback as director_callback
+
+        await director_callback(event, db, dialog, data)
         return
     if data.startswith("dev:"):
         from app.telegram.development import handle_callback as development_callback
@@ -1008,6 +1013,11 @@ async def handle_message(event, db, dialog) -> None:
         return
     user = actor(event)
     state = dialog.state
+    if state.startswith("director_"):
+        from app.telegram.director import handle_message as director_message
+
+        await director_message(event, db, dialog, value)
+        return
     if state.startswith("admin_") and not is_admin(user):
         reset(dialog)
         raise HTTPException(403, "admin_required")

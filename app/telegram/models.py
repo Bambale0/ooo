@@ -102,3 +102,56 @@ class TrialEntitlement(Base):
     # Intentionally independent of Partner: deletion/re-registration never resets it.
     telegram_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     used: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+def _director_id():
+    from uuid import uuid4
+
+    return uuid4().hex[:16]
+
+
+class DirectorAsset(Base):
+    """Private reusable Telegram file handle; no persistent public media URL."""
+
+    __tablename__ = "director_assets"
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default=_director_id)
+    partner_id: Mapped[str] = mapped_column(ForeignKey("partners.id", ondelete="CASCADE"), index=True)
+    telegram_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    file_id: Mapped[str] = mapped_column(Text, nullable=False)
+    telegram_media: Mapped[str] = mapped_column(String(10), nullable=False, default="document")
+    byte_size: Mapped[int | None] = mapped_column(Integer)
+    source_generation_id: Mapped[str | None] = mapped_column(String(36), unique=True)
+    created_at: Mapped[object] = utc_created_at()
+
+
+class DirectorScene(Base):
+    __tablename__ = "director_scenes"
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default=_director_id)
+    partner_id: Mapped[str] = mapped_column(ForeignKey("partners.id", ondelete="CASCADE"), index=True)
+    telegram_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    prompt: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    refs: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    settings: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[object] = utc_created_at()
+
+
+class DirectorRun(Base):
+    __tablename__ = "director_runs"
+    id: Mapped[str] = uuid_pk()
+    partner_id: Mapped[str] = mapped_column(ForeignKey("partners.id", ondelete="CASCADE"), index=True)
+    telegram_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    scene_id: Mapped[str] = mapped_column(ForeignKey("director_scenes.id", ondelete="CASCADE"), index=True)
+    api_key_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    snapshot: Mapped[dict] = mapped_column(JSON, nullable=False)
+    estimate_rub: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="quoted", index=True)
+    generation_id: Mapped[str | None] = mapped_column(String(36), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[object] = utc_created_at()
