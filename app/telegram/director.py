@@ -300,6 +300,7 @@ async def quote_scene(event, db, dialog, partner, user, scene):
             "kind": scene.kind,
             "prompt": scene.prompt,
             "request_prompt": wire_prompt,
+            "audio_pad": bool(scene.kind == "video" and get_settings().telegram_director_audio_pad_enabled),
             "settings": dict(scene.settings),
             "refs": list(scene.refs),
             "revision": scene.revision,
@@ -308,9 +309,12 @@ async def quote_scene(event, db, dialog, partner, user, scene):
     db.add(run)
     await db.flush()
     state(dialog)
+    audio_notice = ("Короткие аудиорефы автоматически дополняются тишиной до 2,4 с.\n"
+                    if run.snapshot["audio_pad"] and any(r["kind"] == "audio" for r in scene.refs) else "")
     await show(
         event,
         f"Предварительная стоимость / верхняя оценка: {amount:.2f} ₽.\n"
+        f"{audio_notice}"
         "Оплата по фактическому использованию.\nЗапустить эту версию сцены?",
         keyboard(("🎬 Создать", f"d:confirm:{run.id}"), back=f"d:scene:{scene.id}"),
     )
