@@ -11,6 +11,14 @@ from media_probe.measurement import MAX_DURATION, Measurement, ProbeError, integ
 MAGIC = b"NMP1"
 AUDIO_PAD_MAGIC = b"NMA1"
 MAX_AUDIO_BYTES = 20 * 1024 * 1024
+TRIM_MAGIC = b"NMT1"
+TRIM_LENGTH = struct.Struct("!B")
+MAX_TRIM_BYTES = 20 * 1024 * 1024
+
+
+def valid_trim_seconds(value: object) -> bool:
+    return type(value) is int and 2 <= value <= 45
+
 HEADER = struct.Struct("!4sI32s")
 LENGTH = struct.Struct("!I")
 MAX_RESPONSE_BYTES = 1024
