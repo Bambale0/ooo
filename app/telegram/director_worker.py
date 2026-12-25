@@ -25,9 +25,9 @@ from app.infrastructure.retry import utc_now
 from app.media.models import PlaygroundUpload
 from app.media.playground_inputs import RUN_TTL, asset_url, check_inputs, detected_type
 from app.media.service import build_result_download_url
-from app.telegram.director import MAX_FILE, allowed, asset_for, build_body
+from app.telegram.director import MAX_FILE, allowed, asset_for, build_body, reference_key, trim_enabled
 from app.telegram.models import DirectorAsset, DirectorRun
-from media_probe.client import pad_audio_bytes
+from media_probe.client import pad_audio_bytes, trim_bytes
 from media_probe.measurement import ProbeError
 
 logger = logging.getLogger(__name__)
@@ -107,7 +107,8 @@ async def prepare_audio(content: bytes) -> bytes:
 async def materialize(bot, db, run):
     urls = {}
     for ref in run.snapshot["refs"]:
-        if ref["id"] in urls:
+        key = reference_key(ref)
+        if key in urls:
             continue
         asset = await asset_for(db, run.partner_id, run.telegram_id, ref["id"])
         if asset is None or asset.kind != ref["kind"]:
@@ -126,12 +127,20 @@ async def materialize(bot, db, run):
             mime = detected_type(content)
             if mime not in {"audio/mpeg", "audio/wav"}:
                 raise AudioPreparationError("audio_probe_invalid_result")
+        if ref.get("tail_seconds") is not None:
+            socket = get_settings().media_probe_socket
+            if not trim_enabled() or not socket:
+                raise ProbeError("unavailable")
+            content = await trim_bytes(content, seconds=ref["tail_seconds"], socket_path=socket)
+            mime = detected_type(content)
+            if mime != "video/mp4":
+                raise ProbeError("invalid_media")
         temporary = PlaygroundUpload(
             partner_id=run.partner_id, content=content, content_type=mime, expires_at=utc_now() + RUN_TTL
         )
         db.add(temporary)
         await db.flush()
-        urls[ref["id"]] = asset_url(temporary)
+        urls[key] = asset_url(temporary)
         # Persist only short-lived media, one file at a time; no large in-memory batch.
         await db.commit()
     return urls
@@ -223,6 +232,11 @@ async def process_claimed(bot, run_id):
                 if isinstance(exc, AudioPreparationError)
                 else "Не удалось подготовить сцену. Проверьте файлы, цену и баланс."
             )
+            if isinstance(exc, ProbeError) and not started:
+                failure_text = ("Видеореференс короче выбранного фрагмента. Укажите меньше секунд."
+                                if exc.code == "trim_too_short" else
+                                "Не удалось обрезать видеореференс. Проверьте файл или выберите другой фрагмент.")
+                failure_text += " Генерация не запускалась, списания нет."
         gen = await generation_for(db, run)
         if gen:
             run.generation_id, run.status = gen.id, "submitted"
