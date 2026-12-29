@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "neironych-sdk"
+version = "0.1.0a1"
+description = "Early Neironych public API client"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["httpx>=0.28,<1"]
+
+[tool.setuptools.packages.find]
+include = ["neironych_sdk*"]
