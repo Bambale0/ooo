@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
 from app.accounts import models as account_models  # noqa: F401
+from app.acquisition import models as acquisition_models  # noqa: F401
 from app.billing import models as billing_models  # noqa: F401
 from app.broadcasts import models as broadcast_models  # noqa: F401
 from app.catalog import models as catalog_models  # noqa: F401
