@@ -1,0 +1,39 @@
+name: Public API examples
+on:
+  pull_request:
+    paths:
+      - examples/api-quickstart/**
+      - .github/workflows/api-quickstart.yml
+  push:
+    branches: [main]
+    paths:
+      - examples/api-quickstart/**
+      - .github/workflows/api-quickstart.yml
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: examples/api-quickstart
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: python -m unittest -v
+      - run: node --test test_live_request.ts
+      - run: bash test_live_request.sh
+      - name: Test the independent public export
+        run: |
+          python export_public.py "$RUNNER_TEMP/public-api-examples"
+          cd "$RUNNER_TEMP/public-api-examples"
+          test ! -e .git && test ! -e live_request.py && test -f .env.example
+          python -m unittest -v
