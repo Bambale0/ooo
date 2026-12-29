@@ -1,0 +1,73 @@
+{
+  "name": "Neironych: chat generation (manual template)",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "8c702057-2678-4efb-82a2-7e1b30996cc3",
+      "name": "When manually executed",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.example.invalid/v1/chat/completions",
+        "options": {
+          "timeout": 60000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "REPLACE_WITH_PERSISTED_OPERATION_KEY"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"model\": \"REPLACE_WITH_MODEL_ID\", \"messages\": [{\"role\": \"user\", \"content\": \"Say hello.\"}], \"stream\": false}"
+      },
+      "id": "3da7e807-fad8-4726-bc03-2c2a0007d4ee",
+      "name": "Submit chat request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        260,
+        0
+      ],
+      "retryOnFail": false
+    }
+  ],
+  "connections": {
+    "When manually executed": {
+      "main": [
+        [
+          {
+            "node": "Submit chat request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": false,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none"
+  },
+  "active": false
+}
