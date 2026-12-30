@@ -224,10 +224,12 @@ async def home(event, db, dialog) -> None:
     reset(dialog)
     partner = await partner_for(db, actor(event))
     if partner:
+        from app.telegram.director import allowed as director_allowed
+
         await show(
             event,
             t('home.welcome' , partner.balance_rub),
-            home_keyboard(admin=is_admin(actor(event)), director=get_settings().telegram_director_public_enabled),
+            home_keyboard(admin=is_admin(actor(event)), director=director_allowed(actor(event))),
             parse_mode="HTML",
         )
     else:

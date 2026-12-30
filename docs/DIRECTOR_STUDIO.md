@@ -1,9 +1,15 @@
 # Director studio — text Telegram bot
 
 In the existing API cabinet, an administrator with an active partner account can
-open **🎬 Режиссёр**. The first rollout is administrator-only;
-`TELEGRAM_DIRECTOR_PUBLIC_ENABLED=false` by default. Opening for all partners
-requires a separate rollout decision and an English localization pass.
+open **🎬 Режиссёр**. The default rollout is administrator-only;
+`TELEGRAM_DIRECTOR_PUBLIC_ENABLED=false` by default. For individual active
+partners, set `TELEGRAM_DIRECTOR_ALLOWED_IDS` to a comma-separated list of
+exact Telegram user IDs in the private host environment shared by API and
+Telegram, then recreate both services on the verified release. This grants
+only director access, not administrator privileges or model entitlements.
+Remove an ID to revoke the pilot access; existing tenant-owned materials
+are retained. Opening for all partners requires a separate rollout decision
+and an English localization pass.
 
 - **Моя библиотека**: attach photo, video and MP3/WAV files, then name them.
   An album or multiple files can be named successively. PostgreSQL retains the

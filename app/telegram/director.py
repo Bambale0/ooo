@@ -40,7 +40,9 @@ STATUS = {
 
 
 def allowed(telegram_id):
-    return is_admin(telegram_id) or get_settings().telegram_director_public_enabled
+    settings = get_settings()
+    allowed_ids = {value.strip() for value in settings.telegram_director_allowed_ids.split(",") if value.strip()}
+    return is_admin(telegram_id) or settings.telegram_director_public_enabled or telegram_id in allowed_ids
 
 
 def trim_enabled():
