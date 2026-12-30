@@ -1,5 +1,7 @@
 import base64
 import io
+import tempfile
+from typing import BinaryIO
 
 from PIL import Image
 
@@ -20,20 +22,45 @@ def _nano_banana_3_8k(body: dict) -> bool:
     return body.get("model") == "nano-banana-3" and image_resolution(body) == "8K"
 
 
-def open_generated_raster(content: bytes) -> Image.Image:
+def open_generated_raster(content: bytes | BinaryIO) -> Image.Image:
     # Let the installed raster decoders discover the encoding. EPS uses an
     # external PostScript interpreter on load, not an in-process raster decoder.
     Image.init()
-    return Image.open(io.BytesIO(content), formats=[codec for codec in Image.ID if codec != "EPS"])
+    source = io.BytesIO(content) if isinstance(content, bytes) else content
+    source.seek(0)
+    return Image.open(source, formats=[codec for codec in Image.ID if codec != "EPS"])
 
 
 def _valid_profile_image_bounds(body: dict, width: int, height: int) -> bool:
-    if min(width, height) < 1:
-        return False
-    if _nano_banana_3_8k(body):
-        # The provider can emit 10880x6120 regardless of encoding.
-        return width * height <= 70_000_000 and max(width, height) <= 16_384
-    return width * height <= get_settings().media_image_max_pixels
+    # Do not impose a model-, tier- or aspect-ratio-specific output limit.
+    # Only retain the decoder's decompression safety budget (not a file-size policy).
+    return min(width, height) >= 1 and width * height <= (Image.MAX_IMAGE_PIXELS or 89_478_485)
+
+
+def _verified_raster_dimensions(body: dict, source: bytes | BinaryIO) -> tuple[int, int]:
+    try:
+        with open_generated_raster(source) as image:
+            if not _valid_profile_image_bounds(body, image.width, image.height):
+                raise ValueError("image_result_too_large")
+            dimensions = image.size
+            image.verify()
+        with open_generated_raster(source) as decoded:
+            if _nano_banana_3_8k(body) and decoded.format == "JPEG":
+                # Decode the entire JPEG using a reduced working buffer; the
+                # original encoded bytes are returned unchanged.
+                decoded.draft("RGB", (max(1, decoded.width // 4), max(1, decoded.height // 4)))
+            decoded.load()
+        return dimensions
+    except Image.DecompressionBombError as exc:
+        raise ValueError("image_result_too_large") from exc
+
+
+class _InspectedProfileResponse(dict):
+    """Private, locally verified dimensions; never trust a provider JSON field."""
+
+    def __init__(self, data: dict, dimensions: list[tuple[int, int]]) -> None:
+        super().__init__(data)
+        self.dimensions = dimensions
 
 
 def image_usage(body: dict, data: dict, *, reference_count: int | None = None) -> dict[str, int]:
@@ -41,70 +68,60 @@ def image_usage(body: dict, data: dict, *, reference_count: int | None = None) -
     if not isinstance(images, list) or not images or len(images) > body.get("n", 1):
         raise ValueError("invalid_image_count")
     units = {}
-    for item in images:
-        # A size mismatch is only actionable after full image verification and
-        # decode. Otherwise a truncated JPEG could masquerade as recoverable.
+    first_mismatch = None
+    for index, item in enumerate(images):
         profile = MODELS.get(body["model"], {}).get("image")
+        dimensions = None
         if profile:
-            if not isinstance(item, dict) or not isinstance(item.get("b64_json"), str) or not item["b64_json"]:
-                raise ValueError("image_result_missing_bytes")
-            maximum = get_settings().media_image_max_bytes
-            if len(item["b64_json"]) > 4 * ((maximum + 2) // 3):
-                raise ValueError("image_result_too_large")
-            content = base64.b64decode(item["b64_json"], validate=True)
-            if not content or len(content) > maximum:
-                raise ValueError("image_result_too_large")
+            if isinstance(data, _InspectedProfileResponse):
+                dimensions = data.dimensions[index]
+            else:
+                if not isinstance(item, dict) or not isinstance(item.get("b64_json"), str) or not item["b64_json"]:
+                    raise ValueError("image_result_missing_bytes")
+                content = base64.b64decode(item["b64_json"], validate=True)
+                dimensions = _verified_raster_dimensions(body, content)
+            width, height = dimensions
             dimension_mismatch = None
-            try:
-                with open_generated_raster(content) as image:
-                    if not _valid_profile_image_bounds(body, image.width, image.height):
-                        raise ValueError("image_result_too_large")
-                    if profile["frame"] == "size":
-                        declared_size = body.get("size", "auto")
-                        expected = (
-                            tuple(int(side) for side in declared_size.split("x"))
-                            if declared_size != "auto"
-                            else (profile["max_size_edge"], profile["max_size_edge"])
-                        )
-                        if (
-                            max(image.size) > profile["max_size_edge"]
-                            or (declared_size != "auto" and image.size != expected)
-                        ):
-                            dimension_mismatch = ImageResultDimensionsMismatch(image.size, expected)
-                    elif not profile.get("provider_selected_dimensions"):
-                        resolution = image_resolution(body).lower()
-                        ratio = body.get("aspect_ratio", profile["default_aspect_ratio"])
-                        dimensions = next(
-                            row["pixels"][resolution] for row in profile["output_sizes"] if row["aspect_ratio"] == ratio
-                        )
-                        expected = tuple(int(side) for side in dimensions.split("x"))
-                        if image.size != expected:
-                            dimension_mismatch = ImageResultDimensionsMismatch(image.size, expected)
-                    if _nano_banana_3_8k(body) and max(image.size) < 7680:
-                        dimension_mismatch = ImageResultDimensionsMismatch(image.size, (7680, 7680))
-                    image.verify()
-                # verify() checks structure, not pixels. Reopen only after the
-                # configured byte/pixel limits and exact dimensions are checked.
-                with open_generated_raster(content) as decoded:
-                    if _nano_banana_3_8k(body) and decoded.format == "JPEG":
-                        # Read the complete JPEG but avoid a full 8K RGB buffer.
-                        decoded.draft("RGB", (max(1, decoded.width // 4), max(1, decoded.height // 4)))
-                    decoded.load()
-            except Image.DecompressionBombError as exc:
-                raise ValueError("image_result_too_large") from exc
-            if dimension_mismatch is not None:
-                raise dimension_mismatch
+            if profile["frame"] == "size":
+                declared_size = body.get("size", "auto")
+                expected = (
+                    tuple(int(side) for side in declared_size.split("x"))
+                    if declared_size != "auto"
+                    else (profile["max_size_edge"], profile["max_size_edge"])
+                )
+                if max(dimensions) > profile["max_size_edge"] or (declared_size != "auto" and dimensions != expected):
+                    dimension_mismatch = ImageResultDimensionsMismatch(dimensions, expected)
+            elif not profile.get("provider_selected_dimensions"):
+                resolution = image_resolution(body).lower()
+                ratio = body.get("aspect_ratio", profile["default_aspect_ratio"])
+                expected = tuple(
+                    int(side) for side in next(
+                        row["pixels"][resolution] for row in profile["output_sizes"] if row["aspect_ratio"] == ratio
+                    ).split("x")
+                )
+                if dimensions != expected:
+                    dimension_mismatch = ImageResultDimensionsMismatch(dimensions, expected)
+            if _nano_banana_3_8k(body) and max(width, height) < 7680:
+                dimension_mismatch = ImageResultDimensionsMismatch(dimensions, (7680, 7680))
+            if dimension_mismatch is not None and first_mismatch is None:
+                first_mismatch = dimension_mismatch
         # GPT charges by actual rendered pixels, never by requested dimensions.
         if body["model"].startswith("gpt-image"):
-            encoded = item.get("b64_json")
-            if not isinstance(encoded, str):
-                raise ValueError("image_dimensions_unavailable")
-            with Image.open(io.BytesIO(base64.b64decode(encoded, validate=True))) as img:
-                edge = max(img.size)
+            if dimensions is not None:
+                edge = max(dimensions)
+            else:
+                encoded = item.get("b64_json")
+                if not isinstance(encoded, str):
+                    raise ValueError("image_dimensions_unavailable")
+                with Image.open(io.BytesIO(base64.b64decode(encoded, validate=True))) as img:
+                    edge = max(img.size)
             tier = "1K" if edge <= 1024 else "2K" if edge <= 2048 else "4K"
         else:
             tier = image_resolution(body)
         units[tier] = units.get(tier, 0) + 1
+    # Do not deliver a mixed batch containing an unchecked/corrupt second image.
+    if first_mismatch is not None:
+        raise first_mismatch
     if MODELS[body["model"]]["procurement"].get("reference_image_price") is not None:
         count = len(body.get("images", [])) if reference_count is None else reference_count
         if count:
@@ -116,8 +133,7 @@ def recoverable_profile_image_dimensions(body: dict, mismatch: ImageResultDimens
     """Deliver fully verified image output even when the supplier chose a different raster.
 
     This predicate is called ONLY after image_usage() validated the complete
-    encoded file, decompression, and configured byte/pixel
-    bounds, then raised the typed exact-size mismatch. A differing aspect ratio
+    encoded file and decoder safety, then raised the typed exact-size mismatch. A differing aspect ratio
     or resolution is not a reason to withhold an already generated image.
 
     The router preserves this response as UNBILLED and schedules reconciliation
@@ -190,17 +206,18 @@ async def _inspect_profile_urls(body: dict, data: dict) -> dict:
     copied = {**data, "data": [dict(item) for item in items]}
     if requested_format == "b64_json":
         return copied
-    maximum = get_settings().media_image_max_bytes
+    # URL outputs are not base64-encoded into RAM just to inspect them.
+    # The existing transport/disk budget is independent of model output policy.
+    dimensions = []
+    transport_budget = get_settings().media_max_download_bytes
     async with public_http_client(timeout=20) as client:
         for item in copied["data"]:
-            # Validate the actual URL delivered to the client, even if the
-            # provider also supplies a separate base64 representation.
-            content = bytearray()
-            async with client.stream("GET", item["url"]) as response:
-                response.raise_for_status()
-                async for chunk in response.aiter_bytes(chunk_size=65536):
-                    if len(content) + len(chunk) > maximum:
-                        raise ValueError("image_result_too_large")
-                    content.extend(chunk)
-            item["b64_json"] = base64.b64encode(content).decode()
-    return copied
+            with tempfile.SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b") as content:
+                async with client.stream("GET", item["url"]) as response:
+                    response.raise_for_status()
+                    async for chunk in response.aiter_bytes(chunk_size=65536):
+                        if content.tell() + len(chunk) > transport_budget:
+                            raise ValueError("response_too_large")
+                        content.write(chunk)
+                dimensions.append(_verified_raster_dimensions(body, content))
+    return _InspectedProfileResponse(copied, dimensions)

@@ -39,7 +39,7 @@ from app.inference.images import (
     recoverable_profile_image_dimensions,
 )
 from app.inference.outcomes import finalize_native_failure, preserve_unbilled_result
-from app.inference.replay import replay_response, save_response
+from app.inference.replay import native_response_budget, replay_response, save_response
 from app.inference.service import InferenceAdmissionError, reserve
 from app.inference.streams import SSE_DONE, SSEDecoder, UsageCollector, event_data
 from app.infrastructure.config import get_settings
@@ -594,12 +594,14 @@ async def inference(protocol: str, request: Request, db: DbSession, auth: Partne
     try:
         async with asyncio.timeout_at(deadline):
             chunks, size = [], 0
+            response_budget = native_response_budget(generation)
             async for chunk in response.aiter_bytes(chunk_size=65536):
                 size += len(chunk)
-                if size > get_settings().native_response_max_bytes:
+                if size > response_budget:
                     raise ValueError("response_too_large")
                 chunks.append(chunk)
             data = json.loads(b"".join(chunks))
+            chunks.clear()
             if not isinstance(data, dict):
                 raise ValueError("provider_response_invalid")
             if (

@@ -123,10 +123,70 @@ async def test_register_8k_is_idempotent_and_does_not_change_4k(db_session, monk
 def test_8k_raster_budget_and_minimum_resolution():
     body = {"model": "nano-banana-3", "resolution": "8k", "n": 1}
     assert _valid_profile_image_bounds(body, 10880, 6120)
-    assert not _valid_profile_image_bounds(body, 10880, 7000)
-    assert not _valid_profile_image_bounds(body, 20000, 1040)
+    assert _valid_profile_image_bounds(body, 10880, 7000)
+    assert _valid_profile_image_bounds(body, 20000, 1040)
+    assert not _valid_profile_image_bounds(body, 50000, 50000)
     buf = io.BytesIO()
     Image.new("L", (4096, 2304), 96).save(buf, format="JPEG")
     response = {"data": [{"b64_json": base64.b64encode(buf.getvalue()).decode()}]}
     with pytest.raises(ImageResultDimensionsMismatch):
         image_usage(body, response)
+
+
+@pytest.mark.parametrize("representation", ["url", "b64_json"])
+async def test_valid_large_result_is_delivered_and_replayed_without_photo_byte_cap(
+    client, db_session, monkeypatch, representation,
+):
+    from app.infrastructure.config import get_settings
+
+    # Reproduce the old file-size and generic JSON ceilings without a huge test fixture.
+    monkeypatch.setattr(get_settings(), "media_image_max_bytes", 1024)
+    monkeypatch.setattr(get_settings(), "native_response_max_bytes", 1024)
+    buf = io.BytesIO()
+    # URL case tests a real >32 MiB raster (uncompressed BMP) plus base64 replay.
+    Image.new("L", (10880, 6120), 96).save(buf, format="BMP" if representation == "url" else "PNG")
+    content = buf.getvalue()
+    assert len(content) > (32 * 1024 * 1024 if representation == "url" else 1024)
+    url = "https://example.org/large-original.bmp"
+    result = {"url": url} if representation == "url" else {"b64_json": base64.b64encode(content).decode()}
+    downloads = []
+    calls = []
+
+    def download(request):
+        downloads.append(str(request.url))
+        return httpx.Response(200, content=content)
+
+    @asynccontextmanager
+    async def public_client(**kwargs):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(download), **kwargs) as session:
+            yield session
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json={"data": [result]})
+
+    monkeypatch.setattr("app.infrastructure.public_http.public_http_client", public_client)
+    partner, headers, upstream = await setup(
+        db_session, monkeypatch, handler, model="nano-banana-3", category="image",
+        rates=[("default", tier, "generation", Decimal("4.00"), Decimal(cost))
+               for tier, cost in [("1K", ".02"), ("2K", ".02"), ("4K", ".025"), ("8K", ".03")]],
+    )
+    headers = {**headers, "Idempotency-Key": "large-photo-original"}
+    body = {
+        "model": "nano-banana-3", "prompt": "Cup", "resolution": "8k", "n": 1,
+        "response_format": representation, "images": [{"image_url": "https://example.org/ref.jpg"}],
+    }
+    try:
+        for _ in range(2):
+            response = await client.post("/v1/images/edits", headers=headers, json=body)
+            assert response.status_code == 200, response.text[:300]
+            assert response.json()["data"] == [result]
+        generation = (await db_session.execute(select(Generation))).scalar_one()
+        assert generation.status == "completed"
+        assert generation.actual_charge_rub == Decimal("4.00")
+        await db_session.refresh(partner)
+        assert partner.balance_rub == Decimal("999996")
+        assert len(calls) == 1
+        assert downloads == ([url] if representation == "url" else [])
+    finally:
+        await upstream.aclose()

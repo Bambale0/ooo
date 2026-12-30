@@ -61,7 +61,7 @@ class NanoBanana3Contract(unittest.TestCase):
                 "model": "nano-banana-2.1", "prompt": "Cup", "response_format": "url",
             })
 
-    def test_8k_requires_a_valid_8k_raster_without_expanding_lower_tier_limits(self):
+    def test_8k_rasters_are_deliverable_across_tiers_with_decoder_safety(self):
         body = {"model": MODEL, "prompt": "Cup", "resolution": "8k"}
 
         def jpeg(width, height):
@@ -71,13 +71,11 @@ class NanoBanana3Contract(unittest.TestCase):
 
         square_8k = jpeg(8192, 8192)
         self.assertEqual(image_usage(body, square_8k), {"8K": 1})
-        with self.assertRaisesRegex(ValueError, "image_result_too_large"):
-            image_usage({**body, "resolution": "4k"}, square_8k)
+        self.assertEqual(image_usage({**body, "resolution": "4k"}, square_8k), {"4K": 1})
         with self.assertRaises(ImageResultDimensionsMismatch):
             image_usage(body, jpeg(4096, 1024))
         self.assertEqual(image_usage({**body, "aspect_ratio": "16:9"}, jpeg(10880, 6120)), {"8K": 1})
-        with self.assertRaisesRegex(ValueError, "image_result_too_large"):
-            image_usage(body, jpeg(16385, 512))
+        self.assertEqual(image_usage(body, jpeg(16385, 512)), {"8K": 1})
 
     def test_price_plan_uses_gross_margin_and_rounds_up(self):
         from app.catalog.nano_banana_3 import eight_k_price, price_plan
