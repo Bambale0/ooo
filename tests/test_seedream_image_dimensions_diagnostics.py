@@ -143,3 +143,14 @@ def test_safe_mismatch_dimensions_are_logged_but_never_image_bytes_or_arbitrary_
     assert caplog.records[-1].actual_width == 1024
     assert "b64_json" not in attempt.raw_error
     assert "1024x1365; PRIVATE" not in attempt.raw_error
+
+
+def test_mismatched_valid_first_image_cannot_hide_corrupt_second_image():
+    source = io.BytesIO()
+    Image.new("RGB", (848, 1104)).save(source, format="JPEG")
+    data = {"data": [
+        {"b64_json": base64.b64encode(source.getvalue()).decode()},
+        {"b64_json": base64.b64encode(b"not a raster").decode()},
+    ]}
+    with pytest.raises(OSError):
+        image_usage({"model": "seedream-5.0-pro", "resolution": "1k", "aspect_ratio": "3:4", "n": 2}, data)

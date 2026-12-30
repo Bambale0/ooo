@@ -6,10 +6,19 @@ from datetime import UTC, timedelta
 
 from fastapi.responses import JSONResponse, Response
 
+from app.contracts.registry import MODELS
 from app.generations.models import NativeResponse
 from app.infrastructure.config import get_settings
 from app.infrastructure.retry import utc_now
 from app.infrastructure.security import decrypt_secret, encrypt_secret
+
+
+def native_response_budget(generation) -> int:
+    """Transport/replay safety, not a per-file size or resolution policy."""
+    settings = get_settings()
+    if MODELS.get(generation.model_slug, {}).get("category") == "image":
+        return max(settings.native_response_max_bytes, 128 * 1024 * 1024)
+    return settings.native_response_max_bytes
 
 
 def result_unavailable(generation, code, status=410):
@@ -25,7 +34,7 @@ async def save_response(db, generation, response):
     if await db.get(NativeResponse, generation.id) is not None:
         return
     settings = get_settings()
-    if len(response.body) > settings.native_response_max_bytes:
+    if len(response.body) > native_response_budget(generation):
         raise ValueError("response_too_large")
     encoded = base64.b64encode(zlib.compress(response.body, 1)).decode("ascii")
     row = NativeResponse(
@@ -60,8 +69,9 @@ async def replay_response(db, generation):
         encoded = decrypt_secret(row.encrypted_body, settings.provider_credentials_master_key)
         compressed = base64.b64decode(encoded, validate=True)
         decoder = zlib.decompressobj()
-        body = decoder.decompress(compressed, settings.native_response_max_bytes + 1)
-        if not decoder.eof or len(body) != row.body_size or len(body) > settings.native_response_max_bytes:
+        budget = native_response_budget(generation)
+        body = decoder.decompress(compressed, budget + 1)
+        if not decoder.eof or len(body) != row.body_size or len(body) > budget:
             raise ValueError("invalid_replay_size")
     except (ValueError, zlib.error):
         return result_unavailable(generation, "result_temporarily_unavailable", 503)

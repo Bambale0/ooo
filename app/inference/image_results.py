@@ -10,7 +10,7 @@ from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.generations.models import Generation
-from app.inference.images import open_generated_raster
+from app.inference.images import _valid_profile_image_bounds, open_generated_raster
 from app.infrastructure.config import get_settings
 from app.media.models import MediaAsset
 from app.media.service import build_partner_media_url
@@ -25,20 +25,16 @@ async def persist_single_image(db: AsyncSession, generation: Generation, data: d
     if not isinstance(encoded, str) or not encoded:
         raise ValueError("image_result_missing_bytes")
     settings = get_settings()
-    maximum = settings.media_image_max_bytes
-    if len(encoded) > 4 * ((maximum + 2) // 3):
-        raise ValueError("image_result_too_large")
     try:
         content = base64.b64decode(encoded, validate=True)
     except binascii.Error as exc:
         raise ValueError("image_result_invalid_base64") from exc
-    if not content or len(content) > maximum:
-        raise ValueError("image_result_too_large")
+    if not content:
+        raise ValueError("image_result_missing_bytes")
     try:
         with open_generated_raster(content) as img:
             mime = Image.MIME.get(img.format or "", "")
-            pixels = img.width * img.height
-            if pixels < 1 or pixels > settings.media_image_max_pixels:
+            if not _valid_profile_image_bounds({"model": generation.model_slug}, img.width, img.height):
                 raise ValueError("image_result_invalid_dimensions")
             img.verify()
         with open_generated_raster(content) as img:
