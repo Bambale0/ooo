@@ -73,6 +73,43 @@ def test_photo_reference_creation_uses_nano_banana_21():
 from tests.test_telegram_cabinet import cabinet  # noqa: E402,F401,F811
 
 
+async def test_personal_director_access_is_not_admin_or_public(cabinet, db_session, monkeypatch):  # noqa: F811
+    from app.accounts.models import Partner
+    from app.infrastructure.config import get_settings
+    from app.telegram.director import allowed
+    from app.telegram.service import is_admin
+
+    db_session.add_all([
+        Partner(telegram_id="123", company_name="Allowed", project_name="Test"),
+        Partner(telegram_id="124", company_name="Other", project_name="Test"),
+    ])
+    await db_session.commit()
+    settings = get_settings()
+    monkeypatch.setattr(settings, "telegram_director_public_enabled", False)
+    monkeypatch.setattr(settings, "telegram_director_allowed_ids", " 123, 456 ")
+    assert allowed("123") and allowed("456") and allowed("999")
+    assert not allowed("124") and not allowed("12") and not is_admin("123")
+
+    feed, _ = cabinet
+
+    def callbacks(messages):
+        return {
+            b.callback_data
+            for m in messages if getattr(m, "reply_markup", None)
+            for row in m.reply_markup.inline_keyboard for b in row
+        }
+
+    menu = callbacks(await feed(user=123, callback="main_menu"))
+    assert "d:home" in menu and "admin_menu" not in menu
+    assert "d:home" not in callbacks(await feed(user=124, callback="main_menu"))
+    messages = await feed(user=123, callback="d:home")
+    assert any("Режиссёр" in (getattr(m, "text", "") or "") for m in messages)
+    messages = await feed(user=124, callback="d:home")
+    assert any("недоступен" in (getattr(m, "text", "") or "") for m in messages)
+    messages = await feed(user=456, callback="d:home")
+    assert any("недоступен" in (getattr(m, "text", "") or "") for m in messages)
+
+
 async def test_real_telegram_flow_owner_files_persistent_scene_ordinals_and_confirm(cabinet, db_session, monkeypatch):  # noqa: F811
     from app.accounts.models import ApiKey, Partner
     from app.generations.models import Generation
