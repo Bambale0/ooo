@@ -11,6 +11,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -94,4 +95,19 @@ Index(
     Generation.partner_id,
     postgresql_where=_rejection_predicate,
     sqlite_where=_rejection_predicate,
+)
+
+
+# All three branches of partner-scoped client receipt lookup need indexes.
+# The prefix branch uses varchar_pattern_ops under non-C database collations.
+Index(
+    "ix_generations_partner_client_request",
+    Generation.partner_id,
+    text("(request_payload ->> 'client_request_id')"),
+)
+Index(
+    "ix_generations_partner_idem_pattern",
+    Generation.partner_id,
+    Generation.idempotency_key,
+    postgresql_ops={"idempotency_key": "varchar_pattern_ops"},
 )
