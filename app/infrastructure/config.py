@@ -89,6 +89,7 @@ class Settings(BaseSettings):
     native_response_max_bytes: int = Field(default=32 * 1024 * 1024, ge=1024, le=128 * 1024 * 1024)
     native_token_image_output_reserve_tokens: int = Field(default=8192, ge=824, le=100_000)
     native_response_replay_ttl_seconds: int = Field(default=86400, ge=60, le=604800)
+    private_edit_receipt_enabled: bool = False
     native_rejection_receipts_max_per_partner: int = Field(default=10000, ge=0, le=100000)
     native_usage_reconciliation_seconds: int = Field(default=1800, ge=60, le=86400)
     native_abandonment_grace_seconds: int = Field(default=30, ge=0, le=300)

@@ -30,6 +30,7 @@ async def fence_rejected_admission(
     idempotency_key: str,
     client_request_id: str,
     files_digest: str = "",
+    private_receipt_version: str | None = None,
 ) -> Generation:
     """Recheck the logical key under its existing partner lock after rollback.
 
@@ -39,7 +40,7 @@ async def fence_rejected_admission(
     allowing external failover. No provider attempt or ledger entry is created.
     """
     await lock_partner_for_update(db, partner_id)
-    request_hash = fingerprint(protocol, body, files_digest)
+    request_hash = fingerprint(protocol, body, files_digest, private_receipt_version=private_receipt_version)
     existing = await _existing_generation(db, partner_id, idempotency_key, request_hash, client_request_id)
     if existing is not None:
         await db.commit()
@@ -64,6 +65,8 @@ async def fence_rejected_admission(
     if model is None:
         # Cannot establish a durable identity; remain ambiguous to the caller.
         raise HTTPException(503, REJECTION_CODE)
+    from app.inference.private_edit_receipt import MARKER
+
     generation = Generation(
         partner_id=partner_id,
         model_id=model.id,
@@ -87,6 +90,7 @@ async def fence_rejected_admission(
             "client_request_id": client_request_id,
             "api_key_id": api_key_id,
             REJECTION_KEY: {"version": 1},
+            **({MARKER: {"version": private_receipt_version}} if private_receipt_version is not None else {}),
         },
     )
     db.add(generation)

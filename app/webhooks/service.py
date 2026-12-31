@@ -363,8 +363,17 @@ def _build_terminal_payload(generation: Generation) -> dict[str, object]:
     if client_request_id := generation_client_request_id(generation):
         payload["client_request_id"] = client_request_id
     if generation.status == "completed":
+        from app.inference.private_edit_receipt import charged_completed, has_marker
         from app.media.service import build_result_download_url, is_internal_partner_media_url
 
+        if has_marker(generation):
+            # Exact own protected content only; never mint a bearer share link.
+            if charged_completed(generation) and is_internal_partner_media_url(generation.result_url):
+                payload["authenticated_result_url"] = generation.result_url
+                payload["charged_amount_rub"] = str(generation.actual_charge_rub)
+            else:
+                payload["status"] = "reconciliation_required"
+            return payload
         if is_internal_partner_media_url(generation.result_url):
             payload["result_url"], payload["result_url_expires_at"] = build_result_download_url(generation)
             payload["authenticated_result_url"] = generation.result_url

@@ -39,6 +39,8 @@ from app.inference.images import (
     recoverable_profile_image_dimensions,
 )
 from app.inference.outcomes import finalize_native_failure, preserve_unbilled_result
+from app.inference.private_edit_receipt import HEADER as PRIVATE_EDIT_HEADER
+from app.inference.private_edit_receipt import opt_in as private_edit_opt_in
 from app.inference.replay import native_response_budget, replay_response, save_response
 from app.inference.service import InferenceAdmissionError, reserve
 from app.inference.streams import SSE_DONE, SSEDecoder, UsageCollector, event_data
@@ -46,6 +48,7 @@ from app.infrastructure.config import get_settings
 from app.media.models import MediaAsset
 from app.media.router import read_media_content
 from app.media.service import build_result_download_url
+from app.media.storage import MediaStorageError
 from app.providers.models import ProviderAttempt
 from app.providers.service import get_partner_provider_adapter
 from app.webhooks.service import ensure_terminal_webhook_event
@@ -389,6 +392,14 @@ async def inference(protocol: str, request: Request, db: DbSession, auth: Partne
     if client_request_id_header is not None and not re.fullmatch(r"[A-Za-z0-9._:/-]{8,160}", client_request_id_header):
         raise HTTPException(422, "invalid_client_request_id", headers={"X-Request-Id": diagnostic_trace_id})
     client_request_id = client_request_id_header or derive_client_request_id(idem)
+    private_headers = request.headers.getlist(PRIVATE_EDIT_HEADER)
+    if private_headers and (len(request.headers.getlist("idempotency-key")) != 1
+                            or len(request.headers.getlist("x-client-request-id")) != 1):
+        raise HTTPException(422, "invalid_private_edit_receipt_contract")
+    private_receipt_version = private_edit_opt_in(
+        private_headers, protocol=protocol, body=body, files=files,
+        idempotency_key=idem, client_request_id=client_request_id,
+    )
     partner_id, api_key_id = auth.partner.id, auth.api_key.id
     receipt_requested = request.headers.get("X-Submission-Receipt") == "v1" and client_request_id is not None
     rejection_stage = "admission_replay"
@@ -405,6 +416,7 @@ async def inference(protocol: str, request: Request, db: DbSession, auth: Partne
                 if files else None
             ),
             client_request_id=client_request_id,
+            private_receipt_version=private_receipt_version,
         )
     except HTTPException as exc:
         if (
@@ -421,6 +433,7 @@ async def inference(protocol: str, request: Request, db: DbSession, auth: Partne
                     db, partner_id=partner_id, api_key_id=api_key_id,
                     protocol=protocol, body=body, idempotency_key=idem,
                     client_request_id=client_request_id, files_digest=digest,
+                    private_receipt_version=private_receipt_version,
                 )
                 attempt = None
             except HTTPException as fence_error:
@@ -464,6 +477,10 @@ async def inference(protocol: str, request: Request, db: DbSession, auth: Partne
             response_body["client_request_id"] = client_request_id
         return JSONResponse(response_body, status_code=202)
     if attempt is None:
+        if private_receipt_version:
+            # This opt-in uses the authenticated read-only receipt/content route.
+            # Never release a cached native response via a second multipart POST.
+            return public_error("request_already_submitted", 409, generation_id=generation.id)
         recovered = await replay_response(db, generation)
         if recovered is not None:
             if recovered.status_code < 400:
@@ -632,6 +649,14 @@ async def inference(protocol: str, request: Request, db: DbSession, auth: Partne
                     protocol, data.get("usageMetadata" if protocol == GEMINI_PROTOCOL else "usage"),
                 )
             else:
+                if private_receipt_version:
+                    items = data.get("data")
+                    if (not isinstance(items, list) or len(items) != 1 or not isinstance(items[0], dict)
+                            or not isinstance(items[0].get("b64_json"), str) or not items[0]["b64_json"]):
+                        raise ValueError("private_edit_original_bytes_required")
+                    # No supplier URL/metadata or unverified second result in
+                    # the receipt response. Preserve original encoded bytes.
+                    data = {"data": [{"b64_json": items[0]["b64_json"]}]}
                 urls = [
                     item["url"]
                     for item in data.get("data", [])
@@ -642,7 +667,13 @@ async def inference(protocol: str, request: Request, db: DbSession, auth: Partne
                     generation.request_payload = {**(generation.request_payload or {}), "result_urls": urls}
                 inspected = await inspect_url_images(body, data)
                 # Persist and validate bytes BEFORE the independent pricing step.
-                if generation.model_slug == "nano-banana-2.1" and len(data.get("data", [])) == 1:
+                if private_receipt_version:
+                    try:
+                        await persist_single_image(db, generation, data, private_edit=True)
+                    except MediaStorageError as exc:
+                        raise ValueError("private_edit_storage_unavailable") from exc
+                    result_ready = True
+                elif generation.model_slug == "nano-banana-2.1" and len(data.get("data", [])) == 1:
                     await persist_single_image(db, generation, data)
                     result_ready = True
                 units = image_usage(
@@ -678,6 +709,10 @@ async def inference(protocol: str, request: Request, db: DbSession, auth: Partne
                 scrub(data, generation.id), headers={"X-Request-Id": generation.id, **warning_headers}
             )
             if await preserve_unbilled_result(db, generation, attempt, public):
+                if private_receipt_version:
+                    return public_error(
+                        "private_edit_receipt_reconciliation_required", 503, generation_id=generation.id
+                    )
                 return public
         code = "request_deadline_exceeded" if isinstance(exc, TimeoutError) else "provider_response_invalid"
         return await fail(db, generation, attempt, code, definitive=False)

@@ -18,6 +18,8 @@ from app.generations.models import Generation
 from app.generations.schemas import (
     GenerationCreate,
     GenerationRead,
+    PrivateEditReceiptRead,
+    PrivateEditResultRead,
     ProviderDispatchRead,
     ProviderPollRead,
 )
@@ -30,6 +32,22 @@ from app.generations.service import (
     has_provider_capability,
     poll_generation_provider,
 )
+from app.inference.private_edit_receipt import (
+    MODEL as PRIVATE_EDIT_MODEL,
+)
+from app.inference.private_edit_receipt import (
+    PROTOCOL as PRIVATE_EDIT_PROTOCOL,
+)
+from app.inference.private_edit_receipt import (
+    canonical_uuid,
+    charged_completed,
+    has_marker,
+    receipt_identity,
+    result_record,
+)
+from app.infrastructure.config import get_settings
+from app.media.models import MediaAsset
+from app.media.storage import MediaStorageError, get_media_storage
 from app.providers.base import ProviderGenerationRequest
 from app.providers.video_contract import validate_video_request
 
@@ -315,6 +333,12 @@ async def read_generation(
 
     view = view.model_copy(update={"client_request_id": generation_client_request_id(generation)})
 
+    if has_marker(generation):
+        owned = (generation.result_url if charged_completed(generation)
+                 and is_internal_partner_media_url(generation.result_url) else None)
+        return view.model_copy(update={"result_url": owned, "authenticated_result_url": owned,
+                                       "result_urls": [owned] if owned else [], "result_url_expires_at": None})
+
     if generation.status == "completed" and is_internal_partner_media_url(generation.result_url):
         share_url, expires_at = build_result_download_url(generation)
         return view.model_copy(
@@ -326,6 +350,48 @@ async def read_generation(
             }
         )
     return view
+
+
+@router.get("/by-client-request-id/{client_request_id}/private-edit-receipt", response_model=PrivateEditReceiptRead)
+async def read_private_edit_receipt(
+    client_request_id: str, db: DbSession, auth: PartnerAuth = Depends(get_partner_auth),
+) -> PrivateEditReceiptRead:
+    if not canonical_uuid(client_request_id):
+        raise HTTPException(404, "generation_not_found")
+    generation = await db.scalar(select(Generation).where(
+        Generation.partner_id == auth.partner.id,
+        Generation.idempotency_key == client_request_id,
+        Generation.mode == PRIVATE_EDIT_PROTOCOL,
+        Generation.model_slug == PRIVATE_EDIT_MODEL,
+    ))
+    if generation is None or not receipt_identity(generation, request_id=client_request_id, api_key_id=auth.api_key.id):
+        raise HTTPException(404, "generation_not_found")
+    state = "reconciliation_required"
+    result = None
+    if charged_completed(generation):
+        asset = await db.scalar(select(MediaAsset).where(MediaAsset.generation_id == generation.id,
+                                                       MediaAsset.partner_id == auth.partner.id))
+        record = result_record(generation, asset)
+        if record and get_settings().media_storage_backend == "local":
+            try:
+                path = await get_media_storage().local_path(asset.storage_key)
+                if path is not None and path.stat().st_size == record["size_bytes"]:
+                    result = PrivateEditResultRead(
+                        content_path=f"{get_settings().api_prefix.rstrip('/')}/media/{asset.id}/content",
+                        sha256=record["sha256"], size_bytes=record["size_bytes"], mime=record["mime"],
+                    )
+                    state = "completed"
+            except (OSError, MediaStorageError):
+                pass
+    elif generation.status == "failed" and generation.billing_status == "not_chargeable":
+        state = "failed"
+    elif generation.status in {"queued", "submitting", "processing", "running"}:
+        state = generation.status
+    return PrivateEditReceiptRead(
+        generation_id=generation.id, client_request_id=client_request_id,
+        idempotency_key=generation.idempotency_key, protocol=PRIVATE_EDIT_PROTOCOL, model=PRIVATE_EDIT_MODEL,
+        request_fingerprint=generation.request_payload["request_hash"], status=state, result=result,
+    )
 
 
 @router.get("/by-client-request-id/{client_request_id}", response_model=GenerationRead)

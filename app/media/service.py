@@ -43,6 +43,10 @@ def result_download_signature(generation_id: str, partner_id: str, expires: int)
 
 
 def build_result_download_url(generation: Generation, *, now: int | None = None) -> tuple[str, int]:
+    from app.inference.private_edit_receipt import has_marker
+
+    if has_marker(generation):
+        raise HTTPException(404, "content_not_available")
     settings = get_settings()
     expires = (int(time.time()) if now is None else now) + settings.media_share_link_ttl_seconds
     token = result_download_signature(generation.id, generation.partner_id, expires)
