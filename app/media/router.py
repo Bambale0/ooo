@@ -1,18 +1,24 @@
+import asyncio
+import hashlib
 import hmac
+import os
+import stat
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from sqlalchemy import select
+from starlette.background import BackgroundTask
 
 from app.accounts.models import Partner
 from app.api.dependencies import DbSession, get_current_partner
+from app.inference.private_edit_receipt import STORED_CONTENT, has_marker, result_record
 from app.infrastructure.config import get_settings
 from app.infrastructure.retry import utc_now
 from app.media.models import MediaAsset, PlaygroundUpload
 from app.media.playground_inputs import token_for
 from app.media.service import result_download_signature
-from app.media.storage import get_media_storage
+from app.media.storage import MediaStorageError, get_media_storage
 from app.providers.base import ProviderAdapterError
 from app.providers.models import ProviderAttempt
 from app.providers.service import get_partner_provider_adapter
@@ -56,6 +62,7 @@ async def result_content(generation_id: str, expires: int, token: str, request: 
     generation = await db.get(Generation, generation_id)
     if (
         generation is None
+        or has_marker(generation)
         or generation.status != "completed"
         or not now < expires <= now + settings.media_share_link_ttl_seconds + 60
         or len(token) != 64
@@ -80,6 +87,67 @@ async def result_content(generation_id: str, expires: int, token: str, request: 
     return response
 
 
+def _verified_private_image(path, record):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    file = os.fdopen(fd, "rb")
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size != record["size_bytes"]:
+            raise ValueError("Stored image metadata mismatch")
+        digest = hashlib.sha256()
+        size = 0
+        while chunk := file.read(65536):
+            size += len(chunk)
+            if size > record["size_bytes"]:
+                raise ValueError("Stored image metadata mismatch")
+            digest.update(chunk)
+        if size != record["size_bytes"] or digest.hexdigest() != record["sha256"]:
+            raise ValueError("Stored image integrity mismatch")
+        file.seek(0)
+        return file
+    except BaseException:
+        file.close()
+        raise
+
+
+async def _private_image_content(asset, db):
+    from app.generations.models import Generation
+
+    generation = await db.get(Generation, asset.generation_id)
+    record = result_record(generation, asset) if generation is not None else None
+    if not record or get_settings().media_storage_backend != "local":
+        raise HTTPException(404, "content_not_available")
+    try:
+        path = await get_media_storage().local_path(asset.storage_key)
+        if path is None:
+            raise ValueError("Stored image unavailable")
+        verify = asyncio.create_task(asyncio.to_thread(_verified_private_image, path, record))
+        try:
+            file = await asyncio.shield(verify)
+        except asyncio.CancelledError:
+            # Descriptor verification owns the file until the worker returns.
+            # Do not leak it when the request disconnects during hashing.
+            try:
+                (await verify).close()
+            except (OSError, ValueError):
+                pass
+            raise
+    except (OSError, ValueError, MediaStorageError):
+        raise HTTPException(503, "media_asset_missing") from None
+
+    def stream():
+        try:
+            while chunk := file.read(65536):
+                yield chunk
+        finally:
+            file.close()
+
+    return StreamingResponse(stream(), media_type=record["mime"], headers={
+        "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+        "Content-Length": str(record["size_bytes"]), "Referrer-Policy": "no-referrer",
+    }, background=BackgroundTask(file.close))
+
+
 @router.get("/{asset_id}/content")
 async def read_media_content(
     asset_id: str,
@@ -90,6 +158,8 @@ async def read_media_content(
     asset = await db.get(MediaAsset, asset_id)
     if asset is None or asset.partner_id != partner.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="media_asset_not_found")
+    if asset.provider_content_url == STORED_CONTENT or (asset.storage_key or "").startswith("images/nano-banana-2/"):
+        return await _private_image_content(asset, db)
     if asset.status == "stored" and asset.kind == "image" and asset.storage_key:
         storage = get_media_storage()
         if asset.storage_backend != get_settings().media_storage_backend:

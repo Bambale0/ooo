@@ -61,10 +61,17 @@ def _admission_error(exc: HTTPException, stage: str) -> InferenceAdmissionError:
     return InferenceAdmissionError(exc.status_code, str(exc.detail), failure_stage=stage)
 
 
-def fingerprint(protocol: str, body: dict, files_digest: str = "") -> str:
-    return hashlib.sha256(
-        (protocol + "\n" + json.dumps(body, sort_keys=True, separators=(",", ":")) + files_digest).encode()
-    ).hexdigest()
+def fingerprint(
+    protocol: str, body: dict, files_digest: str = "", *, private_receipt_version: str | None = None,
+) -> str:
+    canonical = protocol + "\n" + json.dumps(body, sort_keys=True, separators=(",", ":")) + files_digest
+    if private_receipt_version is not None:
+        from app.inference.private_edit_receipt import VERSION
+
+        if private_receipt_version != VERSION:
+            raise ValueError("Invalid private receipt version")
+        canonical += "\nprivate-edit-receipt:" + private_receipt_version
+    return hashlib.sha256(canonical.encode()).hexdigest()
 
 
 def has_opaque_input(value) -> bool:
@@ -113,8 +120,9 @@ async def reserve(
     reference_count: int | None = None,
     trial_telegram_id=None,
     client_request_id: str | None = None,
+    private_receipt_version: str | None = None,
 ):
-    request_hash = fingerprint(protocol, body, files_digest)
+    request_hash = fingerprint(protocol, body, files_digest, private_receipt_version=private_receipt_version)
     prepared = None
     if protocol == "videos/generations" and eligible_video_input(body):
         # No financial row lock during bounded network/probe work. Completed
@@ -366,6 +374,10 @@ async def reserve(
         snapshot["long_context"] = long_context
     if client_request_id is not None:
         snapshot["client_request_id"] = client_request_id
+    if private_receipt_version is not None:
+        from app.inference.private_edit_receipt import MARKER
+
+        snapshot[MARKER] = {"version": private_receipt_version}
     if video:
         snapshot["native_body"] = body
         if kling_draft:

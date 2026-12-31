@@ -56,6 +56,10 @@ async def save_response(db, generation, response):
 
 async def replay_response(db, generation):
     """Generation was resolved by partner + idempotency key before this call."""
+    from app.inference.private_edit_receipt import has_marker
+
+    if has_marker(generation):
+        return result_unavailable(generation, "use_private_edit_receipt", 409)
     row = await db.get(NativeResponse, generation.id)
     if row is None:
         if generation.client_finalized_at is not None:

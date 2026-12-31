@@ -369,6 +369,19 @@ def render_reference(base_url: str, lang: str, *, video_models: set[str] | None 
         "For generation:<UUID>:provider:<N> keys, the UUID is extracted automatically. Recover a lost response with "
         "GET /api/v1/generations/by-client-request-id/<UUID>.",
     )
+    body += p(
+        "Ограниченный пилот приватного multipart-редактирования Nano Banana 2 (выключен по умолчанию): "
+        "заголовок X-Private-Edit-Receipt: v1 требует один и тот же UUID в Idempotency-Key и X-Client-Request-Id, "
+        "1–3 поля image[], n=1, resolution=1k, aspect_ratio=1:1, response_format=b64_json. "
+        "После потери ответа используйте только GET "
+        "/api/v1/generations/by-client-request-id/<UUID>/private-edit-receipt. "
+        "Проверяйте fingerprint и SHA256 защищенного результата. Не повторяйте POST.",
+        "Restricted opt-in Nano Banana 2 private multipart edit pilot (disabled by default): "
+        "X-Private-Edit-Receipt: v1 requires the same UUID in Idempotency-Key and X-Client-Request-Id, "
+        "1–3 image[] fields, n=1, resolution=1k, aspect_ratio=1:1, response_format=b64_json. "
+        "After a lost response use only GET /api/v1/generations/by-client-request-id/<UUID>/private-edit-receipt. "
+        "Verify request fingerprint and protected result SHA256; never repeat POST.",
+    )
     body += code(
         f'export API_BASE="{base_url}"\nexport API_KEY="<PARTNER_API_KEY>"\ncurl --fail-with-body "$API_BASE/v1/models"'
     )

@@ -1,4 +1,5 @@
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -57,3 +58,21 @@ class ProviderPollRead(BaseModel):
     status: str
     result_url: str | None
     public_error_code: str | None
+
+
+class PrivateEditResultRead(BaseModel):
+    content_path: str
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    size_bytes: int = Field(gt=0)
+    mime: str
+
+
+class PrivateEditReceiptRead(BaseModel):
+    generation_id: str
+    client_request_id: str
+    idempotency_key: str
+    protocol: Literal["images/edits"]
+    model: Literal["nano-banana-2"]
+    request_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    status: Literal["queued", "submitting", "processing", "running", "failed", "completed", "reconciliation_required"]
+    result: PrivateEditResultRead | None = None
